@@ -5,7 +5,7 @@
 // Настройка аккаунтов, терминалов, сети и запуск служб
 // Подсистема: init
 // Первое изменение в истории Git: 09.10.2026
-// Последнее изменение: 25.11.2026
+// Последнее изменение: 28.11.2026
 // Доступ: общедоступный
 
 #define _GNU_SOURCE
@@ -37,6 +37,7 @@
 #include <sys/socket.h>
 #include <sys/select.h>
 #include <poll.h>
+#include <synapse/syn.h>
 #include "../common/service_log.h"
 #include "dns-refresh.h"
 
@@ -90,6 +91,7 @@ typedef struct {
     char domain[256];
     char language[16];
     char timezone[64];
+    int linux_compat;
     int stats_enabled;
     int stats_delay;
     char stats_server[256];
@@ -242,6 +244,9 @@ static int synapse_config_handler(void *user, const char *section, const char *k
             strncpy(cfg->language, value, sizeof(cfg->language) - 1);
         } else if (strcmp(key, "Timezone") == 0) {
             strncpy(cfg->timezone, value, sizeof(cfg->timezone) - 1);
+        } else if (strcmp(key, "LinuxCompat") == 0) {
+            cfg->linux_compat = !strcmp(value, "1") || !strcasecmp(value, "true") ||
+                !strcasecmp(value, "yes");
         }
     } else if (!strcmp(section, "Display") && !strcmp(key, "FPS")) {
         char *end = NULL;
@@ -517,6 +522,7 @@ static void configure_terminal(const syn_cfg_t *cfg) {
 }
 static void parse_setup(syn_cfg_t *cfg) {
     memset(cfg, 0, sizeof(*cfg));
+    cfg->linux_compat = syscall(SYS_SYN_LINUX_COMPAT_GET) == 1;
     struct utsname u;
     uname(&u);
 
@@ -568,6 +574,9 @@ static void parse_setup(syn_cfg_t *cfg) {
         strncpy(cfg->dns_servers[0], "8.8.8.8", sizeof(cfg->dns_servers[0]) - 1);
         strncpy(cfg->dns_servers[1], "1.1.1.1", sizeof(cfg->dns_servers[1]) - 1);
         cfg->dns_count = 2;
+    }
+    if (syscall(SYS_SYN_LINUX_COMPAT_SET, cfg->linux_compat ? 1UL : 0UL) != 0) {
+        perror("[init] Linux compatibility");
     }
     printf("[init] SSH: %s, login=%s, port=%d\n",
            cfg->ssh_enabled && cfg->ssh_valid ? "enabled" : "disabled", cfg->ssh_login,

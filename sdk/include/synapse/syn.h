@@ -6,7 +6,7 @@
     Описание: Пользовательский интерфейс Orbit
     Подсистема: асинхронные запросы Orbit
     Первое изменение: 13.10.2026
-    Последнее изменение: 25.10.2026
+    Последнее изменение: 28.11.2026
     Доступ: общедоступный
 */
 
@@ -19,6 +19,8 @@
 #define SYN_ABI_CATALOG_CALLS 200u
 #define SYN_SYSCALL_NAME_MAX 64u
 #define SYN_FUTEX_SHARED 1u
+#define SYS_SYN_LINUX_COMPAT_SET 105008UL
+#define SYS_SYN_LINUX_COMPAT_GET 105009UL
 
 enum syn_feature {
 	SYN_FEATURE_ORBIT = 1,

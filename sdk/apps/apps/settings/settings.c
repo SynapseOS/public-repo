@@ -5,7 +5,7 @@
 // Параметры можно изменить через CLI или интерактивный терминал
 // Подсистема: пользовательские программы, settings
 // Первое изменение в истории Git: 12.10.2026
-// Последнее изменение: 25.10.2026
+// Последнее изменение: 28.11.2026
 // Доступ: общедоступный
 
 #define _GNU_SOURCE
@@ -663,7 +663,8 @@ int main(int argc, char **argv) {
             puts(s.values[i]);
             return 0;
         }
-        if (settings_set(&s, i, value) || display_change_unsupported(&s, i) || settings_save(&s)) {
+        if (settings_set(&s, i, value) || display_change_unsupported(&s, i) || settings_save(&s) ||
+            settings_apply_live(&s, i)) {
             fprintf(stderr, "%s\n", s.error);
             return 1;
         }
@@ -744,9 +745,13 @@ int main(int argc, char **argv) {
         } else if (c == 's' || c == 'S' || c == 19) {
             int display = settings_find("Display", "Resolution");
             int shell = settings_find("Boot", "DefaultShell");
+            int compat = settings_find("System", "LinuxCompat");
             bool display_changed = display >= 0 && s.changed[display];
             bool shell_changed = shell >= 0 && s.changed[shell];
+            bool compat_changed = compat >= 0 && s.changed[compat];
             if ((display_changed && display_change_unsupported(&s, display)) || settings_save(&s)) {
+                snprintf(status, sizeof(status), "%s", s.error);
+            } else if (compat_changed && settings_apply_live(&s, compat)) {
                 snprintf(status, sizeof(status), "%s", s.error);
             } else {
                 const char *effect = "Reboot required for system changes";

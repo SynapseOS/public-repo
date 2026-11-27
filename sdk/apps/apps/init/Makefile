@@ -13,7 +13,7 @@ OBJS += $(patsubst %.asm,$(OBJ_DIR)/%.o,$(SRCS_ASM))
 RAMROOT_OBJ := $(OBJ_DIR)/ramroot.o
 
 CFLAGS  := $(COMMON_CFLAGS) $(COMMON_CPPFLAGS)
-CPPFLAGS := -D_XOPEN_SOURCE=700 -MMD -MP
+CPPFLAGS := -D_XOPEN_SOURCE=700 -MMD -MP -I$(abspath ../../../include)
 
 # ramroot использует zlib, payload собирается пакетом pkgs/zlib
 ifndef BUILD_ROOT

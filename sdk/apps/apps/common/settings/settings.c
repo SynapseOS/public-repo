@@ -5,7 +5,7 @@
 // Проверяем известные ключи и сохраняем остальные строки INI без изменений
 // Подсистема: общая конфигурация пользовательских программ
 // Первое изменение в истории Git: 12.10.2026
-// Последнее изменение: 25.10.2026
+// Последнее изменение: 28.11.2026
 // Доступ: общедоступный
 
 #define _GNU_SOURCE
@@ -18,6 +18,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
+#include <synapse/syn.h>
 #include <unistd.h>
 #define SYS "/etc/settings.ini"
 #define FIELD(file, sec, key, en, ru, def, choices, type, min, max, effect)            \
@@ -29,6 +31,8 @@ const struct setting_spec setting_specs[] = {
           SET_TEXT, 0, 0, "reboot"),
     FIELD(SYS, "System", "Timezone", "Timezone", "Часовой пояс", "Europe/Moscow", NULL,
           SET_TEXT, 0, 0, "reboot"),
+    FIELD(SYS, "System", "LinuxCompat", "Linux identity for applications", "Идентичность Linux для программ",
+          "0", NULL, SET_BOOL, 0, 1, "live"),
     FIELD(SYS, "Power", "Profile", "CPU power profile", "Профиль питания процессора", "balanced",
           "balanced|firmware|powersave|performance", SET_CHOICE, 0, 0, "reboot"),
     FIELD(SYS, "Boot", "DefaultShell", "Default shell", "Оболочка консоли", "/bin/sh",
@@ -376,6 +380,14 @@ int settings_load(struct settings *s, const char *root) {
     }
     memset(s->changed, 0, sizeof(s->changed));
     s->error[0] = 0;
+
+    int compat = settings_find("System", "LinuxCompat");
+    long live = compat >= 0 ? (long)syscall(SYS_SYN_LINUX_COMPAT_GET) : -1;
+
+    if (compat >= 0 && (live == 0 || live == 1)) {
+        snprintf(s->values[compat], SETTINGS_VALUE, "%ld", live);
+    }
+
     return 0;
 error:
     snprintf(s->error, sizeof(s->error), "%s: %s",
@@ -652,6 +664,24 @@ fail:
         return -1;
     }
 }
+
+// Применить сохранённые настройки, для которых ядро имеет живой интерфейс
+int settings_apply_live(struct settings *s, int index) {
+    if (index < 0 || index >= setting_count ||
+        strcmp(setting_specs[index].section, "System") ||
+        strcmp(setting_specs[index].key, "LinuxCompat")) {
+        return 0;
+    }
+
+    if (syscall(SYS_SYN_LINUX_COMPAT_SET, !strcmp(s->values[index], "1") ? 1UL : 0UL) != 0) {
+        snprintf(s->error, sizeof(s->error), "%s: %s",
+                 settings_tr(s->ru, "Cannot apply Linux compatibility"), strerror(errno));
+        return -1;
+    }
+
+    return 0;
+}
+
 unsigned settings_utf8_next(const char **text) {
     const unsigned char *p = (const unsigned char *)*text;
     unsigned c = *p++;

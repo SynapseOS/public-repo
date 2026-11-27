@@ -5,7 +5,7 @@
 // Поля INI, результаты проверки и состояние редактора
 // Подсистема: пользовательские системные утилиты
 // Первое изменение в истории Git: 12.10.2026
-// Последнее изменение: 22.10.2026
+// Последнее изменение: 28.11.2026
 // Доступ: общедоступный
 
 #ifndef SYN_SETTINGS_H
@@ -34,6 +34,7 @@ int settings_load(struct settings *s, const char *root);
 int settings_set(struct settings *s, int index, const char *value);
 int settings_save(struct settings *s);
 int settings_find(const char *section, const char *key);
+int settings_apply_live(struct settings *s, int index);
 const char *settings_get(struct settings *s, const char *section, const char *key);
 const char *settings_label(struct settings *s, int index);
 const char *settings_tr(bool ru, const char *en);
