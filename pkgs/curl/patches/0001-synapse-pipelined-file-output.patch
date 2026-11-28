@@ -196,10 +196,10 @@
  
  #ifdef _WIN32
  #define OPENMODE (_S_IREAD | _S_IWRITE)
-@@ -337,6 +501,22 @@
-       if(tool_write_headers(&per->hdrcbdata, outs->stream))
-         return CURL_WRITEFUNC_ERROR;
-     }
+@@ -374,6 +374,22 @@
+     if(per->hdrcbdata.headlist &&
+        tool_write_headers(&per->hdrcbdata, outs->stream))
+       return CURL_WRITEFUNC_ERROR;
 +#ifdef __synapse__
 +    if(outs->regular_file && outs->fopened && !config->nobuffer &&
 +       !config->show_headers && !per->hdrcbdata.headlist) {

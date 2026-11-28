@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "libcurl",
-  "version": "8.22.0-r1",
+  "version": "8.23.0-r1",
   "description": "HTTP client library for OSTree",
   "kind": "library",
   "arch": "x86_64",

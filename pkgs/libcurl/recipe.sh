@@ -48,7 +48,7 @@ libdir=${prefix}/lib
 includedir=${prefix}/include
 Name: libcurl
 Description: HTTP client library
-Version: 8.22.0
+Version: 8.23.0
 Libs: -L${libdir} -lcurl -lssl -lcrypto -pthread
 Cflags: -I${includedir}
 PC
