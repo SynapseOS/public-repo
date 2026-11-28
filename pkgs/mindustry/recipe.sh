@@ -5,8 +5,9 @@
 # Статус доступа: общедоступный
 
 while IFS=$'\t' read -r filename url sha; do
-	fetch "$url" "$sha" "$work/downloads/$filename"
-	copy "$work/downloads/$filename" "usr/share/games/mindustry/$filename"
+	archive="$work/downloads/$(jq -r .version "$spec")/$filename"
+	fetch "$url" "$sha" "$archive"
+	copy "$archive" "usr/share/games/mindustry/$filename"
 done < <(jq -r '.assets[] | [.name,.url,.sha256] | @tsv' "$spec")
 
 for binary in mindustry mindustry-server; do
@@ -20,5 +21,6 @@ for binary in mindustry mindustry-server; do
 		"$port/launch.c" -o "$payload/bin/$binary"
 done
 
+copy "$port/launcher.lua" usr/libexec/mindustry/launcher.lua
 copy "$port/files/LICENSE" usr/share/licenses/mindustry/LICENSE
 copy "$port/help.md" usr/share/doc/mindustry/README.md

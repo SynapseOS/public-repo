@@ -6,7 +6,7 @@
     Описание: Настройки клиента и исправления загрузки его библиотек
     Подсистема: пользовательская Java
     Первое изменение: 17.10.2026
-    Последнее изменение: 18.10.2026
+    Последнее изменение: 27.11.2026
 */
 package synapse;
 
@@ -23,8 +23,14 @@ import java.util.Map;
 import java.util.jar.JarFile;
 
 public final class Compatibility {
-	private static final String CLIENT_SHA256 =
-	    "36d94941a1639478ad1d9be25a9d802c6f77552f400c6da0338b7b019f63a0d1";
+	// Эти классы определяют интерфейс замен Net/SharedLibraryLoader и native SDL.
+	// Сравнение их байтов допускает новые релизы с тем же интерфейсом без списка версий.
+	private static final Map<String, String> COMPATIBLE_CLASSES = Map.of(
+	    "mindustry/net/Net.class", "a8aa421af63896ddf005d340225d1f8703f1b7389c49e070fb1636f908ddf1ca",
+	    "arc/util/SharedLibraryLoader.class", "68370af470a5276d404371390393e5cb937e4d9545a13ddaaca9c92a74cf6c00",
+	    "mindustry/desktop/DesktopLauncher.class", "55cadaa9b3af96e3eeed918d10879aea1d51eda633424be7b598f1b5e13424a1",
+	    "arc/backend/sdl/jni/SDLGL.class", "cde002fcd9d4e7a9d312242e440baa0c5d53ee886c32c28539eed6f5b9e57bb3",
+	    "arc/backend/sdl/jni/SDL.class", "d082789db7c70fbb04c4dbde060925b54096614a9efe53de99e93a9e2bd65086");
 	private static final String NATIVES = "/usr/share/games/mindustry/synapse-natives.jar";
 
 	// Не создавать экземпляры служебного класса
@@ -44,23 +50,30 @@ public final class Compatibility {
 		}
 	}
 
-	// Подключать проверенные исправления к закреплённой версии клиента
+	// Подключать исправления только к клиенту с совместимыми классами
 	public static void premain(String filename, Instrumentation instrumentation) {
 		if (!isClient(filename)) {
 			return;
 		}
 		try {
-			MessageDigest digest = MessageDigest.getInstance("SHA-256");
-			try (InputStream input = Files.newInputStream(Path.of(filename))) {
-				byte[] buffer = new byte[32768];
-				int count;
-				while ((count = input.read(buffer)) != -1) {
-					digest.update(buffer, 0, count);
+			try (JarFile client = new JarFile(filename)) {
+				for (var item : COMPATIBLE_CLASSES.entrySet( )) {
+					var entry = client.getJarEntry(item.getKey( ));
+					if (entry == null) {
+						throw new IllegalArgumentException("Mindustry client ABI has changed: " + item.getKey( ));
+					}
+					MessageDigest digest = MessageDigest.getInstance("SHA-256");
+					try (InputStream input = client.getInputStream(entry)) {
+						byte[] buffer = new byte[32768];
+						int count;
+						while ((count = input.read(buffer)) != -1) {
+							digest.update(buffer, 0, count);
+						}
+					}
+					if (!item.getValue( ).equals(HexFormat.of( ).formatHex(digest.digest( )))) {
+						throw new IllegalArgumentException("Mindustry client ABI has changed: " + item.getKey( ));
+					}
 				}
-			}
-			if (!CLIENT_SHA256.equals(HexFormat.of( ).formatHex(digest.digest( )))) {
-				throw new IllegalArgumentException(
-				    "Mindustry JAR differs from supported official v160.7");
 			}
 			if (!Files.isReadable(Path.of(NATIVES))) {
 				throw new IllegalStateException("mindustry-desktop native libraries are missing");
@@ -100,7 +113,6 @@ public final class Compatibility {
 			System.setProperty("SDL2_STATIC", "true");
 			System.setProperty("nodiscord", "true");
 			System.setProperty("synapse.mindustry.natives", NATIVES);
-			System.setProperty("synapse.mindustry.compat", "160.7");
 			if (System.getProperty("java.nio.channels.spi.SelectorProvider") == null) {
 				System.setProperty("java.nio.channels.spi.SelectorProvider",
 				                   "sun.nio.ch.PollSelectorProvider");

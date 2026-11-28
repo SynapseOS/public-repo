@@ -8,6 +8,8 @@ while IFS=$'\t' read -r filename url sha; do
 	fetch "$url" "$sha" "$work/$filename"
 done < <(jq -r '.[] | [.filename,.url,.sha256] | @tsv' "$port/assets.json")
 
+game_jar="$BUILD_ROOT/mindustry/downloads/$(jq -r .version "$ROOT/pkgs/mindustry/port.json")/Mindustry.jar"
+
 arc="$work/Arc-7445105cd2"
 soloud="$work/soloud-eb83070e62e9edd3acc46cebbe345803c842620b"
 
@@ -32,7 +34,7 @@ javac -cp "$work/jnigen/gdx.jar" -d "$work/jnigen" "$port/Generate.java"
 bsdtar -xf "$work/jnigen/gdx.jar" -C "$work/jni-headers" --strip-components 6 \
 	--include 'com/badlogic/gdx/jnigen/resources/headers/*'
 common=(-I"$work/jni-headers" -I"$work/jni-headers/linux" -I"$SDK/include")
-java -cp "$work/jnigen:$jars" Generate "$arc/arc-core/src" "$BUILD_ROOT/mindustry/downloads/Mindustry.jar" \
+java -cp "$work/jnigen:$jars" Generate "$arc/arc-core/src" "$game_jar" \
 	"$work/arc-jni"
 flags=("${common[@]}" -DWITH_OSS -DSOLOUD_MAX_VOICE_COUNT=100 -I"$work/arc-jni" -I"$work"
 	-I"$soloud/include" -I"$soloud/src/audiosource/wav")
@@ -62,7 +64,7 @@ FT_USE_MODULE( FT_Module_Class, sfnt_module_class )
 FT_USE_MODULE( FT_Renderer_Class, ft_smooth_renderer_class )
 MODULES
 java -cp "$work/jnigen:$jars" Generate "$arc/extensions/freetype/src" \
-	"$BUILD_ROOT/mindustry/downloads/Mindustry.jar" "$work/freetype-jni"
+	"$game_jar" "$work/freetype-jni"
 sources=("$work/freetype-jni/"*.cpp)
 
 for file in base/ftsystem base/ftinit base/ftdebug base/ftbase base/ftbbox base/ftglyph base/ftbitmap \
@@ -75,7 +77,7 @@ compile_objects "$work/freetype-objects" "${common[@]}" -DFT2_BUILD_LIBRARY -I"$
 	-lm -lpthread -ldl -o "$work/libarc-freetype64.so"
 rm -rf "$work/sdl-jni"
 java -cp "$work/jnigen:$jars" Generate "$arc/backends/backend-sdl/src" \
-	"$BUILD_ROOT/mindustry/downloads/Mindustry.jar" "$work/sdl-jni"
+	"$game_jar" "$work/sdl-jni"
 # Области профилирования охватывают только экспортированные JNI-вызовы OpenGL
 profile='s/(JNIEXPORT\s+\w+\s+JNICALL\s+'
 profile+='Java_arc_backend_sdl_jni_SDLGL_(\w+)\s*\([^{}]*\)\s*\{)'
@@ -149,7 +151,7 @@ compile_objects "$work/sdl-objects" "${flags[@]}"
 "$BUILD_ROOT/mesa/cxx" -shared -Wl,--no-undefined -Wl,-soname,libsdl-arc64.so "${objects[@]}" \
 	"$BUILD_ROOT/sdl2/build/libSDL2-2.0.so.0" "$BUILD_ROOT/mesa/stage/usr/lib/libOSMesa.so.8" \
 	-o "$work/libsdl-arc64.so"
-fetch 'https://raw.githubusercontent.com/Anuken/Mindustry/v160.7/core/src/mindustry/net/Net.java' \
+fetch 'https://raw.githubusercontent.com/Anuken/Mindustry/v160.8/core/src/mindustry/net/Net.java' \
 	3256fd94ade9db179744bae7ee0615fad6dddb1d9d5ccca51e6b52382ad2abde "$work/net-upstream.java"
 mkdir -p "$work/java-src/mindustry/net" "$work/java-src/arc/util" "$work/java-classes" "$work/agent/compat"
 cp "$work/net-upstream.java" "$work/java-src/mindustry/net/Net.java"
@@ -163,8 +165,8 @@ cp "$arc/arc-core/src/arc/util/SharedLibraryLoader.java" "$work/java-src/arc/uti
 classes="$work/java-classes"
 # В upstream Net используется неоднородная таблица обработчиков с raw Cons
 javac -source 17 -target 17 -Xlint:all,-options,-rawtypes -Werror \
-	-cp "$BUILD_ROOT/mindustry/downloads/Mindustry.jar" -d "$classes" "$work/java-src/mindustry/net/Net.java"
-javac -source 17 -target 17 -Xlint:all,-options -Werror -cp "$BUILD_ROOT/mindustry/downloads/Mindustry.jar" \
+	-cp "$game_jar" -d "$classes" "$work/java-src/mindustry/net/Net.java"
+javac -source 17 -target 17 -Xlint:all,-options -Werror -cp "$game_jar" \
 	-d "$classes" "$work/java-src/arc/util/SharedLibraryLoader.java" "$port/Compatibility.java"
 cp -r "$classes/synapse" "$work/agent/"
 cp -r "$classes/arc" "$classes/mindustry" "$work/agent/compat/"

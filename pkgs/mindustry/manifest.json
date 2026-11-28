@@ -1,13 +1,15 @@
 {
   "format": 1,
   "name": "mindustry",
-  "version": "160.7.0-r9",
-  "description": "Mindustry v160.7 server and desktop client",
+  "version": "160.8.0-r1",
+  "description": "Mindustry v160.8 server and desktop client",
   "kind": "application",
   "arch": "x86_64",
   "abi": "synapse-x86_64-v1",
   "depends": [
-    "openjdk-current >= 21.0.11-r3"
+    "openjdk-current >= 21.0.13-r1",
+    "lua >= 0.0.0-r516",
+    "curl >= 8.23.0-r1"
   ],
   "conflicts": [],
   "files": [
@@ -21,6 +23,12 @@
       "path": "bin/mindustry-server",
       "type": "file",
       "mode": 493,
+      "config": false
+    },
+    {
+      "path": "usr/libexec/mindustry/launcher.lua",
+      "type": "file",
+      "mode": 420,
       "config": false
     },
     {
