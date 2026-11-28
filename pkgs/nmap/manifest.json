@@ -1,16 +1,16 @@
 {
   "format": 1,
   "name": "nmap",
-  "version": "7.991.0-r4",
+  "version": "7.993.0-r1",
   "description": "Nmap network scanner with native Synapse packet backend and full NSE data",
   "kind": "application",
   "arch": "x86_64",
   "abi": "synapse-x86_64-v1",
   "depends": [
     "kernel >= 0.1.567-r1",
-    "nmap-nse-a >= 7.991.0-r1",
-    "nmap-nse-b >= 7.991.0-r1",
-    "nmap-nselib >= 7.991.0-r1"
+    "nmap-nse-a >= 7.993.0-r1",
+    "nmap-nse-b >= 7.993.0-r1",
+    "nmap-nselib >= 7.993.0-r1"
   ],
   "conflicts": [],
   "files": [
