@@ -1,0 +1,34 @@
+--- a/src/freeze.c
++++ b/src/freeze.c
+@@ -22,6 +22,8 @@
+ /* This module handles frozen files.  */
+ 
+ #include "m4.h"
++
++#include <stdckdint.h>
+ 
+ /*-------------------------------------------------------------------.
+ | Destructively reverse a symbol list and return the reversed list.  |
+@@ -183,7 +185,7 @@
+   int character;
+   int operation;
+   char *string[2];
+-  int allocated[2];
++  idx_t allocated[2];
+   int number[2];
+   const builtin *bp;
+   bool advance_line = true;
+@@ -247,10 +249,11 @@
+     {                                                                   \
+       void *tmp;                                                        \
+       char *p;                                                          \
+-      if (number[(i)] + 1 > allocated[(i)])                             \
++      if (allocated[(i)] <= number[(i)])                                \
+         {                                                               \
+           free (string[(i)]);                                           \
+-          allocated[(i)] = number[(i)] + 1;                             \
++          if (ckd_add (&allocated[(i)], number[(i)], 1))                \
++            xalloc_die ();                                              \
+           string[(i)] = xcharalloc ((size_t) allocated[(i)]);           \
+         }                                                               \
+       if (number[(i)] > 0                                               \
