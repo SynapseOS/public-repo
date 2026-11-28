@@ -1,9 +1,9 @@
 {
   "name": "apt",
-  "version": "3.0.3-r6",
-  "source": "https://deb.debian.org/debian/pool/main/a/apt/apt_3.0.3.tar.xz",
-  "sha256": "5b5f6f6d26121742a83aa80d4ed0eb0c6ce9bea259518db412edefd95760e4ef",
-  "source_directory": "apt-3.0.3",
+  "version": "3.0.4-r1",
+  "source": "https://deb.debian.org/debian/pool/main/a/apt/apt_3.0.4.tar.xz",
+  "sha256": "e853aec49afbe520ebcd4dbcbc98e1c55262c6bf1c119cf43e6aec69752443c6",
+  "source_directory": "apt-3.0.4",
   "patches": [
     "patches/static-build.patch"
   ],
