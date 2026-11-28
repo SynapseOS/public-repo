@@ -308,8 +308,6 @@ copy "$port/mindustry-icon.png" usr/share/weston/mindustry-icon.png
 copy "$port/synapse-logo.png" usr/share/weston/synapse-logo.png
 copy "$port/settings-icon.png" usr/share/weston/settings-icon.png
 copy "$port/Desktop.png" usr/share/backgrounds/synapse/Desktop.png
-copy "$port/Desktop-pattern.png" usr/share/backgrounds/synapse/Desktop-pattern.png
-copy "$port/Desktop-pattern-alt.png" usr/share/backgrounds/synapse/Desktop-pattern-alt.png
 copy "$port/weston.ini" etc/xdg/weston/weston.ini
 "$CC" -O2 -Wall -Wextra -Werror -Wl,--build-id=none "$port/launch.c" -o "$work/weston-launch"
 

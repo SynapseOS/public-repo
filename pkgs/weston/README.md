@@ -50,8 +50,9 @@ DRM/KMS и Xwayland отключены. Тема курсора Breeze обща�
 Реализация локальных сокетов ядра в этот репозиторий не входит
 
 Обои по умолчанию: `/usr/share/backgrounds/synapse/Desktop.png`.
-Дополнительные варианты: `Desktop-pattern.png` и `Desktop-pattern-alt.png`
-в том же каталоге. Для выбора можно изменить `background-image` в
+Исходные варианты `Desktop-pattern.png` и `Desktop-pattern-alt.png` остаются
+в каталоге порта, но не входят в пакет: вместе они занимали около 35 МиБ.
+Для выбора других обоев можно изменить `background-image` в
 `/etc/xdg/weston/weston.ini` и перезапустить Weston. Значок меню установлен
 из `/usr/share/weston/synapse-logo.png`. Для настроек используется отдельный
 `/usr/share/weston/settings-icon.png`.
