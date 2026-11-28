@@ -12,7 +12,7 @@ go="$BUILD_ROOT/go/go/bin/go"
 	"$go" mod download
 	"$go" mod verify
 	"$go" build -p "$JOBS" -mod=readonly -trimpath -buildvcs=false \
-		-ldflags='-s -w -X github.com/caddyserver/caddy/v2.CustomVersion=v2.11.7' \
+		-ldflags='-s -w -X github.com/caddyserver/caddy/v2.CustomVersion=v2.11.9' \
 		-o "$payload/bin/caddy" ./cmd/caddy
 )
 copy "$source/LICENSE" usr/share/licenses/caddy/LICENSE
