@@ -1,6 +1,6 @@
 # OpenJDK 21
 
-`setup install openjdk` устанавливает headless OpenJDK 21.0.11 для x86_64/musl.
+`setup install openjdk` устанавливает headless OpenJDK 21.0.13.1 для x86_64/musl.
 Запуск: `java -version`, `java -jar файл.jar`. Runtime находится в
 `/usr/lib/jvm/java-21-openjdk`; `/bin/java` задаёт пути его shared-библиотек.
 Пакет не содержит javac и графический backend AWT/X11.
@@ -8,12 +8,13 @@
 С установленным `mindustry-desktop` команда `java -jar Mindustry.jar`
 автоматически подключает модуль `/usr/share/java/synapse-compat.jar`.
 Подходящий JAR выбирается по классам ZIP, затем модуль проверяет Main-Class
-и SHA-256 официального клиента v160.7. Имя и расположение файла могут меняться.
+и байты ключевых классов клиента на совместимость с библиотеками Desktop.
+Имя и расположение файла могут меняться.
 Модуль настраивает Linux ABI для этого клиента и загрузку библиотек musl.
 Для остальных программ настройки окружения и выбор библиотек не меняются.
 `java -version` и серверный JAR запускаются без этого модуля.
 
-Основа - pinned пакеты Alpine 3.22; URL и SHA-256 записаны в
+Основа - pinned пакеты Alpine 3.23 для OpenJDK и Alpine 3.22 для графических библиотек; URL и SHA-256 записаны в
 `pkgs/openjdk/port.json`. Файлы лицензий OpenJDK включены в каталог `legal`.
 Загрузчик и libc предоставляет `musl-runtime` SynapseOS.
 

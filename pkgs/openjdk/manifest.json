@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "openjdk",
-  "version": "21.0.11-r6",
+  "version": "21.0.13-r1",
   "description": "OpenJDK 21 HotSpot headless runtime for musl",
   "kind": "application",
   "arch": "x86_64",

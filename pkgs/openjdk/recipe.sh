@@ -4,11 +4,13 @@
 # Первое изменение: 18.10.2026, последнее изменение: 18.10.2026
 # Статус доступа: общедоступный
 
-mkdir -p "$work/source"
+source_dir="$work/source-$(jq -r .version "$spec")"
+mkdir -p "$source_dir"
 
 while IFS=$'\t' read -r filename url sha; do
-	fetch "$url" "$sha" "$work/downloads/$filename.apk"
-	bsdtar --options=read_concatenated_archives -xf "$work/downloads/$filename.apk" -C "$work/source" --include 'usr/*'
+	archive="$work/downloads/${url##*/}"
+	fetch "$url" "$sha" "$archive"
+	bsdtar --options=read_concatenated_archives -xf "$archive" -C "$source_dir" --include 'usr/*'
 done < <(jq -r '.assets[] | [.name,.url,.sha256] | @tsv' "$spec")
 
 java=usr/lib/jvm/java-21-openjdk
@@ -17,13 +19,13 @@ while IFS= read -r -d '' file; do
 	[[ -f $file ]] ||
 		continue
 	resolved=$(realpath "$file")
-	[[ $resolved == "$work/source/"* ]] ||
+	[[ $resolved == "$source_dir/"* ]] ||
 		continue
-	copy "$file" "${file#"$work/source/"}"
-done < <(find "$work/source/$java" \( -type f -o -type l \) -print0)
+	copy "$file" "${file#"$source_dir/"}"
+done < <(find "$source_dir/$java" \( -type f -o -type l \) -print0)
 
 for file in libz.so.1 libgcc_s.so.1 libstdc++.so.6; do
-	copy "$work/source/usr/lib/$file" "$java/lib/$file"
+	copy "$source_dir/usr/lib/$file" "$java/lib/$file"
 done
 
 # Записать стандартный JKS с постоянными датами без приватных ключей

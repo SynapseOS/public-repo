@@ -1,13 +1,13 @@
 {
   "format": 1,
   "name": "openjdk-current",
-  "version": "21.0.11-r7",
+  "version": "21.0.13-r1",
   "description": "OpenJDK 21 runtime with AWT, Swing and X11 support",
   "kind": "application",
   "arch": "x86_64",
   "abi": "synapse-x86_64-v1",
   "depends": [
-    "openjdk = 21.0.11-r6"
+    "openjdk = 21.0.13-r1"
   ],
   "conflicts": [],
   "files": [
