@@ -27,6 +27,7 @@
     "--disable-xattr-support",
     "--disable-iconv",
     "--disable-ipv6",
+    "--disable-idn",
     "--disable-md2man",
     "--disable-roll-simd",
     "--with-included-popt",
