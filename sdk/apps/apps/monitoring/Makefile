@@ -15,7 +15,7 @@ $(OUTPUT_DIR)/stats-linux: main.c performance.h $(COMMON)/settings.c $(COMMON)/s
 	../common/tls/tls.c $(LINUX_LIBS)
 	mkdir -p $(OUTPUT_DIR)
 	$(LINUX_CC) -static -no-pie -DSTATS_LINUX -O2 -Wall -Wextra -Werror \
-		-I$(LINUX_TLS)/include main.c $(COMMON)/settings.c ../common/tls/tls.c \
+		-I$(LINUX_TLS)/include -I../../../include main.c $(COMMON)/settings.c ../common/tls/tls.c \
 		$(LINUX_LIBS) -Wl,--build-id=none -o $@
 $(LINUX_LIBS) &: Makefile $(TLS)/include/mbedtls/mbedtls_config.h
 	mkdir -p $(LINUX_TLS)
@@ -24,7 +24,7 @@ $(LINUX_LIBS) &: Makefile $(TLS)/include/mbedtls/mbedtls_config.h
 	$(MAKE) -C $(LINUX_TLS)/library CC="$(LINUX_CC)" CFLAGS="-O2 -Wall -Wextra -Werror" static
 $(OUTPUT_DIR)/$(TARGET): main.c performance.h $(COMMON)/settings.c $(COMMON)/settings.h ../common/tls/tls.c $(LIBS)
 	mkdir -p $(OUTPUT_DIR)
-	$(CC) -O2 -Wall -Wextra -Werror -I$(TLS)/include main.c $(COMMON)/settings.c ../common/tls/tls.c $(LIBS) -Wl,--build-id=none -o $@
+	$(CC) -O2 -Wall -Wextra -Werror -I$(TLS)/include -I../../../include main.c $(COMMON)/settings.c ../common/tls/tls.c $(LIBS) -Wl,--build-id=none -o $@
 $(LIBS):
 	$(MAKE) -C ../common/mbedtls
 clean:
