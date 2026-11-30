@@ -8,7 +8,7 @@
 # Доступ: общедоступный
 prepare
 CC=${RMTFS_CC:-$CC}
-qrtr=${RMTFS_QRTR_STAGE:?Set RMTFS_QRTR_STAGE to the matching libqrtr payload}
+qrtr=${RMTFS_QRTR_STAGE:-$BUILD_ROOT/libqrtr/payload}
 flags=(-O2 -D_GNU_SOURCE -DSYNAPSE_RMTFS=1 -ffunction-sections -fdata-sections
     -I"$port" -I"$source" -I"$qrtr/usr/include")
 objects=()

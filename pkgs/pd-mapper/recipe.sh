@@ -8,8 +8,8 @@
 # Доступ: общедоступный
 prepare
 CC=${PD_MAPPER_CC:-$CC}
-qrtr=${PD_MAPPER_QRTR_STAGE:?Set PD_MAPPER_QRTR_STAGE to matching libqrtr payload}
-lzma=${PD_MAPPER_LZMA_STAGE:?Set PD_MAPPER_LZMA_STAGE to matching liblzma payload}
+qrtr=${PD_MAPPER_QRTR_STAGE:-$BUILD_ROOT/libqrtr/payload}
+lzma=${PD_MAPPER_LZMA_STAGE:-$BUILD_ROOT/liblzma/payload}
 flags=(-O2 -D_GNU_SOURCE -DSYNAPSE_PD_MAPPER=1 -ffunction-sections -fdata-sections
     -I"$port" -I"$source" -I"$qrtr/usr/include" -I"$lzma/usr/include")
 objects=()

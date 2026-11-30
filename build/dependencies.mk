@@ -1,5 +1,7 @@
 # Зависимости выходных файлов
 $(BUILD_ROOT)/tqftpserv/.built: $(BUILD_ROOT)/libqrtr/.built
+$(BUILD_ROOT)/pd-mapper/.built: $(BUILD_ROOT)/libqrtr/.built $(BUILD_ROOT)/liblzma/.built
+$(BUILD_ROOT)/rmtfs/.built: $(BUILD_ROOT)/libqrtr/.built
 $(BUILD_ROOT)/labwc/.built: $(BUILD_ROOT)/weston/.built $(BUILD_ROOT)/opengl/.built
 $(BUILD_ROOT)/curl/.built: $(BUILD_ROOT)/openssl/.built
 $(BUILD_ROOT)/nginx/.built: $(BUILD_ROOT)/openssl/.built $(BUILD_ROOT)/pcre2/.built $(BUILD_ROOT)/zlib/.built
@@ -17,6 +19,9 @@ $(BUILD_ROOT)/open-posix-testsuite/.built: $(SDK)/.ready
 $(BUILD_ROOT)/mc/.built: $(BUILD_ROOT)/glib/.built $(BUILD_ROOT)/pcre2/.built $(SDK)/.ncurses-ready
 $(BUILD_ROOT)/glib/.built: $(BUILD_ROOT)/pcre2/.built
 $(BUILD_ROOT)/glib-gio/.built: $(BUILD_ROOT)/glib/.built $(BUILD_ROOT)/libffi/.built $(BUILD_ROOT)/zlib/.built
+$(BUILD_ROOT)/qrtr-glib/.built: $(BUILD_ROOT)/glib-gio/.built $(BUILD_ROOT)/pcre2/.built \
+	$(BUILD_ROOT)/libffi/.built $(BUILD_ROOT)/zlib/.built
+$(BUILD_ROOT)/libqmi/.built: $(BUILD_ROOT)/qrtr-glib/.built
 $(BUILD_ROOT)/json-glib/.built: $(BUILD_ROOT)/glib-gio/.built
 $(BUILD_ROOT)/bubblewrap/.built: $(BUILD_ROOT)/libcap/.built
 $(BUILD_ROOT)/xdg-dbus-proxy/.built: $(BUILD_ROOT)/glib-gio/.built

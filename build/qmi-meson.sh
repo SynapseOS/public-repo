@@ -31,7 +31,7 @@ endian = 'little'
 [properties]
 needs_exe_wrapper = true
 [built-in options]
-c_args = ['-O2', '-D__synapse__']
+c_args = ['-O2', '-D__synapse__', '-I$ROOT/pkgs/libqrtr/compat']
 c_link_args = ['-static']
 CROSS
 }
