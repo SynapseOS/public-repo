@@ -4,7 +4,7 @@
 # Описание: Использовать системный Wayland SDK и закрытые библиотеки пакета
 # Подсистема: сборка пакетов
 # Первое изменение: 28.10.2026
-# Последнее изменение: 24.11.2026
+# Последнее изменение: 29.11.2026
 # Доступ: общедоступный
 
 prepare
@@ -176,6 +176,17 @@ labwc_link_args+=" -Wl,--no-as-needed $alias_path/usr/lib/libLLVM.so.19.1"
 
 if ! grep -q 'keep_client_resize_visible' "$source/src/xdg.c"; then
 	patch --batch --fuzz=0 -d "$source" -p1 -i "$port/patches/xdg-keep-client-resize-visible.patch"
+fi
+
+if ! grep -q 'wlr_scene_node_set_enabled(&view->scene_tree->node, false);' "$source/src/xwayland.c"; then
+	patch --batch --fuzz=0 -d "$source" -p1 <<'PATCH'
+--- a/src/xwayland.c
++++ b/src/xwayland.c
+@@ -883,0 +884,3 @@
++	// Буфер XWayland мог появиться до map, повторное включение создаёт damage
++	wlr_scene_node_set_enabled(&view->scene_tree->node, false);
++	wlr_scene_node_set_enabled(&view->scene_tree->node, true);
+PATCH
 fi
 
 cp "$port/window-capture.inc" "$source/src/"
