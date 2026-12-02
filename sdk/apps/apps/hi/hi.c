@@ -5,7 +5,7 @@
 // Выбор языка, первоначальные настройки и сбор сведений о системе
 // Подсистема: установка и начальная настройка системы
 // Первое изменение: до текущей уборки, исходная дата не установлена
-// Последнее изменение: 28.11.2026
+// Последнее изменение: 02.12.2026
 // Доступ: общедоступный
 
 #define _GNU_SOURCE
@@ -635,12 +635,14 @@ static void advanced_menu(struct settings *s) {
     static const char *en[] = {"Hostname", "Default shell", "Display resolution", "CPU power profile",
                                "Serial consoles", "Secondary DNS", "SSH server", "SSH port",
                                "FTP server", "FTP port", "QEMU Guest Agent", "Updates at boot",
-                               "Telemetry interval", "Linux identity for applications", "Back"};
+                               "Telemetry interval", "Linux identity for applications",
+                               "Test ELF platform translation", "Translation cache limit", "Back"};
     static const char *rr[] = {"Имя компьютера", "Оболочка по умолчанию", "Разрешение экрана",
                                "Профиль питания CPU", "Консоли COM", "Дополнительный DNS", "Сервер SSH",
                                "Порт SSH", "Сервер FTP", "Порт FTP", "QEMU Guest Agent",
                                "Обновления при запуске", "Интервал телеметрии",
-                               "Идентичность Linux для программ", "Назад"};
+                               "Идентичность Linux для программ", "Трансляция тестовых ELF",
+                               "Лимит кэша трансляции", "Назад"};
     static const char *shells[] = {"/bin/zsh", "/bin/bash", "/bin/sh"};
     static const char *shell_names[] = {"zsh", "bash", "sh"};
     static const char *resolutions[] = {"auto", "800x600", "1024x768", "1280x720", "1280x800",
@@ -649,8 +651,8 @@ static void advanced_menu(struct settings *s) {
     static const char *profile_names[] = {"Balanced", "Firmware", "Powersave", "Performance"};
     static const char *serial[] = {"0", "1", "2"};
     for (;;) {
-        int choice = choose("Additional settings", "Дополнительные настройки", en, rr, 15, 0, true);
-        if (choice < 0 || choice == 14) {
+        int choice = choose("Additional settings", "Дополнительные настройки", en, rr, 17, 0, true);
+        if (choice < 0 || choice == 16) {
             return;
         }
 
@@ -681,9 +683,15 @@ static void advanced_menu(struct settings *s) {
             result = advanced_bool(s, "Setup", "CheckUpdates", "Updates at boot", "Обновления при запуске");
         } else if (choice == 12) {
             result = advanced_text(s, "stats", "statsDelay", "Telemetry interval", "Интервал телеметрии");
-        } else {
+        } else if (choice == 13) {
             result = advanced_bool(s, "System", "LinuxCompat", "Linux identity for applications",
                                    "Идентичность Linux для программ");
+        } else if (choice == 14) {
+            result = advanced_bool(s, "PlatformMagic", "Enabled", "Test ELF platform translation",
+                                   "Трансляция тестовых ELF");
+        } else {
+            result = advanced_text(s, "PlatformMagic", "CacheMiB", "Translation cache limit (MiB)",
+                                   "Лимит кэша трансляции (МиБ)");
         }
 
         if (result > 0) {

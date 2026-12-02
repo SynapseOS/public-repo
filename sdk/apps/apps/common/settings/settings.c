@@ -5,7 +5,7 @@
 // Проверяем известные ключи и сохраняем остальные строки INI без изменений
 // Подсистема: общая конфигурация пользовательских программ
 // Первое изменение в истории Git: 12.10.2026
-// Последнее изменение: 28.11.2026
+// Последнее изменение: 02.12.2026
 // Доступ: общедоступный
 
 #define _GNU_SOURCE
@@ -61,6 +61,11 @@ const struct setting_spec setting_specs[] = {
           "reboot"),
     FIELD(SYS, "Setup", "CheckUpdates", "Check updates at boot",
           "Проверять обновления при запуске", "1", NULL, SET_BOOL, 0, 1, "reboot"),
+    FIELD(SYS, "PlatformMagic", "Enabled", "Translate test ELF of another architecture",
+          "Трансляция тестовых ELF другой архитектуры", "0", NULL,
+          SET_BOOL, 0, 1, "live"),
+    FIELD(SYS, "PlatformMagic", "CacheMiB", "Translation cache limit (MiB)",
+          "Лимит кэша трансляции (МиБ)", "64", NULL, SET_INT, 1, 1024, "live"),
     FIELD(SYS, "Desktop", "Enabled", "Graphical session", "Графическая сессия", "0",
           NULL, SET_BOOL, 0, 1, "reboot"),
     FIELD(SYS, "Desktop", "LoginManager", "Require sign-in at startup", "Требовать вход при запуске",
