@@ -147,20 +147,6 @@
     "filename": "fontconfig-dev-2.15.0-r3.apk"
   },
   {
-    "name": "freetype",
-    "version": "2.13.3-r0",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/freetype-2.13.3-r0.apk",
-    "sha256": "82cf77ed8ad409f41e2234e66dfcf6fb520906dec4a46ab2ad952b1a4001fa03",
-    "filename": "freetype-2.13.3-r0.apk"
-  },
-  {
-    "name": "freetype-dev",
-    "version": "2.13.3-r0",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/freetype-dev-2.13.3-r0.apk",
-    "sha256": "314be83ab8ee1693c30d3de002a68897b3d08a832f6150a40dc16e55e5eb9add",
-    "filename": "freetype-dev-2.13.3-r0.apk"
-  },
-  {
     "name": "fribidi",
     "version": "1.0.16-r1",
     "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/fribidi-1.0.16-r1.apk",

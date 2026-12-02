@@ -1,7 +1,7 @@
 # recipe.sh: Собрать Weston и Wayland с POSIX-адаптациями SynapseOS
 # Автор: Елчинян Арен Артурович, 2026
 # Подсистема: сборка пакетов
-# Первое изменение: 18.10.2026, последнее изменение: 24.11.2026
+# Первое изменение: 18.10.2026, последнее изменение: 02.12.2026
 # Статус доступа: общедоступный
 
 mkdir -p "$work/sdk"
@@ -152,7 +152,7 @@ c_args = ['-D_GNU_SOURCE', '-isystem', '$(gcc -print-file-name=include)',
 c_link_args = ['-Wl,-rpath-link,$work/sdk/usr/lib']
 CROSS
 sed "s/'-D_GNU_SOURCE', //" "$work/cross.ini" >"$work/wayland-cross.ini"
-alias_path="/tmp/synapse-public-weston-$(printf '%s' "$ROOT" | sha256sum | cut -c1-16)"
+alias_path="$work/sysroot"
 if [[ ! -e $alias_path ]]; then
 	ln -s "$work/sdk" "$alias_path"
 fi
@@ -162,6 +162,24 @@ ln -sfn "$SDK/apps/musl/lib/libc.so" "$work/sdk/usr/lib/libc.musl-x86_64.so.1"
 ln -sfn "$(command -v wayland-scanner)" "$work/sdk/usr/bin/wayland-scanner"
 export PKG_CONFIG_SYSROOT_DIR="$alias_path"
 export PKG_CONFIG_LIBDIR="$alias_path/usr/lib/pkgconfig:$alias_path/usr/share/pkgconfig"
+
+# Собрать FreeType для Weston и Qt с зависимостями из SDK
+freetype_url=$(jq -er .freetype_source "$spec")
+freetype_archive=${freetype_url##*/}
+freetype="$work/${freetype_archive%.tar.gz}"
+fetch "$freetype_url" "$(jq -er .freetype_sha256 "$spec")" "$work/$freetype_archive"
+
+if [[ ! -d $freetype ]]; then
+	bsdtar -xf "$work/$freetype_archive" -C "$work"
+fi
+
+meson setup "$work/freetype-build" "$freetype" --wipe --cross-file "$work/cross.ini" \
+	--prefix=/usr --libdir=lib --buildtype=release --wrap-mode=nofallback \
+	-Dbrotli=enabled -Dbzip2=enabled -Dpng=enabled -Dzlib=system -Dharfbuzz=disabled -Dwerror=true
+meson compile -C "$work/freetype-build" -j "$JOBS"
+meson install -C "$work/freetype-build" --destdir "$work/sdk"
+copy "$freetype/LICENSE.TXT" usr/share/licenses/freetype/LICENSE.TXT
+copy "$freetype/docs/FTL.TXT" usr/share/licenses/freetype/FTL.TXT
 
 meson_wipe=()
 if [[ -f $work/wayland-build/build.ninja ]] &&
@@ -179,7 +197,7 @@ ninja -C "$work/wayland-build" -j"$JOBS"
 
 meson_wipe=()
 if [[ -f $work/build/build.ninja ]] &&
-	! grep -Fq "$work/sdk" "$work/build/build.ninja"; then
+	! grep -Fq "$alias_path" "$work/build/build.ninja"; then
 	meson_wipe=(--wipe)
 fi
 
