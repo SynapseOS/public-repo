@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "mindustry-desktop",
-  "version": "160.8.0-r1",
+  "version": "160.8.0-r2",
   "description": "Mindustry SDL/Mesa/SoLoud desktop natives for Synapse musl",
   "kind": "application",
   "arch": "x86_64",

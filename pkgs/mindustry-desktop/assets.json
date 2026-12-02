@@ -30,8 +30,8 @@
     "sha256": "594c2fe35d49488b4382dbfaec8f98366defca819d916ac95becf3e75f4200b3"
   },
   {
-    "filename": "freetype.tar.gz",
-    "url": "https://download.savannah.gnu.org/releases/freetype/freetype-2.14.3.tar.gz",
-    "sha256": "e61b31ab26358b946e767ed7eb7f4bb2e507da1cfefeb7a8861ace7fd5c899a1"
+    "filename": "freetype-2.15.0.tar.gz",
+    "url": "https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.gz",
+    "sha256": "9186627467a616d9a9e3e574748ac0c45fa77398e6364edef3041a8ba8d92f64"
   }
 ]

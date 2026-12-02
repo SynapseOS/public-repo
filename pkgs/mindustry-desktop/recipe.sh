@@ -1,7 +1,7 @@
 # recipe.sh: Собрать Arc JNI, звук, FreeType, SDL и модуль совместимости Java
 # Автор: Елчинян Арен Артурович, 2026
 # Подсистема: сборка пакетов
-# Первое изменение: 18.10.2026, последнее изменение: 31.10.2026
+# Первое изменение: 18.10.2026, последнее изменение: 02.12.2026
 # Статус доступа: общедоступный
 
 while IFS=$'\t' read -r filename url sha; do
@@ -50,10 +50,10 @@ done
 compile_objects "$work/core-objects" "${flags[@]}"
 "$BUILD_ROOT/mesa/cxx" -shared -Wl,--no-undefined -Wl,-soname,libarc64.so "${objects[@]}" \
 	-lm -lpthread -ldl -o "$work/libarc64.so"
-ft="$work/freetype-2.14.3"
+ft="$work/freetype-2.15.0"
 
 if [[ ! -d $ft ]]; then
-	bsdtar -xf "$work/freetype.tar.gz" -C "$work"
+	bsdtar -xf "$ft.tar.gz" -C "$work"
 fi
 
 cat >"$ft/include/freetype/config/ftmodule.h" <<'MODULES'
