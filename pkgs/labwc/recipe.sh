@@ -4,10 +4,13 @@
 # Описание: Использовать системный Wayland SDK и закрытые библиотеки пакета
 # Подсистема: сборка пакетов
 # Первое изменение: 28.10.2026
-# Последнее изменение: 29.11.2026
+# Последнее изменение: 02.12.2026
 # Доступ: общедоступный
 
 prepare
+
+xwayland_url=$(jq -er .xwayland_source "$spec")
+xwayland_archive=${xwayland_url##*/}
 
 fetch "$(jq -er .wlroots_source "$spec")" "$(jq -er .wlroots_sha256 "$spec")" \
 	"$work/wlroots.tar.gz"
@@ -15,8 +18,7 @@ fetch "$(jq -er .swaybg_source "$spec")" "$(jq -er .swaybg_sha256 "$spec")" \
 	"$work/swaybg.tar.gz"
 fetch "$(jq -er .themes_source "$spec")" "$(jq -er .themes_sha256 "$spec")" \
 	"$work/openbox-themes.tar.gz"
-fetch "$(jq -er .xwayland_source "$spec")" "$(jq -er .xwayland_sha256 "$spec")" \
-	"$work/xwayland.tar.xz"
+fetch "$xwayland_url" "$(jq -er .xwayland_sha256 "$spec")" "$work/$xwayland_archive"
 
 wlroots="$work/wlroots-0.19.3"
 if [[ ! -d $wlroots ]]; then
@@ -117,22 +119,22 @@ cp "$BUILD_ROOT/mesa/stage/usr/include/gbm.h" "$work/sdk/usr/include/gbm.h"
 cp -a "$BUILD_ROOT/mesa/stage/usr/lib/." "$work/sdk/usr/lib/"
 cp -a "$BUILD_ROOT/mesa/llvm/root/usr/lib/libLLVM.so.19.1" "$work/sdk/usr/lib/"
 
-while IFS=$'\t' read -r repository filename checksum; do
+while IFS=$'\t' read -r branch repository filename checksum; do
 	archive="$work/xwayland-apks/$filename"
-	fetch "https://dl-cdn.alpinelinux.org/alpine/v3.22/$repository/x86_64/$filename" \
+	fetch "https://dl-cdn.alpinelinux.org/alpine/$branch/$repository/x86_64/$filename" \
 		"$checksum" "$archive"
 	mkdir -p "$work/xwayland-apk-stage"
 	bsdtar -xf "$archive" -C "$work/xwayland-apk-stage"
 	cp -a "$work/xwayland-apk-stage/usr/." "$work/sdk/usr/"
 	rm -rf "$work/xwayland-apk-stage"
-done < <(jq -r '.[] | [.repo, .filename, .sha256] | @tsv' \
+done < <(jq -r '.[] | [.branch // "v3.22", .repo, .filename, .sha256] | @tsv' \
 	"$port/xwayland-dependencies.json")
 
 if grep -q 'snprintf(path, sizeof(s.sun_path)' "$work/sdk/usr/include/X11/Xtrans/Xtranssock.c"; then
 	patch --batch --fuzz=0 -d "$work/sdk" -p1 -i "$port/patches/xtrans-safe-socket-path.patch"
 fi
 
-alias_path="/tmp/synapse-public-labwc-$(printf '%s' "$ROOT" | sha256sum | cut -c1-16)"
+alias_path="$work/sysroot"
 if [[ ! -e $alias_path ]]; then
 	ln -s "$work/sdk" "$alias_path"
 fi
@@ -210,9 +212,9 @@ copy "$work/labwc-launch" bin/labwc
 copy "$source/LICENSE" usr/share/licenses/labwc/LICENSE
 copy "$wlroots/LICENSE" usr/share/licenses/labwc/wlroots-LICENSE
 
-xwayland="$work/xwayland-24.1.9"
+xwayland="$work/${xwayland_archive%.tar.xz}"
 if [[ ! -d $xwayland ]]; then
-	bsdtar -xf "$work/xwayland.tar.xz" -C "$work"
+	bsdtar -xf "$work/$xwayland_archive" -C "$work"
 fi
 
 # Xwayland ищет программный DRI-драйвер по пути внутри гостевой системы
