@@ -99,17 +99,6 @@
     "sha256": "cfcf5797950a89d75355b1777bd7d1fed1026e2c18c63587fd79ef79fb22969c"
   },
   {
-    "name": "freetype",
-    "version": "2.14.3-r0",
-    "license": "FTL OR GPL-2.0-or-later",
-    "branch": "edge",
-    "repository": "main",
-    "commit": "ad16b0afc1a315c4095a75ff72ebbe3cfa29b671",
-    "filename": "freetype-2.14.3-r0.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/freetype-2.14.3-r0.apk",
-    "sha256": "09d76fde675a9ca3cfeb83d72fb09cb2e9ccf79b2937daa05a1af9a37a6b7815"
-  },
-  {
     "name": "glib",
     "version": "2.90.0-r0",
     "license": "LGPL-2.1-or-later",

@@ -1,11 +1,15 @@
 # recipe.sh: подготовить musl Qt и собрать проверку Qt Widgets
 # Автор: Елчинян Арен Артурович, 2026, архитектура x86_64, ABI musl и Linux
 # Подсистема: графические пакеты
-# Первое изменение: 18.10.2026, последнее изменение: 23.10.2026
+# Первое изменение: 18.10.2026, последнее изменение: 02.12.2026
 # Статус доступа: общедоступный, MIT
 
 source "$port/runtime.sh"
 qt_import_assets
+
+# Использовать FreeType из сборки Weston с прежним SONAME
+weston_sdk="$BUILD_ROOT/weston/sdk/usr"
+ln -sfn "$weston_sdk/lib/libfreetype.so.6" "$work/stage/usr/lib/libfreetype.so.6"
 
 for file in "$work/stage/usr/lib/"libQt6*.so.6; do
 	case "$(basename "$file")" in
@@ -64,4 +68,7 @@ for test in process-probe network-probe; do
 done
 
 qt_license_metadata
+for license in LICENSE.TXT FTL.TXT; do
+	copy "$BUILD_ROOT/weston/payload/usr/share/licenses/freetype/$license" "usr/share/licenses/qt6-base/freetype/$license"
+done
 copy "$port/README.md" usr/share/doc/qt6-base/README.md
