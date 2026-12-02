@@ -1,0 +1,8 @@
+{
+  "name": "wayland-pattern-test",
+  "version": "0.1.0-r1",
+  "description": "Тест графического вывода Wayland с переключаемыми узорами и FPS",
+  "build_system": "recipe",
+  "status": "experimental",
+  "upstream_license": "NOASSERTION"
+}

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Тест узоров Wayland
+Comment=Проверка кадров и FPS
+Exec=/bin/wayland-pattern-test
+Icon=applications-graphics
+Categories=Graphics;
+Terminal=false
