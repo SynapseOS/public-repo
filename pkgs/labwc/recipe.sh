@@ -4,7 +4,7 @@
 # Описание: Использовать системный Wayland SDK и закрытые библиотеки пакета
 # Подсистема: сборка пакетов
 # Первое изменение: 28.10.2026
-# Последнее изменение: 29.11.2026
+# Последнее изменение: 02.12.2026
 # Доступ: общедоступный
 
 prepare
@@ -54,7 +54,8 @@ if grep -q 'synapse_fb_present(state)' "$wlroots/backend/headless/output.c"; the
 PATCH
 fi
 
-if ! grep -q 'if (synapse_fb_fd >= 0)' "$wlroots/backend/headless/output.c"; then
+if ! sed -n '/^static bool output_set_cursor(/,/^static void output_destroy(/p' \
+    "$wlroots/backend/headless/output.c" | grep -q 'synapse_fb_fd >= 0'; then
 	patch --batch --fuzz=0 -d "$wlroots" -p1 -i "$port/patches/synapse-software-cursor.patch"
 fi
 
