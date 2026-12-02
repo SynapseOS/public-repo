@@ -3,10 +3,11 @@
 # Архитектура: x86_64, ABI: synapse-x86_64-v1
 # Описание: библиотека разбора XML без утилит хоста
 # Подсистема: сборка пакетов
-# Первое изменение: 25.10.2026, последнее изменение: 25.10.2026
+# Первое изменение: 25.10.2026, последнее изменение: 02.12.2026
 # Статус доступа: общедоступный
 
-prepare
+# Хранить архив каждой версии в отдельном каталоге
+work="$work/$(jq -er .source_directory "$spec")" prepare
 
 (
 	cd "$source"
@@ -25,13 +26,13 @@ copy "$source/lib/expat_external.h" usr/include/expat_external.h
 copy "$source/COPYING" usr/share/licenses/expat/COPYING
 
 mkdir -p "$payload/usr/lib/pkgconfig"
-cat >"$payload/usr/lib/pkgconfig/expat.pc" <<'PC'
+cat >"$payload/usr/lib/pkgconfig/expat.pc" <<PC
 prefix=/usr
-libdir=${prefix}/lib
-includedir=${prefix}/include
+libdir=\${prefix}/lib
+includedir=\${prefix}/include
 Name: expat
 Description: XML parser for SynapseOS
-Version: 2.9.0
-Libs: -L${libdir} -lexpat
-Cflags: -I${includedir}
+Version: ${source##*/expat-}
+Libs: -L\${libdir} -lexpat
+Cflags: -I\${includedir}
 PC

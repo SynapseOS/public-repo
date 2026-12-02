@@ -1,10 +1,14 @@
 {
   "name": "expat",
-  "version": "2.9.0-r1",
-  "source": "https://github.com/libexpat/libexpat/releases/download/R_2_9_0/expat-2.9.0.tar.xz",
-  "sha256": "1e6371862cc31999b368c3b89b49994f0677e1bab5f1b2b85ae3741f5d803051",
-  "source_directory": "expat-2.9.0",
-  "patches": [],
+  "version": "2.11.0-r1",
+  "source": "https://github.com/libexpat/libexpat/releases/download/R_2_11_0/expat-2.11.0.tar.xz",
+  "sha256": "61e7614b602201c28a189dafee78f5bceaee192bbde46a930752ff09cf5542fa",
+  "source_directory": "expat-2.11.0",
+  "patches": [
+    "patches/CVE-2026-137992.patch",
+    "patches/CVE-2026-141595.patch",
+    "patches/CVE-2026-141596.patch"
+  ],
   "license": "MIT",
   "build_system": "recipe"
 }
