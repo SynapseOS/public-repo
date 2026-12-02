@@ -3,7 +3,7 @@
 # Архитектура: x86_64, ABI: synapse-x86_64-v1
 # Описание: библиотека и команда для локальной проверки Flatpak
 # Подсистема: сборка пакетов
-# Первое изменение: 25.10.2026, последнее изменение: 01.11.2026
+# Первое изменение: 25.10.2026, последнее изменение: 02.12.2026
 # Статус доступа: общедоступный
 
 prepare
@@ -46,7 +46,7 @@ libdir=${prefix}/lib
 includedir=${prefix}/include
 Name: libcrypto
 Description: OpenSSL crypto
-Version: 3.5.9
+Version: 3.5.10
 Libs: -L${libdir} -lcrypto
 Cflags: -I${includedir}
 PC

@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "apt",
-  "version": "3.0.4-r1",
+  "version": "3.0.4-r2",
   "description": "Debian APT metadata client in an isolated state directory",
   "kind": "tool",
   "arch": "x86_64",

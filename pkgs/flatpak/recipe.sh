@@ -3,7 +3,7 @@
 # Архитектура: x86_64, ABI: synapse-x86_64-v1
 # Описание: сборка менеджера приложений без включения в образ по умолчанию
 # Подсистема: сборка пакетов
-# Первое изменение: 26.10.2026, последнее изменение: 22.11.2026
+# Первое изменение: 26.10.2026, последнее изменение: 02.12.2026
 # Статус доступа: общедоступный
 
 prepare
@@ -238,7 +238,7 @@ libdir=${prefix}/lib
 includedir=${prefix}/include
 Name: libcrypto
 Description: OpenSSL cryptographic library
-Version: 3.5.9
+Version: 3.5.10
 Libs: -L${libdir} -lcrypto
 Cflags: -I${includedir}
 PC
