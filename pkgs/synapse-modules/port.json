@@ -1,0 +1,8 @@
+{
+  "name": "synapse-modules",
+  "version": "0.1.0-r2",
+  "description": "SynAPI kernel module manager",
+  "build_system": "recipe",
+  "status": "experimental",
+  "upstream_license": "NOASSERTION"
+}

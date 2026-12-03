@@ -5,7 +5,7 @@
 // Работа с GPT и копирование файлов на выбранный целевой раздел
 // Подсистема: установка и начальная настройка системы
 // Первое изменение: до текущей уборки, исходная дата не установлена
-// Последнее изменение: 24.11.2026
+// Последнее изменение: 03.12.2026
 // Доступ: общедоступный
 
 #define _GNU_SOURCE
@@ -619,8 +619,10 @@ static int install_boot(struct disk *d, unsigned root_index, const char *iso_roo
         return -1;
     }
     // Модульная POSIX-подсистема ставится рядом с ядром, когда присутствует на носителе
-    snprintf(source, sizeof(source), "%s/boot/posix.so", iso_root);
-    if (access(source, F_OK) == 0 && copy_file(source, "/tmp/hi-efi/boot/synapse/posix.so")) {
+    snprintf(source, sizeof(source), "%s/synapse/modules/posix.skm", iso_root);
+    if (access(source, F_OK) == 0 &&
+        (mkdir_ok("/tmp/hi-efi/synapse") || mkdir_ok("/tmp/hi-efi/synapse/modules") ||
+         copy_file(source, "/tmp/hi-efi/synapse/modules/posix.skm"))) {
         return -1;
     }
     snprintf(source, sizeof(source), "%s/boot/install.cfg", iso_root);

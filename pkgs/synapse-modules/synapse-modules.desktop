@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Менеджер модулей
+Exec=/bin/synapse-modules
+Icon=applications-system
+Categories=System;Settings;
+Terminal=false

@@ -5,7 +5,7 @@
 // Журналирование изменений файлов и подготовка загрузочных записей
 // Подсистема: пакетный менеджер setup
 // Первое изменение в истории Git: 11.10.2026
-// Последнее изменение: 13.11.2026
+// Последнее изменение: 03.12.2026
 // Доступ: общедоступный
 
 #include "setup.h"
@@ -29,8 +29,9 @@ static char txn[2304];
 static char *boot_config;
 static size_t boot_config_len;
 static int kernel_pending;
-// Индекс файла posix.so в текущем пакете ядра, -1 когда подсистема встроена
+// Индекс файла posix.skm в текущем пакете ядра, -1 когда подсистема встроена
 static int kernel_module_file = -1;
+static int kernel_build_file = -1;
 static char *boot_marker;
 static size_t boot_marker_len;
 static const char *boot_config_path = "boot/boot/limine/limine.conf";
@@ -421,6 +422,19 @@ void recover(void) {
     remove_tree(txn);
     sync_parent(txn);
 }
+// Различать POSIX и остальные модули меню при обновлении подсистемы
+static int posix_module_path(const char *line, size_t length) {
+    while (length > 0 && strchr(" \t\r", line[length - 1]) != NULL) {
+        length--;
+    }
+    static const char current[] = "/posix.skm";
+    static const char previous[] = "/posix.so";
+    return (length >= sizeof current - 1 &&
+            memcmp(line + length - (sizeof current - 1), current, sizeof current - 1) == 0) ||
+           (length >= sizeof previous - 1 &&
+            memcmp(line + length - (sizeof previous - 1), previous, sizeof previous - 1) == 0);
+}
+
 // Проверить свободные кластеры с резервом для атомарной замены меню и маркера
 int kernel_boot_has_space(const struct package *p) {
     char boot[4096], dest[4096], relative[512];
@@ -437,7 +451,7 @@ int kernel_boot_has_space(const struct package *p) {
     uint64_t kernel_bytes = lstat(dest, &st) == 0 && S_ISREG(st.st_mode) ? 0 : p->files[0].size;
     // Модульная подсистема занимает отдельный файл рядом с ядром той же версии
     if (kernel_module_file >= 0) {
-        snprintf(relative, sizeof relative, "boot/boot/kernels/%s/posix.so", p->version);
+        snprintf(relative, sizeof relative, "boot/synapse/modules/kernels/%s/posix.skm", p->version);
         path(dest, relative);
         kernel_bytes += lstat(dest, &st) == 0 && S_ISREG(st.st_mode) ? 0
                                                                      : p->files[kernel_module_file].size;
@@ -1085,10 +1099,10 @@ static void plan_kernel(struct package *p, int index) {
         fail("invalid kernel payload layout");
     }
     kernel_module_file = -1;
-    int build_file = -1;
+    kernel_build_file = -1;
     for (int k = 1; k < p->nfile; k++) {
         char module_payload[512];
-        snprintf(module_payload, sizeof module_payload, "usr/share/setup/kernels/%s/posix.so",
+        snprintf(module_payload, sizeof module_payload, "synapse/modules/kernels/%s/posix.skm",
                  p->version);
         snprintf(payload, sizeof payload, "usr/share/setup/kernels/%s/build.txt",
                  p->version);
@@ -1096,8 +1110,8 @@ static void plan_kernel(struct package *p, int index) {
             !p->files[k].config && kernel_module_file < 0) {
             kernel_module_file = k;
         } else if (!strcmp(p->files[k].path, payload) && !p->files[k].type &&
-                   !p->files[k].config && build_file < 0) {
-            build_file = k;
+                   !p->files[k].config && kernel_build_file < 0) {
+            kernel_build_file = k;
         } else {
             fail("invalid kernel payload layout");
         }
@@ -1130,7 +1144,7 @@ static void plan_kernel(struct package *p, int index) {
         }
         pos = end + (end < marker_len);
     }
-    if (build_file < 0) {
+    if (kernel_build_file < 0) {
         const char *commit =
             !strncmp(marker, "commit=", 7) ? marker : strstr(marker, "\ncommit=");
         if (commit && *commit == '\n') {
@@ -1225,10 +1239,10 @@ static void plan_kernel(struct package *p, int index) {
                              "    path: boot():/boot/kernels/%s/kernel\n", p->version);
             replaced_path++;
         } else if (end - trim >= 12 && !memcmp(config + trim, "module_path:", 12) &&
-                   kernel_module_file >= 0) {
+                   kernel_module_file >= 0 && posix_module_path(config + trim, end - trim)) {
             // Модульная подсистема обновляется вместе с ядром из того же пакета
             used += snprintf(boot_config + used, capacity - used,
-                             "    module_path: boot():/boot/kernels/%s/posix.so\n", p->version);
+                             "    module_path: boot():/synapse/modules/kernels/%s/posix.skm\n", p->version);
             has_module_path = 1;
         } else if (end - trim >= 8 && !memcmp(config + trim, "cmdline:", 8)) {
             if (has_cmdline++) {
@@ -1266,7 +1280,7 @@ static void plan_kernel(struct package *p, int index) {
     if (kernel_module_file >= 0 && !has_module_path) {
         // Прежняя запись была встроенной, модульные строки добавляем к версии
         used += snprintf(boot_config + used, capacity - used,
-                         "    module_path: boot():/boot/kernels/%s/posix.so\n"
+                         "    module_path: boot():/synapse/modules/kernels/%s/posix.skm\n"
                          "    module_cmdline: posix\n",
                          p->version);
     }
@@ -1317,7 +1331,7 @@ static void plan_kernel(struct package *p, int index) {
         snprintf(o->stage, sizeof o->stage, "%s/pkg%d/f0", txn, index);
     }
     if (kernel_module_file >= 0) {
-        snprintf(relative, sizeof relative, "boot/boot/kernels/%s/posix.so", p->version);
+        snprintf(relative, sizeof relative, "boot/synapse/modules/kernels/%s/posix.skm", p->version);
         path(full, relative);
         int module_exists = !lstat(full, &st);
         if (module_exists) {
@@ -1694,9 +1708,10 @@ void transact(void) {
             char elf[4096];
             join_path(elf, sizeof elf, stage, "f0");
             validate_kernel(elf);
-            if (p->nfile == 2 && kernel_pending) {
-                char metadata[4096];
-                join_path(metadata, sizeof metadata, stage, "f1");
+            if (kernel_build_file >= 0 && kernel_pending) {
+                char metadata[4096], metadata_name[32];
+                snprintf(metadata_name, sizeof metadata_name, "f%d", kernel_build_file);
+                join_path(metadata, sizeof metadata, stage, metadata_name);
                 size_t n;
                 char *build = read_bytes(metadata, 256, &n);
                 char expected[128];

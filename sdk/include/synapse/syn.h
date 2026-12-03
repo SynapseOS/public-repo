@@ -16,7 +16,7 @@
 #include <synapse/orbit.h>
 
 #define SYN_ABI_VERSION 2u
-#define SYN_ABI_CATALOG_CALLS 207u
+#define SYN_ABI_CATALOG_CALLS 209u
 #define SYN_SYSCALL_NAME_MAX 64u
 #define SYN_FUTEX_SHARED 1u
 #define SYS_SYN_LINUX_COMPAT_SET 105008UL

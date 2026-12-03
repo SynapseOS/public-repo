@@ -5,11 +5,13 @@
 // Загрузка, выгрузка и безопасная замена образа модуля
 // Подсистема: пользовательские системные утилиты
 // Первое изменение: до текущей уборки, исходная дата не установлена
-// Последнее изменение: 15.10.2026
+// Последнее изменение: 03.12.2026
 // Доступ: общедоступный
 
 // Загрузка, выгрузка и замена модулей через нативный API без запуска оболочки
 #include <elf.h>
+#include <synapse/module.h>
+#include <synapse/management-api.h>
 #if defined(__aarch64__)
 #define TARGET_MACHINE EM_AARCH64
 #define TARGET_MODULE_ARCH "arm64"
@@ -27,17 +29,11 @@
 #include <stdlib.h>
 #include <string.h>
 #define UNLOAD_SAFE 1u
-struct native_info {
-    uint64_t magic;
-    uint32_t abi, flags;
-    char name[64], version[32], license[32];
-    uint64_t init, fini;
-    char arch[16];
-};
 struct image {
     unsigned char *data;
     size_t size;
-    struct native_info info;
+    struct syn_module_file_info_v1 info;
+    char path[512];
 };
 // Проверить имя модуля перед построением пути
 static int valid_name(const char *s) {
@@ -66,15 +62,33 @@ static int read_image(const char *arg, struct image *image) {
             errno = ENAMETOOLONG;
             return -1;
         }
-        strcpy(path, arg);
-    } else {
-        if (!valid_name(arg)) {
+        if (strncmp(arg, SYN_MODULE_DIRECTORY, sizeof(SYN_MODULE_DIRECTORY) - 1U) != 0 ||
+            strstr(arg, "..") != NULL || strlen(arg) < 4U ||
+            strcmp(arg + strlen(arg) - 4U, SYN_MODULE_SUFFIX) != 0) {
             errno = EINVAL;
             return -1;
         }
-        snprintf(path, sizeof(path), "/lib/modules/%s.so", arg);
+        strcpy(path, arg);
+    } else {
+        char name[64];
+        size_t length = strlen(arg);
+        if (length >= 4U && strcmp(arg + length - 4U, SYN_MODULE_SUFFIX) == 0) {
+            length -= 4U;
+        }
+        if (length == 0 || length >= sizeof(name)) {
+            errno = EINVAL;
+            return -1;
+        }
+        memcpy(name, arg, length);
+        name[length] = 0;
+        if (!valid_name(name)) {
+            errno = EINVAL;
+            return -1;
+        }
+        snprintf(path, sizeof(path), SYN_MODULE_DIRECTORY "%s" SYN_MODULE_SUFFIX, name);
     }
 
+    memcpy(image->path, path, strlen(path) + 1U);
     int fd = open(path, O_RDONLY);
     if (fd < 0) {
         return -1;
@@ -148,7 +162,7 @@ static int read_image(const char *arg, struct image *image) {
             goto invalid;
         }
         memcpy(&image->info, image->data + sh.sh_offset, sizeof(image->info));
-        if (image->info.magic != 0x53594e4d4f4431ULL || image->info.abi != 2 ||
+        if (image->info.magic != 0x53594e4d4f4431ULL || image->info.abi != SYN_MODULE_FILE_ABI ||
             !memchr(image->info.name, 0, 64) || !memchr(image->info.version, 0, 32) ||
             !memchr(image->info.license, 0, 32) || !memchr(image->info.arch, 0, 16) ||
             strcmp(image->info.arch, TARGET_MODULE_ARCH) || !valid_name(image->info.name)) {
@@ -220,6 +234,34 @@ static int list(void) {
     fclose(f);
     return bad ? -1 : 0;
 }
+// Найти реальный файловый источник работающего экземпляра для перезапуска
+static int restart_source(const char *name, char path[512]) {
+    struct syn_module_source_v1 *items = calloc(4096, sizeof(*items));
+    if (items == NULL) {
+        return -1;
+    }
+    long count = syn_module_sources(items, 4096);
+    int result = -1;
+    if (count >= 0 && count <= 4096) {
+        errno = ENOENT;
+        for (long index = 0; index < count; index++) {
+            const struct syn_module_source_v1 *item = &items[index];
+            if (item->version == 1 && item->size == sizeof(*item) &&
+                memchr(item->module.name, 0, sizeof(item->module.name)) != NULL &&
+                strcmp(item->module.name, name) == 0) {
+                if (item->kind == SYN_MODULE_SOURCE_FILE &&
+                    memchr(item->path, 0, sizeof(item->path)) != NULL) {
+                    memcpy(path, item->path, sizeof(item->path));
+                    result = 0;
+                }
+                break;
+            }
+        }
+    }
+    free(items);
+    return result;
+}
+
 // Выполнить выбранное действие над модулем
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "list")) {
@@ -263,7 +305,15 @@ int main(int argc, char **argv) {
         return 0;
     }
     // Проверяем и сохраняем новый образ до изменения работающего модуля
-    if (read_image(arg, &image)) {
+    char source_path[512];
+    const char *image_argument = arg;
+    if (restart && strchr(arg, '/') == NULL) {
+        if (restart_source(arg, source_path) != 0) {
+            goto error;
+        }
+        image_argument = source_path;
+    }
+    if (read_image(image_argument, &image)) {
         goto error;
     }
     if (info) {
@@ -277,7 +327,7 @@ int main(int argc, char **argv) {
     if (restart && syscall(SYS_delete_module, image.info.name, 0) < 0) {
         goto error;
     }
-    if (syscall(SYS_init_module, image.data, image.size, "") < 0) {
+    if (syn_module_load_file(image.path) < 0) {
         if (restart) {
             fprintf(stderr,
                     "mod: previous instance unloaded; replacement load failed\n");

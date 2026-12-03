@@ -5,7 +5,7 @@
 // Работа с путями, метаданными, JSON и контрольными суммами
 // Подсистема: пакетный менеджер setup
 // Первое изменение в истории Git: 11.10.2026
-// Последнее изменение: 02.12.2026
+// Последнее изменение: 03.12.2026
 // Доступ: общедоступный
 
 #include "setup.h"
@@ -509,9 +509,11 @@ struct package *parse_manifest(struct json *j, int t, enum package_origin origin
         jstr(j, k, "path", f->path, sizeof f->path);
         char type[32];
         jstr(j, k, "type", type, sizeof type);
-        if (!safe_path(f->path) ||
+        if (!safe_path(f->path) || !strncmp(f->path, "lib/modules/", 12) ||
+            (!strncmp(f->path, "synapse/modules/", 16) &&
+             (strlen(f->path) < 21 || strcmp(f->path + strlen(f->path) - 4, ".skm"))) ||
             (strncmp(f->path, "bin/", 4) && strncmp(f->path, "usr/bin/", 8) &&
-             strncmp(f->path, "lib/", 4) && strcmp(f->path, "lib64/ld-linux-x86-64.so.2") &&
+             strncmp(f->path, "lib/", 4) && strncmp(f->path, "synapse/modules/", 16) && strcmp(f->path, "lib64/ld-linux-x86-64.so.2") &&
              strncmp(f->path, "usr/share/", 10) && strncmp(f->path, "usr/lib/", 8) &&
              strncmp(f->path, "usr/include/", 12) &&
              strncmp(f->path, "usr/libexec/", 12) && strncmp(f->path, "etc/", 4))) {

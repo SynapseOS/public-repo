@@ -145,7 +145,7 @@ class DeviceWindow : public QMainWindow {
             QMessageBox::information(this, "Права доступа", "Загрузка модуля требует запуска от администратора");
             return;
         }
-        const auto path = QFileDialog::getOpenFileName(this, "Загрузить модуль", "/lib/modules", "Модули (*.so)");
+        const auto path = QFileDialog::getOpenFileName(this, "Загрузить модуль", "/synapse/modules", "Модули (*.skm)");
         if (path.isEmpty() || process_->state() != QProcess::NotRunning) {
             return;
         }
@@ -191,6 +191,10 @@ public:
         auto *refreshAction = tools->addAction("Обновить список");
         auto *exportAction = tools->addAction("Экспорт отчёта");
         auto *load = tools->addAction("Загрузить модуль…");
+        auto *manager = tools->addAction("Менеджер модулей");
+        connect(manager, &QAction::triggered, this, []() {
+            QProcess::startDetached("/bin/synapse-modules", QStringList{});
+        });
         tools->addSeparator();
         view_ = new QComboBox(this);
         view_->addItems({"По категориям", "По подключениям"});
@@ -476,7 +480,7 @@ static int moduleCommand(const QByteArray &command, const QString &argument) {
         if (!QRegularExpression("^[A-Za-z0-9_-]{1,63}$").match(argument).hasMatch()) {
             return 1;
         }
-        path = "/lib/modules/" + argument + ".so";
+        path = "/synapse/modules/" + argument + ".skm";
     } else if (command != "--module-load" || !path.startsWith('/')) {
         return 1;
     }
@@ -493,7 +497,7 @@ static int moduleCommand(const QByteArray &command, const QString &argument) {
         perror("SynAPI module unload");
         return 1;
     }
-    if (syn_module_load_image(image.constData(), size_t(image.size())) != 0) {
+    if (syn_module_load_file(path.toUtf8().constData()) != 0) {
         perror("SynAPI module load");
         return 1;
     }

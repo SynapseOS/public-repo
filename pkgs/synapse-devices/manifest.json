@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "synapse-devices",
-  "version": "0.1.0-r2",
+  "version": "0.1.0-r4",
   "description": "SynapseOS device inventory and kernel module inspector",
   "kind": "application",
   "arch": "x86_64",
@@ -9,7 +9,8 @@
   "depends": [
     "qt6-base",
     "qt6-wayland",
-    "pci-ids"
+    "pci-ids",
+    "synapse-modules"
   ],
   "conflicts": [],
   "files": []

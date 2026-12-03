@@ -35,4 +35,12 @@ static inline long syn_device_bindings(struct syn_device_binding_v1 *items, size
 static inline long syn_device_input_enable(const char *device_id, int enabled) {
     return syscall(SYS_SYN_DEVICE_INPUT_CONTROL, device_id, enabled);
 }
+// Передать путь, ядро читает файл и сохраняет источник прочитанных байтов
+static inline long syn_module_load_file(const char *path) {
+    return syscall(SYS_SYN_MODULE_LOAD_FILE, path);
+}
+// Получить происхождение и контрольную сумму каждого загруженного образа
+static inline long syn_module_sources(struct syn_module_source_v1 *items, size_t capacity) {
+    return syscall(SYS_SYN_MODULE_SOURCES, items, capacity, sizeof(*items));
+}
 #endif

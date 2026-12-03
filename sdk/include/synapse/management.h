@@ -19,6 +19,13 @@
 #define SYS_SYN_MODULE_SERVICE_SNAPSHOT 105014UL
 #define SYS_SYN_DEVICE_BINDINGS 105015UL
 #define SYS_SYN_DEVICE_INPUT_CONTROL 105016UL
+#define SYS_SYN_MODULE_LOAD_FILE 105017UL
+#define SYS_SYN_MODULE_SOURCES 105018UL
+#define SYN_MODULE_SOURCE_BOOT 1U
+#define SYN_MODULE_SOURCE_FILE 2U
+#define SYN_MODULE_SOURCE_MEMORY 3U
+#define SYN_MODULE_SOURCE_PATH_MAX 512U
+
 #define SYN_BINDING_BUILTIN 1U
 #define SYN_BINDING_INPUT_CONTROL 2U
 #define SYN_BINDING_INPUT_PAUSED 4U
@@ -69,6 +76,15 @@ struct syn_module_info_v1 {
     char license[32];
     char arch[16];
 };
+// Состояние и источник копируются вместе, без гонки между двумя снимками
+struct syn_module_source_v1 {
+    uint32_t version, size;
+    uint32_t kind, reserved;
+    uint64_t file_bytes;
+    char path[SYN_MODULE_SOURCE_PATH_MAX];
+    uint8_t sha256[32];
+    struct syn_module_info_v1 module;
+};
 struct syn_module_service_info_v1 {
     uint32_t version;
     uint32_t size;
@@ -88,11 +104,13 @@ struct syn_device_binding_v1 {
     char module[64];
 };
 #if defined(__cplusplus)
+static_assert(sizeof(syn_module_source_v1) == 744, "module source ABI size");
 static_assert(sizeof(syn_device_binding_v1) == 240, "binding ABI size");
 static_assert(sizeof(syn_device_info_v1) == 464, "device ABI size");
 static_assert(sizeof(syn_module_info_v1) == 176, "module ABI size");
 static_assert(sizeof(syn_module_service_info_v1) == 152, "service ABI size");
 #else
+_Static_assert(sizeof(struct syn_module_source_v1) == 744, "module source ABI size");
 _Static_assert(sizeof(struct syn_device_binding_v1) == 240, "binding ABI size");
 _Static_assert(sizeof(struct syn_device_info_v1) == 464, "device ABI size");
 _Static_assert(sizeof(struct syn_module_info_v1) == 176, "module ABI size");

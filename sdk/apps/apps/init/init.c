@@ -5,7 +5,7 @@
 // Настройка аккаунтов, терминалов, сети и запуск служб
 // Подсистема: init
 // Первое изменение в истории Git: 09.10.2026
-// Последнее изменение: 28.11.2026
+// Последнее изменение: 03.12.2026
 // Доступ: общедоступный
 
 #define _GNU_SOURCE
@@ -38,6 +38,7 @@
 #include <sys/select.h>
 #include <poll.h>
 #include <synapse/syn.h>
+#include <synapse/management-api.h>
 #include "../common/service_log.h"
 #include "dns-refresh.h"
 
@@ -2141,7 +2142,9 @@ static bool usb_snapshot(unsigned *present) {
 static unsigned usb_module_bit(const char *file) {
     for (unsigned i = 0; i < USB_MODULE_COUNT; i++) {
         size_t length = strlen(usb_module_names[i]);
-        if (!strncmp(file, usb_module_names[i], length) && !strcmp(file + length, ".so")) return 1u << i;
+        if (!strncmp(file, usb_module_names[i], length) && !strcmp(file + length, ".skm")) {
+            return 1u << i;
+        }
     }
     return 0;
 }
@@ -2151,9 +2154,6 @@ static void load_kernel_modules(bool boot, unsigned added) {
     const char *disabled = getenv("SYNAPSE_NO_MODULES");
     if (disabled && !strcmp(disabled, "1")) {
         puts("[init] module autoload disabled");
-        return;
-    }
-    if (access("/bin/insmod", X_OK)) {
         return;
     }
     if (boot) {
@@ -2188,12 +2188,12 @@ static void load_kernel_modules(bool boot, unsigned added) {
                 }
 
                 // Частичная запись отметки тоже должна оставаться видимой
-                bool quarantined = strncmp(path, "#!ib/modules/", 13) == 0 ||
-                    strncmp(path, "#lib/modules/", 13) == 0 ||
-                    strncmp(path, "/!ib/modules/", 13) == 0;
+                bool quarantined = strncmp(path, "#!ynapse/modules/", 17) == 0 ||
+                    strncmp(path, "#synapse/modules/", 17) == 0 ||
+                    strncmp(path, "/!ynapse/modules/", 17) == 0;
                 if (quarantined && !boot) continue;
                 if (quarantined) {
-                    char *name = path + 13;
+                    char *name = path + 17;
                     char *end = name;
                     while (*end && !isspace((unsigned char)*end)) {
                         end++;
@@ -2216,11 +2216,12 @@ static void load_kernel_modules(bool boot, unsigned added) {
                     end++;
                 }
                 *end = 0;
-                if (strncmp(path, "/lib/modules/", 13) || strstr(path, "..")) {
+                if (strncmp(path, "/synapse/modules/", 17) || strstr(path, "..") ||
+                    strlen(path) < 22 || strcmp(path + strlen(path) - 4, ".skm")) {
                     continue;
                 }
 
-                unsigned bit = usb_module_bit(path + 13);
+                unsigned bit = usb_module_bit(path + 17);
                 if ((!bit && !boot) || (bit && usb_monitor && (!(added & bit) || (usb_loaded & bit)))) {
                     continue;
                 }
@@ -2246,8 +2247,11 @@ static void load_kernel_modules(bool boot, unsigned added) {
                 // Модуль загружается один раз, супервизор службы ему не нужен
                 pid_t pid = fork();
                 if (!pid) {
-                    execl("/bin/insmod", "insmod", path, (char *)NULL);
-                    _exit(127);
+                    if (syn_module_load_file(path) != 0) {
+                        fprintf(stderr, "[init] module %s: %s\n", path, strerror(errno));
+                        _exit(1);
+                    }
+                    _exit(0);
                 }
 
                 int status = -1;
@@ -2259,14 +2263,14 @@ static void load_kernel_modules(bool boot, unsigned added) {
                        status == 0 ? "loaded" : "failed");
                 if (status != 0) {
                     char report[96];
-                    snprintf(report, sizeof(report), "F module %.72s failed", path + 13);
+                    snprintf(report, sizeof(report), "F module %.72s failed", path + 17);
                     report_necromant(report);
                 } else {
                     usb_loaded |= bit;
                 }
                 // В карантине остаётся только прерванная загрузка
                 if ((pid < 0 || (status >= 0 && WIFEXITED(status))) &&
-                    (pwrite(guard_fd, "/l", 2, guard_offset) != 2 || fsync(guard_fd) != 0)) {
+                    (pwrite(guard_fd, "/s", 2, guard_offset) != 2 || fsync(guard_fd) != 0)) {
                     report_necromant("F module boot guard restore failed");
                 }
 
