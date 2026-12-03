@@ -6,7 +6,7 @@
     Описание: Пользовательский интерфейс Orbit
     Подсистема: асинхронные запросы Orbit
     Первое изменение: 13.10.2026
-    Последнее изменение: 28.11.2026
+    Последнее изменение: 03.12.2026
     Доступ: общедоступный
 */
 
@@ -16,7 +16,7 @@
 #include <synapse/orbit.h>
 
 #define SYN_ABI_VERSION 2u
-#define SYN_ABI_CATALOG_CALLS 200u
+#define SYN_ABI_CATALOG_CALLS 207u
 #define SYN_SYSCALL_NAME_MAX 64u
 #define SYN_FUTEX_SHARED 1u
 #define SYS_SYN_LINUX_COMPAT_SET 105008UL
@@ -29,7 +29,8 @@ enum syn_feature {
 	SYN_FEATURE_FUTEX = 4,
 	SYN_FEATURE_NETWORK = 5,
 	SYN_FEATURE_RAW_NETWORK = 6,
-	SYN_FEATURE_HID = 7
+	SYN_FEATURE_HID = 7,
+	SYN_FEATURE_MANAGEMENT = 9
 };
 
 struct syn_abi_info {
