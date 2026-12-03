@@ -7,7 +7,7 @@
 # Описание: сборка и упаковка библиотек glibc, NSS и преобразования кодировок
 # Подсистема: сборка пакетов
 # Первое изменение: 21.10.2026
-# Последнее изменение: 25.10.2026
+# Последнее изменение: 02.12.2026
 # Статус доступа: общедоступный
 
 host_tools="$work/host-tools"
@@ -70,6 +70,9 @@ done
 
 copy "$install_dir/lib/ld-linux-x86-64.so.2" lib/ld-linux-x86-64.so.2
 strip --strip-unneeded "$payload/lib/ld-linux-x86-64.so.2"
+
+# Стандартный интерпретатор готовых ELF, включая Unity, без изменения /proc/self/exe
+copy "$payload/lib/ld-linux-x86-64.so.2" lib64/ld-linux-x86-64.so.2
 
 for library in "$install_dir"/lib/lib*.so*; do
 	if [[ -f "$library" ]]; then
