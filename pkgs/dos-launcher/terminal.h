@@ -28,4 +28,6 @@ private:
     QLabel *screen_;
     QTemporaryDir *temporary_;
     QString frame_;
+    quint32 lastSequence_ = 0;
+    bool hasFrame_ = false;
 };

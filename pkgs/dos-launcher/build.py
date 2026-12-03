@@ -4,6 +4,7 @@
 # Подсистема: графические пакеты, первое и последнее изменение: 03.12.2026, доступ: общедоступный
 from pathlib import Path
 import argparse
+import fcntl
 import os
 import shutil
 import subprocess
@@ -16,8 +17,22 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--arch', choices=('amd64', 'arm64'), default='amd64')
     parser.add_argument('--out', type=Path)
+    parser.add_argument('--work', type=Path, help='Каталог временной сборки')
     args = parser.parse_args()
-    work = root.parent / 'work/dos' / args.arch / 'launcher'
+    if args.work:
+        work = args.work.resolve()
+    elif os.environ.get('BUILD_ROOT'):
+        work = Path(os.environ['BUILD_ROOT']).resolve() / 'dos-launcher'
+    else:
+        work = root.parent / 'work/dos' / args.arch / 'launcher'
+    work.mkdir(parents=True, exist_ok=True)
+    with (work / 'build.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        build_package(port, root, args, work)
+
+
+# Собрать файлы и манифест, удерживая блокировку для сборщика образа
+def build_package(port, root, args, work):
     payload = work / 'payload'
     target = payload / 'usr/libexec/qt6/dos-launcher'
     target.parent.mkdir(parents=True, exist_ok=True)

@@ -109,6 +109,8 @@ private:
 DosTerminal::DosTerminal(const QString &root, const QString &program, const QStringList &arguments)
     : process_(new QProcess(this)), text_(new QPlainTextEdit(this)), input_(new QLineEdit(this)),
       screen_(new DosScreen(process_, this)), temporary_(new QTemporaryDir(frameDirectory())) {
+    // Сохранять порядок вывода программы и её сообщений об ошибках
+    process_->setProcessChannelMode(QProcess::MergedChannels);
     setWindowTitle(QStringLiteral("DOS-терминал"));
     setAttribute(Qt::WA_DeleteOnClose);
     resize(900, 650);
@@ -130,14 +132,12 @@ DosTerminal::DosTerminal(const QString &root, const QString &program, const QStr
     connect(process_, &QProcess::readyReadStandardOutput, this, [this]() {
         output(process_->readAllStandardOutput());
     });
-    connect(process_, &QProcess::readyReadStandardError, this, [this]() {
-        output(process_->readAllStandardError());
-    });
     connect(process_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError) {
         output((QStringLiteral("Ошибка запуска: ") + process_->errorString() + '\n').toUtf8());
     });
     connect(process_, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
         [this](int code, QProcess::ExitStatus) {
+            output(process_->readAllStandardOutput());
             refreshFrame();
             output(QStringLiteral("\nКод завершения: %1\n").arg(code).toUtf8());
             input_->setEnabled(false);
@@ -216,6 +216,15 @@ void DosTerminal::refreshFrame() {
     if (!file.open(QIODevice::ReadOnly)) {
         return;
     }
+    const QByteArray header = file.read(16);
+    if (header.size() != 16 || header.left(4) != "DOSF") {
+        return;
+    }
+    const auto *head = reinterpret_cast<const uchar *>(header.constData());
+    const quint32 nextSequence = qFromLittleEndian<quint32>(head + 4);
+    if ((nextSequence & 1U) != 0 || (hasFrame_ && nextSequence == lastSequence_) || !file.seek(0)) {
+        return;
+    }
     const QByteArray bytes = file.read(64785);
     if (bytes.size() != 64784 || bytes.left(4) != "DOSF") {
         return;
@@ -231,6 +240,8 @@ void DosTerminal::refreshFrame() {
         reinterpret_cast<const uchar *>(second.constData())) != sequence) {
         return;
     }
+    lastSequence_ = sequence;
+    hasFrame_ = true;
     QImage image(raw + 784, 320, 200, 320, QImage::Format_Indexed8);
     QList<QRgb> palette;
     palette.reserve(256);
