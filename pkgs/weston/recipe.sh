@@ -1,7 +1,7 @@
 # recipe.sh: Собрать Weston и Wayland с POSIX-адаптациями SynapseOS
 # Автор: Елчинян Арен Артурович, 2026
 # Подсистема: сборка пакетов
-# Первое изменение: 18.10.2026, последнее изменение: 02.12.2026
+# Первое изменение: 18.10.2026, последнее изменение: 03.12.2026
 # Статус доступа: общедоступный
 
 mkdir -p "$work/sdk"
@@ -183,7 +183,7 @@ copy "$freetype/docs/FTL.TXT" usr/share/licenses/freetype/FTL.TXT
 
 meson_wipe=()
 if [[ -f $work/wayland-build/build.ninja ]] &&
-	! grep -Fq "$work/sdk" "$work/wayland-build/build.ninja"; then
+	! grep -Fq -- "-I$alias_path/usr/include" "$work/wayland-build/build.ninja"; then
 	meson_wipe=(--wipe)
 fi
 
@@ -230,7 +230,7 @@ fi
 
 meson_wipe=()
 if [[ -f $work/libdecor-build/build.ninja ]] &&
-	! grep -Fq "$work/sdk" "$work/libdecor-build/build.ninja"; then
+	! grep -Fq -- "-I$alias_path/usr/include" "$work/libdecor-build/build.ninja"; then
 	meson_wipe=(--wipe)
 fi
 
