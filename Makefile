@@ -129,5 +129,9 @@ include $(ROOT)/build/dependencies.mk
 native-libs: sdk
 	+$(MAKE) -C "$(SDK)/apps/synlibc" -j"$(JOBS)"
 	+$(MAKE) -C "$(SDK)/apps/libs" -j"$(JOBS)"
+# ramroot из init/ использует заголовки и статическую библиотеку zlib
+ifneq ($(filter all init/,$(or $(APPS),all)),)
+native: zlib
+endif
 native: native-libs
 	+flock "$(SDK)/native.lock" $(MAKE) -C "$(SDK)/apps/apps" -j"$(JOBS)" $(APPS)
