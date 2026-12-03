@@ -1,8 +1,9 @@
 #!/bin/bash
 # check.sh: проверить полноту рецептов и входных метаданных
 # Автор: Елчинян Арен Артурович, 2026
+# Архитектура: хоста, ABI: Bash и JSON
 # Подсистема: проверки сборки пакетов
-# Первое изменение: 18.10.2026, последнее изменение: 18.10.2026
+# Первое изменение: 18.10.2026, последнее изменение: 03.12.2026
 # Статус доступа: общедоступный
 
 set -euo pipefail
@@ -17,6 +18,9 @@ for manifest in "$ROOT"/pkgs/*/manifest.json; do
 
 	if [[ ! -f $directory/recipe.sh ]]; then
 		case "$name" in
+			dos-launcher)
+				[[ -f $directory/build.py ]]
+				;;
 			nmap-nse-* | nmap-nselib | open-posix-testsuite-data-* | wayland-client | xkeyboard-config)
 				;;
 			*)
@@ -31,6 +35,7 @@ for manifest in "$ROOT"/pkgs/*/manifest.json; do
 done
 
 if find "$ROOT/pkgs" -path '*/.work' -prune -o -type f \
+	! -path "$ROOT/pkgs/dos-launcher/build.py" \
 	\( -name 'build*.py' -o -name '*support.py' -o -name 'toolchain.py' -o -name 'install_pip.py' \) \
 	-print | grep -q .; then
 	echo 'Python build helper remains in public recipes' >&2

@@ -1,6 +1,6 @@
 {
   "name": "apt",
-  "version": "3.0.4-r1",
+  "version": "3.0.4-r2",
   "source": "https://deb.debian.org/debian/pool/main/a/apt/apt_3.0.4.tar.xz",
   "sha256": "e853aec49afbe520ebcd4dbcbc98e1c55262c6bf1c119cf43e6aec69752443c6",
   "source_directory": "apt-3.0.4",

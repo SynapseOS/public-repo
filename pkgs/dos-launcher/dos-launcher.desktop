@@ -1,0 +1,12 @@
+# dos-launcher.desktop: Запуск графического DOS-терминала
+# Автор: Елчинян Арен Артурович, 2026, архитектура AMD64 и ARM64, ABI Desktop Entry
+# Подсистема: графические приложения, первое и последнее изменение: 03.12.2026, доступ: общедоступный
+[Desktop Entry]
+Type=Application
+Name=DOS
+Name[ru]=DOS
+Comment=DOS terminal and program launcher
+Exec=/bin/dos-launcher
+Icon=utilities-terminal
+Terminal=false
+Categories=System;Emulator;

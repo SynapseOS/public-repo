@@ -6,7 +6,7 @@
     Описание: Запуск установленных программ и изменение общих настроек системы
     Подсистема: рабочий стол
     Первое изменение: 25.10.2026
-    Последнее изменение: 24.11.2026
+    Последнее изменение: 03.12.2026
     Доступ: общедоступный
 */
 
@@ -118,6 +118,7 @@ struct ApplicationEntry {
 static const ApplicationEntry applications[] = {
 	{"Файлы", "Система", "/bin/synapse-files", nullptr, "/usr/share/weston/home.png"},
 	{"Терминал", "Система", "/bin/weston-terminal", nullptr, "/usr/share/weston/terminal.png"},
+	{"DOS", "Система", "/bin/dos-launcher", nullptr, "/usr/share/weston/terminal.png"},
 	{"Настройки", "Система", "/bin/synapse-desktop", "--settings", "/usr/share/weston/settings-icon.png"},
 	{"Магазин программ", "Система", "/bin/synapse-store", nullptr, "/usr/share/weston/synapse-logo.png"},
 	{"Системный монитор", "Система", "/bin/synapse-desktop", "--monitor", "/usr/share/weston/utilities-system-monitor.png"},
@@ -1705,6 +1706,7 @@ public:
 		addOnDemand(tabs, QStringLiteral("Synapse Plus"), &SettingsWindow::buildPlusPage);
 		addOnDemand(tabs, QStringLiteral("Службы"), &SettingsWindow::buildServicesPage);
 		addOnDemand(tabs, QStringLiteral("Приватность"), &SettingsWindow::buildPrivacyPage);
+		addOnDemand(tabs, QStringLiteral("Platform Magic"), &SettingsWindow::buildPlatformMagicPage);
 		discoverSubsystems(tabs, subsystem);
 		addOnDemand(tabs, QStringLiteral("Сеть"), &SettingsWindow::buildNetworkPage);
 		addOnDemand(tabs, QStringLiteral("Локальная сеть"), &SettingsWindow::buildLanPage);
@@ -1781,7 +1783,8 @@ private:
 		if (title == QStringLiteral("Электропитание") || title == QStringLiteral("Звук")) {
 			return QStringLiteral("Оборудование");
 		}
-		if (title == QStringLiteral("POSIX") || title == QStringLiteral("Android") ||
+		if (title == QStringLiteral("Platform Magic") || title == QStringLiteral("POSIX") ||
+		    title == QStringLiteral("Android") ||
 		    title == QStringLiteral("WinAPI") || title == QStringLiteral("DOS")) {
 			return QStringLiteral("Подсистемы");
 		}
@@ -1864,7 +1867,7 @@ private:
 			{"Сеть", "Подключение к интернету", "Сеть"},
 			{"Звук", "Устройства и громкость", "Звук"},
 			{"Пользователи", "Учётные записи и вход", "Пользователи"},
-			{"Подсистемы", "POSIX, Android, WinAPI, DOS", "POSIX"},
+			{"Подсистемы", "Platform Magic, POSIX, Android, WinAPI, DOS", "Platform Magic"},
 		};
 		for (int index = 0; index < static_cast<int>(std::size(shortcuts)); ++index) {
 			const QString title = QString::fromUtf8(shortcuts[index].title);
@@ -3208,6 +3211,40 @@ private:
 			    !writeSetting(this, QStringLiteral("GuestAgent.Enabled"), gaOn->isChecked() ? QStringLiteral("1") : QStringLiteral("0"))) {
 				return;
 			}
+		});
+	}
+
+	// Показать состояние ограниченной трансляции и путь кэша
+	void buildPlatformMagicPage(QWidget *page) {
+		QVBoxLayout *layout = new QVBoxLayout(page);
+		auto *enabled = new QCheckBox(QStringLiteral("Включить экспериментальную трансляцию"), page);
+		enabled->setChecked(readSetting(QStringLiteral("PlatformMagic.Enabled")) == QStringLiteral("1"));
+		layout->addWidget(enabled);
+		auto *scope = new QLabel(QStringLiteral(
+		    "Пока переводится только минимальный статический ELF64, который задаёт код завершения "
+		    "и вызывает exit или exit_group. Обычные программы musl и glibc ещё не запускаются."), page);
+		scope->setWordWrap(true);
+		layout->addWidget(scope);
+		layout->addWidget(new QLabel(QStringLiteral(
+		    "Кэш: /synapse/subsys/platform-magic/cache"), page));
+		auto *cacheLimit = new QSpinBox(page);
+		cacheLimit->setRange(1, 1024);
+		cacheLimit->setSuffix(QStringLiteral(" МиБ"));
+		int configuredLimit = readSetting(QStringLiteral("PlatformMagic.CacheMiB")).toInt();
+		cacheLimit->setValue(configuredLimit > 0 ? configuredLimit : 64);
+		auto *form = new QFormLayout();
+		form->addRow(QStringLiteral("Лимит кэша"), cacheLimit);
+		layout->addLayout(form);
+		auto *save = new QPushButton(QStringLiteral("Сохранить"), page);
+		layout->addWidget(save);
+		layout->addStretch();
+		connect(save, &QPushButton::clicked, this, [this, enabled, cacheLimit]() {
+			if (!writeSetting(this, QStringLiteral("PlatformMagic.CacheMiB"),
+			                  QString::number(cacheLimit->value()))) {
+				return;
+			}
+			writeSetting(this, QStringLiteral("PlatformMagic.Enabled"),
+			             enabled->isChecked() ? QStringLiteral("1") : QStringLiteral("0"));
 		});
 	}
 

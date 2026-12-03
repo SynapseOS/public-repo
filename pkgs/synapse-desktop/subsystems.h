@@ -1,6 +1,6 @@
 // subsystems.h: Настройки установленных подсистем SynapseOS Desktop
 // Автор: Елчинян Арен Артурович, 2026. AMD64, ABI Qt6 и POSIX
-// Подсистема: графическая оболочка. Первое изменение: 21.11.2026. Последнее изменение: 23.11.2026. Общедоступно
+// Подсистема: графическая оболочка. Первое изменение: 21.11.2026. Последнее изменение: 03.12.2026. Общедоступно
 #pragma once
 #include "../labwc/posix-profile.h"
 #include <QRegularExpression>
@@ -765,6 +765,78 @@ static QFormLayout *settingsSection(QWidget *page, QFormLayout *root, const QStr
 	return form;
 }
 
+// Настроить общий профиль DOS для лаунчера и командного исполнителя
+static void dosControls(QWidget *page, QFormLayout *form) {
+    const QString path = qEnvironmentVariable("SYNDOS_CONFIG",
+        QDir::homePath() + QStringLiteral("/.config/synapse/dos.ini"));
+    QSettings settings(path, QSettings::IniFormat);
+    auto *state = new QLabel(QStringLiteral("Проверка модуля DOS"), page);
+    form->addRow(state);
+    auto *probe = new QProcess(page);
+    QObject::connect(probe, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), page,
+        [=](int result, QProcess::ExitStatus status) {
+            state->setText(status == QProcess::NormalExit && result == 0 ?
+                QStringLiteral("Модуль DOS загружен") : QStringLiteral("Модуль DOS недоступен"));
+            probe->deleteLater();
+        });
+    QObject::connect(probe, &QProcess::errorOccurred, page, [=](QProcess::ProcessError) {
+        state->setText(QStringLiteral("Исполнитель DOS не установлен"));
+    });
+    probe->start(QStringLiteral("/bin/dos-run"), {QStringLiteral("--kernel-status")});
+    auto *enabled = new QCheckBox(QStringLiteral("Разрешить новые запуски DOS"), page);
+    enabled->setChecked(settings.value("DOS/Enabled", true).toBool());
+    form->addRow(enabled);
+    auto *engine = new QComboBox(page);
+    engine->addItem(QStringLiteral("JIT с кэшем"), QStringLiteral("jit"));
+    engine->addItem(QStringLiteral("Интерпретатор для диагностики"), QStringLiteral("interpreter"));
+    engine->setCurrentIndex(settings.value("DOS/Engine", "jit").toString() == "interpreter" ? 1 : 0);
+    form->addRow(QStringLiteral("Исполнение"), engine);
+    auto *memory = new QSpinBox(page);
+    memory->setRange(2, 256);
+    memory->setSuffix(QStringLiteral(" МиБ"));
+    memory->setValue(settings.value("DOS/MemoryMiB", 32).toInt());
+    form->addRow(QStringLiteral("Память гостя"), memory);
+    auto *cache = new QSpinBox(page);
+    cache->setRange(4, 256);
+    cache->setSuffix(QStringLiteral(" МиБ"));
+    cache->setValue(settings.value("DOS/CacheMiB", 64).toInt());
+    form->addRow(QStringLiteral("Лимит кэша JIT"), cache);
+    auto *root = new QLineEdit(settings.value("DOS/RootC",
+        QDir::homePath() + "/.local/share/synapse/dos/default").toString(), page);
+    form->addRow(QStringLiteral("Каталог диска C:"), root);
+    auto *shared = new QLineEdit(settings.value("DOS/SharedDirectory").toString(), page);
+    shared->setPlaceholderText(QStringLiteral("Каталог VFS, в том числе смонтированный 9P"));
+    form->addRow(QStringLiteral("Общие файлы, диск D:"), shared);
+    auto *writable = new QCheckBox(QStringLiteral("Разрешить запись на D:"), page);
+    writable->setChecked(settings.value("DOS/SharedWritable", false).toBool());
+    form->addRow(writable);
+    auto *video = new QLabel(QStringLiteral("VGA 13h и Mode X, окно Wayland"), page);
+    form->addRow(QStringLiteral("Экран"), video);
+    auto *save = new QPushButton(QStringLiteral("Сохранить настройки DOS"), page);
+    form->addRow(save);
+    QObject::connect(save, &QPushButton::clicked, page, [=]() {
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        QSettings target(path, QSettings::IniFormat);
+        target.setValue("DOS/Enabled", enabled->isChecked());
+        target.setValue("DOS/Engine", engine->currentData());
+        target.setValue("DOS/MemoryMiB", memory->value());
+        target.setValue("DOS/CacheMiB", cache->value());
+        target.setValue("DOS/RootC", root->text());
+        target.setValue("DOS/SharedDirectory", shared->text());
+        target.setValue("DOS/SharedWritable", writable->isChecked());
+        target.sync();
+        if (target.status() != QSettings::NoError) {
+            QMessageBox::warning(page, "DOS", QStringLiteral("Не удалось сохранить настройки"));
+        }
+    });
+    auto *launcher = new QPushButton(QStringLiteral("Открыть лаунчер DOS"), page);
+    launcher->setEnabled(QFileInfo::exists(QStringLiteral("/bin/dos-launcher")));
+    form->addRow(launcher);
+    QObject::connect(launcher, &QPushButton::clicked, page, []() {
+        QProcess::startDetached(QStringLiteral("/bin/dos-launcher"), {});
+    });
+}
+
 // Добавить самостоятельные страницы подсистем в общий список настроек
 static void discoverSubsystems(QTabWidget *pages, const QString &selected = {}) {
 	auto add = [pages](const QString &id, const QString &title) {
@@ -825,11 +897,13 @@ static void discoverSubsystems(QTabWidget *pages, const QString &selected = {}) 
 	androidLogControls(logsSection->parentWidget(), logsSection);
 	androidPackageLogControls(logsSection->parentWidget(), logsSection);
 
+	auto *dos = add(QStringLiteral("dos"), QStringLiteral("DOS"));
+	dosControls(dos->parentWidget(), dos);
+
 	const QString access = QStringLiteral(
 	    "Доступ к подсистеме закрыт, обратитесь к aren@synapseos.ru и/или t.me/nera00 "
 	    "для доступа к альфа-версии подсистемы");
-	for (const auto &locked : {QPair<QString, QString>{QStringLiteral("winapi"), QStringLiteral("WinAPI")},
-	                          QPair<QString, QString>{QStringLiteral("dos"), QStringLiteral("DOS")}}) {
+	for (const auto &locked : {QPair<QString, QString>{QStringLiteral("winapi"), QStringLiteral("WinAPI")}}) {
 		auto *form = add(locked.first, locked.second);
 		auto *label = new QLabel(access, form->parentWidget());
 		label->setWordWrap(true);
@@ -838,22 +912,6 @@ static void discoverSubsystems(QTabWidget *pages, const QString &selected = {}) 
 		auto *disabled = new QCheckBox(QStringLiteral("Включить подсистему"), form->parentWidget());
 		disabled->setEnabled(false);
 		form->addRow(disabled);
-		auto choice = [=](const QString &name, const QStringList &values) {
-			auto *value = new QComboBox(form->parentWidget());
-			value->addItems(values);
-			value->setEnabled(false);
-			form->addRow(name, value);
-		};
-		auto text = [=](const QString &name, const QString &value) {
-			auto *field = new QLineEdit(value, form->parentWidget());
-			field->setEnabled(false);
-			form->addRow(name, field);
-		};
-		auto toggle = [=](const QString &name) {
-			auto *value = new QCheckBox(name, form->parentWidget());
-			value->setEnabled(false);
-			form->addRow(value);
-		};
 		if (locked.first == QStringLiteral("winapi")) {
 			auto *page = form->parentWidget();
 			auto *core = settingsSection(page, form, QStringLiteral("Совместимость и файлы"));
@@ -917,25 +975,6 @@ static void discoverSubsystems(QTabWidget *pages, const QString &selected = {}) 
 			    {QStringLiteral("Сохранять"), QStringLiteral("Не сохранять")});
 			toggleIn(diagnostics, QStringLiteral("Показывать диагностику запуска"));
 			toggleIn(diagnostics, QStringLiteral("Проверять подписи драйверов"));
-		} else {
-			choice(QStringLiteral("Машина"), {QStringLiteral("PC/AT"), QStringLiteral("80486"), QStringLiteral("Pentium"), QStringLiteral("Pentium II")});
-			choice(QStringLiteral("Процессор"), {QStringLiteral("Автоматически"), QStringLiteral("80486DX"), QStringLiteral("Pentium MMX")});
-			choice(QStringLiteral("Частота эмуляции"), {QStringLiteral("Автоматически"), QStringLiteral("Максимальная"), QStringLiteral("Фиксированная")});
-			choice(QStringLiteral("Оперативная память"), {QStringLiteral("16 МиБ"), QStringLiteral("32 МиБ"), QStringLiteral("64 МиБ"), QStringLiteral("128 МиБ"), QStringLiteral("256 МиБ")});
-			choice(QStringLiteral("Видеокарта"), {QStringLiteral("VGA"), QStringLiteral("SVGA"), QStringLiteral("VESA 2.0")});
-			choice(QStringLiteral("Режим видео"), {QStringLiteral("Текстовый"), QStringLiteral("13h"), QStringLiteral("VESA"), QStringLiteral("По программе")});
-			choice(QStringLiteral("Звуковая карта"), {QStringLiteral("Sound Blaster 16"), QStringLiteral("AdLib"), QStringLiteral("Gravis Ultrasound"), QStringLiteral("PC Speaker")});
-			choice(QStringLiteral("Мышь"), {QStringLiteral("PS/2"), QStringLiteral("COM1"), QStringLiteral("Нет")});
-			choice(QStringLiteral("Раскладка клавиатуры"), {QStringLiteral("Русская"), QStringLiteral("Английская США")});
-			text(QStringLiteral("Диск C:"), QStringLiteral("/synapse/subsys/dos/c"));
-			text(QStringLiteral("Каталог общих файлов"), QDir::homePath() + QStringLiteral("/Documents/DOS"));
-			toggle(QStringLiteral("Эмуляция сопроцессора FPU"));
-			toggle(QStringLiteral("Эмуляция EMS"));
-			toggle(QStringLiteral("Эмуляция XMS"));
-			choice(QStringLiteral("Сетевой адаптер"), {QStringLiteral("Нет"), QStringLiteral("NE2000"), QStringLiteral("PCnet")});
-			choice(QStringLiteral("Пакетный драйвер"), {QStringLiteral("Выключен"), QStringLiteral("NDIS2"), QStringLiteral("Packet interface")});
-			toggle(QStringLiteral("Полноэкранный режим"));
-			toggle(QStringLiteral("Сохранять состояние при выходе"));
 		}
 	}
 
