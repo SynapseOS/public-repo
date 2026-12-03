@@ -1,7 +1,7 @@
 #!/bin/bash
 # repository.sh: подготовить подписанный каталог пакетов
 # Автор: Елчинян Арен Артурович, 2026, архитектура хоста, ABI POSIX
-# Подсистема: выпуск пакетов, первое изменение: 18.10.2026, последнее изменение: 01.11.2026
+# Подсистема: выпуск пакетов, первое изменение: 18.10.2026, последнее изменение: 02.12.2026
 # Статус доступа: общедоступный
 
 set -euo pipefail
@@ -148,7 +148,8 @@ for package in "$@"; do
 			type == "string" and length < 512 and
 			test("^[!-~]+$") and (contains("\\") | not) and (contains("\"") | not) and
 			(split("/") | all(. != "" and . != "." and . != "..")) and
-			test("^(bin/|lib/|etc/|usr/bin/|usr/share/|usr/lib/|usr/include/|usr/libexec/)") and
+			(. == "lib64/ld-linux-x86-64.so.2" or
+				test("^(bin/|lib/|etc/|usr/bin/|usr/share/|usr/lib/|usr/include/|usr/libexec/)")) and
 			(test("^etc/(setup/|dropbear/|settings\\.ini$|shadow$|passwd$)") | not);
 		def integer: type == "number" and . >= 0 and . == floor;
 		.manifest as $m |
