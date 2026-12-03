@@ -29,17 +29,17 @@
   },
   {
     "name": "busybox",
-    "version": "1.37.0-r20",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/busybox-1.37.0-r20.apk",
-    "sha256": "7cc34c2dda2520b456ab4a55abc37fe245ac90f98ab9f1c7a9be3aec035df48e",
-    "filename": "busybox-1.37.0-r20.apk"
+    "version": "1.37.0-r21",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/busybox-1.37.0-r21.apk",
+    "sha256": "24beea10e625112dce3cec6cfedffa016416e5ad6a24abb81ab90563fc814f05",
+    "filename": "busybox-1.37.0-r21.apk"
   },
   {
     "name": "busybox-binsh",
-    "version": "1.37.0-r20",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/busybox-binsh-1.37.0-r20.apk",
-    "sha256": "ad33d8d799ed80eab45bb68d63c14062165d3653f4fb52e73959cd31d032210e",
-    "filename": "busybox-binsh-1.37.0-r20.apk"
+    "version": "1.37.0-r21",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/busybox-binsh-1.37.0-r21.apk",
+    "sha256": "f6fba07eb9d3bcab3c7e07db5edf84241e2aca04064b4f28d113038bb230770d",
+    "filename": "busybox-binsh-1.37.0-r21.apk"
   },
   {
     "name": "bzip2-dev",
@@ -127,10 +127,10 @@
   },
   {
     "name": "expat-dev",
-    "version": "2.10.0-r0",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/expat-dev-2.10.0-r0.apk",
-    "sha256": "c94f09d429261495477994dfca24f79a525161f2dd667210f70ae98c32ca46ea",
-    "filename": "expat-dev-2.10.0-r0.apk"
+    "version": "2.11.0-r0",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/expat-dev-2.11.0-r0.apk",
+    "sha256": "a12d6234a3cc5c33e9c40d6e1901486ff9fe46147a0ba23c8e7c5ff34391c7e7",
+    "filename": "expat-dev-2.11.0-r0.apk"
   },
   {
     "name": "fontconfig",
@@ -687,24 +687,24 @@
   },
   {
     "name": "libxml2",
-    "version": "2.13.9-r1",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libxml2-2.13.9-r1.apk",
-    "sha256": "be361698c6f728f492b99550e99e898ae478940fe593d8c11b14c5f3d1b5a938",
-    "filename": "libxml2-2.13.9-r1.apk"
+    "version": "2.13.9-r2",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libxml2-2.13.9-r2.apk",
+    "sha256": "860fee4cdcb0e6c0ce44fcb12e1bf7f9ff0159bc23a48be96223d7c4495204f6",
+    "filename": "libxml2-2.13.9-r2.apk"
   },
   {
     "name": "libxml2-dev",
-    "version": "2.13.9-r1",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libxml2-dev-2.13.9-r1.apk",
-    "sha256": "aeed7def6867095c184134a8ec46b1f48790d3744a60cf8a62ef2d33ed047536",
-    "filename": "libxml2-dev-2.13.9-r1.apk"
+    "version": "2.13.9-r2",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libxml2-dev-2.13.9-r2.apk",
+    "sha256": "af090900cb96a3f4032aa6b10bf4c33f26ab9c0963dd37f131d8748009342ea0",
+    "filename": "libxml2-dev-2.13.9-r2.apk"
   },
   {
     "name": "libxml2-utils",
-    "version": "2.13.9-r1",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libxml2-utils-2.13.9-r1.apk",
-    "sha256": "c13b837552157bf0231dd319f54a12e9407e9e39140fe75a647d2e5d7ee79082",
-    "filename": "libxml2-utils-2.13.9-r1.apk"
+    "version": "2.13.9-r2",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libxml2-utils-2.13.9-r2.apk",
+    "sha256": "09a8410d1433fc0abb9228cc455cbcab08fd8148bcfea2556abd297cedfd06fc",
+    "filename": "libxml2-utils-2.13.9-r2.apk"
   },
   {
     "name": "libxrender",

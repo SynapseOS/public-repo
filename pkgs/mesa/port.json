@@ -1,5 +1,5 @@
 {
-  "version": "24.3.4-r11",
+  "version": "24.3.4-r12",
   "source": "https://archive.mesa3d.org/mesa-24.3.4.tar.xz",
   "sha256": "e641ae27191d387599219694560d221b7feaa91c900bcec46bf444218ed66025",
   "x11_assets": [
@@ -72,8 +72,8 @@
     },
     {
       "name": "libxml2.apk",
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libxml2-2.13.9-r1.apk",
-      "sha256": "be361698c6f728f492b99550e99e898ae478940fe593d8c11b14c5f3d1b5a938"
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libxml2-2.13.9-r2.apk",
+      "sha256": "860fee4cdcb0e6c0ce44fcb12e1bf7f9ff0159bc23a48be96223d7c4495204f6"
     },
     {
       "name": "xz-libs.apk",
