@@ -7,6 +7,7 @@ all: install/lib/libncursesw.a
 	cd .build && ../upstream/configure --host=$(if $(filter arm64 aarch64,$(ARCH)),aarch64,x86_64)-linux-musl --build=$(shell gcc -dumpmachine) CC='$(CC)' AR=ar RANLIB=ranlib --prefix='$(PREFIX)' --enable-widec --without-shared --without-debug --without-ada --without-cxx --without-cxx-binding --without-progs --without-tests --disable-db-install --with-fallbacks=linux,xterm,xterm-256color,vt100,ansi --without-manpages
 install/lib/libncursesw.a: .build/Makefile
 	$(MAKE) -C .build -j4
-	$(MAKE) -C .build install.libs install.includes
+	# install.libs уже устанавливает заголовки через include/
+	$(MAKE) -C .build install.libs
 clean:
 	rm -rf .build install
