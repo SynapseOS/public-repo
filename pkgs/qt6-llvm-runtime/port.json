@@ -1,6 +1,6 @@
 {
   "name": "qt6-llvm-runtime",
-  "version": "20.1.8-r1",
+  "version": "20.1.8-r2",
   "description": "Private LLVM runtime for Qt Mesa dependencies",
   "build_system": "recipe",
   "status": "experimental",

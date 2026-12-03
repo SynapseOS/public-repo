@@ -45,14 +45,14 @@
   },
   {
     "name": "dbus-libs",
-    "version": "1.16.4-r0",
+    "version": "1.16.4-r1",
     "license": "AFL-2.1 OR GPL-2.0-or-later",
     "branch": "edge",
     "repository": "main",
-    "commit": "0d449a75166f997151ca7b645da4012b8d3df610",
-    "filename": "dbus-libs-1.16.4-r0.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/dbus-libs-1.16.4-r0.apk",
-    "sha256": "49e8dfd5e715a12d5cfec9c9b9fc1d12b1ad1ecf2824d9f11e24ceb04556455a"
+    "commit": "02f88147bc3b7f5f2d970bc4b32091e7ac116461",
+    "filename": "dbus-libs-1.16.4-r1.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/dbus-libs-1.16.4-r1.apk",
+    "sha256": "9eb7de5e9d1b7519ac762a85b5dc5e9284dfbde083e3e2a5345e51f0082b9792"
   },
   {
     "name": "double-conversion",
@@ -89,25 +89,25 @@
   },
   {
     "name": "fontconfig",
-    "version": "2.18.1-r0",
+    "version": "2.18.4-r0",
     "license": "MIT",
     "branch": "edge",
     "repository": "main",
-    "commit": "d026b8a2a0e11062ac18d1b94791eb358b2f7f8c",
-    "filename": "fontconfig-2.18.1-r0.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/fontconfig-2.18.1-r0.apk",
-    "sha256": "cfcf5797950a89d75355b1777bd7d1fed1026e2c18c63587fd79ef79fb22969c"
+    "commit": "44b9d3248e6c0afca9fdf2457b272774e970fb4f",
+    "filename": "fontconfig-2.18.4-r0.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/fontconfig-2.18.4-r0.apk",
+    "sha256": "8c9a6ba86895c11d7f85ec4f98347eb2e5565ff342fd46bb43d37d8018ab7d2d"
   },
   {
     "name": "glib",
-    "version": "2.90.0-r0",
+    "version": "2.90.2-r0",
     "license": "LGPL-2.1-or-later",
     "branch": "edge",
     "repository": "main",
-    "commit": "b1f2e90f9e0d99b6d3b9d1c2084494eed27405ce",
-    "filename": "glib-2.90.0-r0.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/glib-2.90.0-r0.apk",
-    "sha256": "b5d0ad79a8e73c3e0f8e9749fbb407bb4f2bf089cdaceffbff9fed25edc33dd0"
+    "commit": "fa4232ca1f91623a9a0ddc8c22818f2b38c5895d",
+    "filename": "glib-2.90.2-r0.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/glib-2.90.2-r0.apk",
+    "sha256": "5a41e523a576a8da396dc083ffeb2125320c27975058024845e5fd67403a27e5"
   },
   {
     "name": "gmp",
@@ -265,14 +265,14 @@
   },
   {
     "name": "libeconf",
-    "version": "0.8.4-r0",
+    "version": "0.8.8-r0",
     "license": "MIT",
     "branch": "edge",
     "repository": "main",
-    "commit": "96066c3b6d2992dd2b72db6492c4e65d7f17520f",
-    "filename": "libeconf-0.8.4-r0.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/libeconf-0.8.4-r0.apk",
-    "sha256": "285cc8268c2426030be8d5a47bcc6f695e14af22fc94733927fcebf47ce1b838"
+    "commit": "5eca3b0c3affd6256661bd6c5e1ba83e705b4f9a",
+    "filename": "libeconf-0.8.8-r0.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/libeconf-0.8.8-r0.apk",
+    "sha256": "fc55659af035ee48370ec45d60e14d4c5d4aa332fd9836663216e96663fce587"
   },
   {
     "name": "libelf",
@@ -298,25 +298,25 @@
   },
   {
     "name": "libexpat",
-    "version": "2.10.0-r0",
+    "version": "2.11.0-r0",
     "license": "MIT",
     "branch": "edge",
     "repository": "main",
-    "commit": "46440e4654dc1e4e7d3a69b8a0a9e22fdeda4a88",
-    "filename": "libexpat-2.10.0-r0.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/libexpat-2.10.0-r0.apk",
-    "sha256": "ad565cb50371c22a746fa6cf9435d814fd6d1439220dc4dc80318088d9ea03db"
+    "commit": "17a850105cb64f89503b8f0735b3330a65830387",
+    "filename": "libexpat-2.11.0-r0.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/libexpat-2.11.0-r0.apk",
+    "sha256": "1d397c489b4790fd35ff5d697882d5dfb3b91dc8d28b214812db36f7505760f6"
   },
   {
     "name": "libffi",
-    "version": "3.8.0-r0",
+    "version": "3.8.2-r1",
     "license": "MIT",
     "branch": "edge",
     "repository": "main",
-    "commit": "58a77443f37614ab608c580baf2b7f898184bec9",
-    "filename": "libffi-3.8.0-r0.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/libffi-3.8.0-r0.apk",
-    "sha256": "d1160fa275d18c06c49a159c76627168f4aa2c0b2776b84db522b7117a61e189"
+    "commit": "aa6e8637fb04989a94a2584544a9a161b17d42a0",
+    "filename": "libffi-3.8.2-r1.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/libffi-3.8.2-r1.apk",
+    "sha256": "9b6d50397c6530786b42d380a1a5944ffe6d6e60ad79651f6e586a3df14a4b1b"
   },
   {
     "name": "libgcc",
@@ -639,14 +639,14 @@
   },
   {
     "name": "libxml2",
-    "version": "2.13.9-r3",
+    "version": "2.13.9-r5",
     "license": "MIT",
     "branch": "edge",
     "repository": "main",
-    "commit": "f1bd5b6767a0e7fdda380c95138a1c938eb6e102",
-    "filename": "libxml2-2.13.9-r3.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/libxml2-2.13.9-r3.apk",
-    "sha256": "fadf077b7aec09034aa25f07bf76185988885b29b195b6b7dff5415467562a43"
+    "commit": "28cefc597a1524f6bfd57ad73c234ce901f09834",
+    "filename": "libxml2-2.13.9-r5.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/libxml2-2.13.9-r5.apk",
+    "sha256": "2d12b169bf6ad8f21c3c380feaffd2e9fdec76dbe1bb4afb392e832e0342a25c"
   },
   {
     "name": "libxshmfence",
@@ -980,14 +980,14 @@
   },
   {
     "name": "zstd-libs",
-    "version": "1.5.7-r2",
+    "version": "1.6.0-r1",
     "license": "BSD-3-Clause OR GPL-2.0-or-later",
     "branch": "edge",
     "repository": "main",
-    "commit": "3c6e2ee2b16f403d53eab39c4426eb61f003c322",
-    "filename": "zstd-libs-1.5.7-r2.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/zstd-libs-1.5.7-r2.apk",
-    "sha256": "5025e2207b44a131f1b2262761187d88500829c2171d566d37a1225246fe542e"
+    "commit": "feb6f46f38c5a25cb9b9cebb594733e9edea6be1",
+    "filename": "zstd-libs-1.6.0-r1.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/zstd-libs-1.6.0-r1.apk",
+    "sha256": "a661bf9fed9d3d00f57d58ec667ff1d9369c3e79607255843579736350a99aae"
   },
   {
     "name": "qt6-qtbase-dev",

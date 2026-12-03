@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "qt6-llvm-runtime",
-  "version": "20.1.8-r1",
+  "version": "20.1.8-r2",
   "description": "Private LLVM runtime for Qt Mesa dependencies",
   "kind": "library",
   "arch": "x86_64",

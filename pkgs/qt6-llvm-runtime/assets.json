@@ -1,14 +1,14 @@
 [
   {
     "name": "libffi",
-    "version": "3.8.0-r0",
+    "version": "3.8.2-r1",
     "license": "MIT",
     "branch": "edge",
     "repository": "main",
-    "commit": "58a77443f37614ab608c580baf2b7f898184bec9",
-    "filename": "libffi-3.8.0-r0.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/libffi-3.8.0-r0.apk",
-    "sha256": "d1160fa275d18c06c49a159c76627168f4aa2c0b2776b84db522b7117a61e189"
+    "commit": "aa6e8637fb04989a94a2584544a9a161b17d42a0",
+    "filename": "libffi-3.8.2-r1.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/libffi-3.8.2-r1.apk",
+    "sha256": "9b6d50397c6530786b42d380a1a5944ffe6d6e60ad79651f6e586a3df14a4b1b"
   },
   {
     "name": "libgcc",
@@ -34,14 +34,14 @@
   },
   {
     "name": "libxml2",
-    "version": "2.13.9-r3",
+    "version": "2.13.9-r5",
     "license": "MIT",
     "branch": "edge",
     "repository": "main",
-    "commit": "f1bd5b6767a0e7fdda380c95138a1c938eb6e102",
-    "filename": "libxml2-2.13.9-r3.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/libxml2-2.13.9-r3.apk",
-    "sha256": "fadf077b7aec09034aa25f07bf76185988885b29b195b6b7dff5415467562a43"
+    "commit": "28cefc597a1524f6bfd57ad73c234ce901f09834",
+    "filename": "libxml2-2.13.9-r5.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/libxml2-2.13.9-r5.apk",
+    "sha256": "2d12b169bf6ad8f21c3c380feaffd2e9fdec76dbe1bb4afb392e832e0342a25c"
   },
   {
     "name": "llvm20-libs",
@@ -78,13 +78,13 @@
   },
   {
     "name": "zstd-libs",
-    "version": "1.5.7-r2",
+    "version": "1.6.0-r1",
     "license": "BSD-3-Clause OR GPL-2.0-or-later",
     "branch": "edge",
     "repository": "main",
-    "commit": "3c6e2ee2b16f403d53eab39c4426eb61f003c322",
-    "filename": "zstd-libs-1.5.7-r2.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/zstd-libs-1.5.7-r2.apk",
-    "sha256": "5025e2207b44a131f1b2262761187d88500829c2171d566d37a1225246fe542e"
+    "commit": "feb6f46f38c5a25cb9b9cebb594733e9edea6be1",
+    "filename": "zstd-libs-1.6.0-r1.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/zstd-libs-1.6.0-r1.apk",
+    "sha256": "a661bf9fed9d3d00f57d58ec667ff1d9369c3e79607255843579736350a99aae"
   }
 ]
