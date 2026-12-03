@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "openjdk-current",
-  "version": "21.0.13-r1",
+  "version": "21.0.13-r2",
   "description": "OpenJDK 21 runtime with AWT, Swing and X11 support",
   "kind": "application",
   "arch": "x86_64",

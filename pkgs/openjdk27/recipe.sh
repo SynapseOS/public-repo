@@ -1,15 +1,16 @@
 # recipe.sh: упаковка JDK из Corretto для musl
 # Автор: Елчинян Арен Артурович, 2026, x86_64, ABI Linux и musl
 # Подсистема: сборка пакетов
-# Первое изменение: 20.11.2026, последнее изменение: 23.11.2026
+# Первое изменение: 20.11.2026, последнее изменение: 03.12.2026
 # Статус доступа: общедоступный
 
 java_home=usr/lib/jvm/java-27-openjdk
 jdk="$payload/$java_home"
 archive="$work/downloads/jdk.tar.gz"
-zlib="$work/downloads/zlib.apk"
+zlib_url=$(jq -er .zlib.url "$spec")
+zlib="$work/downloads/${zlib_url##*/}"
 fetch "$(jq -er .source "$spec")" "$(jq -er .sha256 "$spec")" "$archive"
-fetch "$(jq -er .zlib.url "$spec")" "$(jq -er .zlib.sha256 "$spec")" "$zlib"
+fetch "$zlib_url" "$(jq -er .zlib.sha256 "$spec")" "$zlib"
 mkdir -p "$jdk" "$work/zlib"
 
 # Исключаем профилировщик на glibc

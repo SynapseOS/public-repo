@@ -93,8 +93,8 @@
       ]
     },
     {
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libexpat-2.10.0-r0.apk",
-      "sha256": "8ff83a897b5393832edbd2a7500c37bab685a17d7821925d95460f01747dbac2",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libexpat-2.11.0-r0.apk",
+      "sha256": "58198ddd87e8689edb21ebae5ac4d11034b2ad0bf032befea9740be13c61d872",
       "files": [
         "usr/lib/libexpat.so.1"
       ]
