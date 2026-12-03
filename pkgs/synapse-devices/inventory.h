@@ -127,7 +127,7 @@ inline bool parseInventory(const QByteArray &bytes, QVector<DeviceRecord> &recor
             d.properties.insert(keys[j], f[j]);
         }
         d.properties.insert(QStringLiteral("Привязанный драйвер"),
-                            QStringLiteral("Привязка не опубликована ядром"));
+                            QStringLiteral("драйвер отсутствует"));
         records.push_back(d);
     }
     error.clear();
@@ -185,7 +185,7 @@ inline bool readNativeInventory(QVector<DeviceRecord> &records, QString &error) 
             {"Протокол", QString::number(item.protocol, 16)}, {"Ревизия", QString::number(item.revision, 16)},
             {"Состояние ядра", d.state}, {"Расположение", QString::fromUtf8(item.location)},
             {"Проверенные ресурсы", resources.isEmpty() ? QStringLiteral("Не опубликованы") : resources.join("\n")},
-            {"Привязанный драйвер", QStringLiteral("Привязка не опубликована ядром")}};
+            {"Привязанный драйвер", QStringLiteral("драйвер отсутствует")}};
         records.push_back(d);
     }
     QVector<syn_device_binding_v1> bindings(4096);

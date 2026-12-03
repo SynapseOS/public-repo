@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "synapse-devices",
-  "version": "0.1.0-r1",
+  "version": "0.1.0-r2",
   "description": "SynapseOS device inventory and kernel module inspector",
   "kind": "application",
   "arch": "x86_64",

@@ -245,11 +245,6 @@ public:
         events_->setReadOnly(true);
         events_->setMaximumBlockCount(2000);
         tabs->addTab(events_, "События сеанса");
-        auto *notice = new QLabel("Список модулей не означает привязку к выбранному устройству. "
-            "Отключение, перезапуск, обновление и откат драйвера требуют отдельного контракта "
-            "устройства с ядром.", right);
-        notice->setWordWrap(true);
-        layout->addWidget(notice);
         setCentralWidget(split);
         split->setStretchFactor(1, 1);
         process_ = new QProcess(this);
