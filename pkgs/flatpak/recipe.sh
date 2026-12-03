@@ -3,7 +3,7 @@
 # Архитектура: x86_64, ABI: synapse-x86_64-v1
 # Описание: сборка менеджера приложений без включения в образ по умолчанию
 # Подсистема: сборка пакетов
-# Первое изменение: 26.10.2026, последнее изменение: 02.12.2026
+# Первое изменение: 26.10.2026, последнее изменение: 03.12.2026
 # Статус доступа: общедоступный
 
 prepare
@@ -282,6 +282,13 @@ CROSS
 
 export PKG_CONFIG_LIBDIR="$sysroot/usr/lib/pkgconfig"
 export PKG_CONFIG_SYSROOT_DIR="$sysroot"
+
+# Meson может работать в виртуальном окружении без системного pyparsing
+if ! python3 -c 'import pyparsing' 2>/dev/null; then
+	pyparsing_dir=$(/usr/bin/python3 -c \
+		'from pathlib import Path; import pyparsing; print(Path(pyparsing.__file__).resolve().parents[1])')
+	export PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}$pyparsing_dir"
+fi
 
 meson setup "$work/build" "$source" --wipe --cross-file "$work/cross.ini" \
 	--prefix=/usr --bindir=/bin --libdir=lib --sysconfdir=/etc --buildtype=release --wrap-mode=nofallback \
