@@ -1,17 +1,17 @@
 [
   {
     "filename": "jnigen/gdx.jar",
-    "url": "https://repo.maven.apache.org/maven2/com/badlogicgames/gdx/gdx-jnigen/2.5.2/gdx-jnigen-2.5.2.jar",
+    "url": "https://maven-central.storage-download.googleapis.com/maven2/com/badlogicgames/gdx/gdx-jnigen/2.5.2/gdx-jnigen-2.5.2.jar",
     "sha256": "1cc95851399693904f2da171102c5a5796616143c8351c9fe3fabc33fc7d2d22"
   },
   {
     "filename": "jnigen/loader.jar",
-    "url": "https://repo.maven.apache.org/maven2/com/badlogicgames/gdx/gdx-jnigen-loader/2.5.2/gdx-jnigen-loader-2.5.2.jar",
+    "url": "https://maven-central.storage-download.googleapis.com/maven2/com/badlogicgames/gdx/gdx-jnigen-loader/2.5.2/gdx-jnigen-loader-2.5.2.jar",
     "sha256": "df81f23cfd6785c52d35e108eeaa3930f559d4d2770a6102e75ca7bfa6f9f27a"
   },
   {
     "filename": "jnigen/parser.jar",
-    "url": "https://repo.maven.apache.org/maven2/com/github/javaparser/javaparser-core/3.14.14/javaparser-core-3.14.14.jar",
+    "url": "https://maven-central.storage-download.googleapis.com/maven2/com/github/javaparser/javaparser-core/3.14.14/javaparser-core-3.14.14.jar",
     "sha256": "6781985e2b17142bd07e1a7be59b793485cb026b37667377d16610ae98148b6e"
   },
   {
