@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "name": "dos-launcher",
+  "version": "0.1.0-r1",
+  "description": "DOS terminal and graphical program launcher for Wayland",
+  "kind": "application",
+  "arch": "x86_64",
+  "abi": "synapse-x86_64-v1",
+  "depends": ["dos", "qt6-base", "qt6-wayland"],
+  "conflicts": [],
+  "files": []
+}

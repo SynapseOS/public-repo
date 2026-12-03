@@ -6,7 +6,7 @@
     Описание: Запуск установленных программ и изменение общих настроек системы
     Подсистема: рабочий стол
     Первое изменение: 25.10.2026
-    Последнее изменение: 02.12.2026
+    Последнее изменение: 03.12.2026
     Доступ: общедоступный
 */
 
@@ -118,6 +118,7 @@ struct ApplicationEntry {
 static const ApplicationEntry applications[] = {
 	{"Файлы", "Система", "/bin/synapse-files", nullptr, "/usr/share/weston/home.png"},
 	{"Терминал", "Система", "/bin/weston-terminal", nullptr, "/usr/share/weston/terminal.png"},
+	{"DOS", "Система", "/bin/dos-launcher", nullptr, "/usr/share/weston/terminal.png"},
 	{"Настройки", "Система", "/bin/synapse-desktop", "--settings", "/usr/share/weston/settings-icon.png"},
 	{"Магазин программ", "Система", "/bin/synapse-store", nullptr, "/usr/share/weston/synapse-logo.png"},
 	{"Системный монитор", "Система", "/bin/synapse-desktop", "--monitor", "/usr/share/weston/utilities-system-monitor.png"},

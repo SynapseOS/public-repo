@@ -1,7 +1,8 @@
 # Makefile: сборка публичных пакетов SynapseOS
 # Автор: Елчинян Арен Артурович, 2026
+# Архитектура: AMD64 и ARM64, ABI: GNU Make
 # Подсистема: сборка пакетов
-# Первое изменение: 18.10.2026, последнее изменение: 25.10.2026
+# Первое изменение: 18.10.2026, последнее изменение: 03.12.2026
 # Статус доступа: общедоступный
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 SHELL := /bin/bash
@@ -116,7 +117,11 @@ $(BUILD_ROOT)/$(1)/.built: $(shell find $(ROOT)/pkgs/$(1) -type f) $(BUILD_INPUT
 	@bash "$(ROOT)/build/package.sh" "$(1)"
 	@touch "$$@"
 endef
-$(foreach package,$(PACKAGES),$(eval $(call package_rule,$(package))))
+$(foreach package,$(filter-out dos-launcher,$(PACKAGES)),$(eval $(call package_rule,$(package))))
+
+# Лаунчер DOS использует готовый Qt и собственную проверку архитектуры
+dos-launcher: $(BUILD_ROOT)/qt6-base/.built $(BUILD_ROOT)/qt6-wayland/.built
+	python3 "$(ROOT)/pkgs/dos-launcher/build.py" --arch $(if $(filter aarch64,$(TARGET_ARCH)),arm64,amd64) --out "$(OUT)"
 include $(ROOT)/build/dependencies.mk
 
 # Нативные приложения используют тот же открытый SDK, что и пакетные рецепты
