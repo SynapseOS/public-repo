@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Диспетчер устройств
+Exec=/bin/synapse-devices
+Icon=computer
+Categories=System;Settings;
+Terminal=false

@@ -1,0 +1,8 @@
+{
+  "name": "synapse-devices",
+  "version": "0.1.0-r1",
+  "description": "SynapseOS device inventory and kernel module inspector",
+  "build_system": "recipe",
+  "status": "experimental",
+  "upstream_license": "NOASSERTION"
+}
