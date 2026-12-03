@@ -339,7 +339,7 @@ copy "$themes/LICENSE" usr/share/licenses/labwc/openbox-theme-collections-LICENS
 
 runtime_deps usr/lib/labwc/runtime "$work/sdk/usr/lib" "$work/wlroots-stage/usr/lib" \
 	"$BUILD_ROOT/mesa/llvm/root/usr/lib" "$BUILD_ROOT/mesa/payload/usr/lib" \
-	"$BUILD_ROOT/openjdk/source/usr/lib"
+	"$BUILD_ROOT/openjdk/payload/usr/lib/jvm/java-21-openjdk/lib"
 rm -f "$payload/usr/lib/labwc/runtime/libLLVM.so.19.1" \
 	"$payload/usr/lib/labwc/runtime/libgallium-24.3.4.so" \
 	"$payload/usr/lib/labwc/runtime/libglapi.so.0" \

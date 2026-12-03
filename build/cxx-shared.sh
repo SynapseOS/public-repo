@@ -2,7 +2,7 @@
 # cxx-shared.sh: C++ для общих библиотек musl и Mesa
 # Автор: Елчинян Арен Артурович, 2026
 # Подсистема: графические пакеты
-# Первое изменение: 18.10.2026, последнее изменение: 18.10.2026
+# Первое изменение: 18.10.2026, последнее изменение: 03.12.2026
 # Статус доступа: общедоступный
 
 set -euo pipefail
@@ -39,5 +39,5 @@ fi
 
 exec g++ "${flags[@]}" -nostdlib "${linkflags[@]}" "$musl/lib/crti.o" \
 	"$(gcc -print-file-name=crtbeginS.o)" "$@" -L"$musl/lib" \
-	-L"$BUILD_ROOT/openjdk/source/usr/lib" -lstdc++ -lc -lgcc_s \
+	-L"$BUILD_ROOT/openjdk/payload/usr/lib/jvm/java-21-openjdk/lib" -l:libstdc++.so.6 -lc -l:libgcc_s.so.1 \
 	"$(gcc -print-file-name=crtendS.o)" "$musl/lib/crtn.o"

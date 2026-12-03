@@ -2,7 +2,7 @@
 # Автор: Елчинян Арен Артурович, 2026
 # Архитектура: x86_64, ABI: synapse-x86_64-v1
 # Подсистема: сборка пакетов
-# Первое изменение: 18.10.2026, последнее изменение: 27.11.2026
+# Первое изменение: 18.10.2026, последнее изменение: 03.12.2026
 # Статус доступа: общедоступный
 
 mako_available() {
@@ -76,7 +76,7 @@ LD_LIBRARY_PATH='$work/wayland-sdk/usr/lib' exec '$scanner.real' "\$@"
 SCANNER
 chmod 755 "$scanner"
 
-alias_path="/tmp/synapse-public-mesa-$(printf '%s' "$ROOT" | sha256sum | cut -c1-16)"
+alias_path="$work/sysroot"
 if [[ ! -e $alias_path ]]; then
 	ln -s "$work/wayland-sdk" "$alias_path"
 fi
@@ -84,11 +84,12 @@ fi
 export PKG_CONFIG_SYSROOT_DIR="$alias_path"
 export PKG_CONFIG_LIBDIR="$alias_path/usr/lib/pkgconfig:$alias_path/usr/share/pkgconfig"
 
-while IFS=$'\t' read -r filename url sha; do
-	fetch "$url" "$sha" "$work/llvm/downloads/$filename"
-	bsdtar --options=read_concatenated_archives -xf "$work/llvm/downloads/$filename" \
+while IFS=$'\t' read -r url sha; do
+	archive="$work/llvm/downloads/${url##*/}"
+	fetch "$url" "$sha" "$archive"
+	bsdtar --options=read_concatenated_archives -xf "$archive" \
 		-C "$work/llvm/root" --include 'usr/*'
-done < <(jq -r '.llvm_assets[] | [.name,.url,.sha256] | @tsv' "$spec")
+done < <(jq -r '.llvm_assets[] | [.url,.sha256] | @tsv' "$spec")
 
 fetch 'https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/linux-headers-6.14.2-r0.apk' \
 	b0d7184f0e8d926961b82dff3d8a6a1f85db100dfc97e3fa1e6a25bbe9fd0f71 "$work/linux-headers.apk"
@@ -100,7 +101,7 @@ cp "$ROOT/build/cxx-shared.sh" "$work/cxx"
 chmod 755 "$work/cxx"
 cat >"$work/llvm-config" <<LLVM
 #!/bin/sh
-exec env LD_LIBRARY_PATH='$BUILD_ROOT/openjdk/source/usr/lib:$work/llvm/root/usr/lib' \\
+exec env LD_LIBRARY_PATH='$BUILD_ROOT/openjdk/payload/usr/lib/jvm/java-21-openjdk/lib:$work/llvm/root/usr/lib' \\
     '$work/llvm/root/usr/lib/llvm19/bin/llvm-config' "\$@"
 LLVM
 chmod 755 "$work/llvm-config"
@@ -173,7 +174,7 @@ for file in libdrm.so.2 libudev.so.1 libwayland-server.so.0 libwayland-egl.so.1;
 done
 
 for file in libgcc_s.so.1 libstdc++.so.6; do
-	copy "$BUILD_ROOT/openjdk/source/usr/lib/$file" "usr/lib/$file"
+	copy "$BUILD_ROOT/openjdk/payload/usr/lib/jvm/java-21-openjdk/lib/$file" "usr/lib/$file"
 done
 
 for file in libLLVM.so.19.1 libffi.so.8 libzstd.so.1 libxml2.so.2 liblzma.so.5; do
@@ -181,7 +182,7 @@ for file in libLLVM.so.19.1 libffi.so.8 libzstd.so.1 libxml2.so.2 liblzma.so.5; 
 done
 
 copy "$source/docs/license.rst" usr/share/licenses/mesa/license.rst
-copy "$BUILD_ROOT/openjdk/source/usr/lib/libz.so.1" usr/lib/libz.so.1
+copy "$BUILD_ROOT/openjdk/payload/usr/lib/jvm/java-21-openjdk/lib/libz.so.1" usr/lib/libz.so.1
 
 for file in osmesa.h gl.h glext.h; do
 	copy "$source/include/GL/$file" "usr/include/GL/$file"
@@ -195,5 +196,5 @@ done
 copy "$SDK/docs/user/opengl.md" usr/share/doc/mesa/README.md
 
 runtime_deps usr/lib "$work/wayland-sdk/usr/lib" "$work/llvm/root/usr/lib" \
-	"$BUILD_ROOT/openjdk/source/usr/lib"
+	"$BUILD_ROOT/openjdk/payload/usr/lib/jvm/java-21-openjdk/lib"
 rm -f "$payload/usr/lib/libwayland-client.so.0"

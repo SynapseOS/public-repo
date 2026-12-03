@@ -120,10 +120,10 @@
   },
   {
     "name": "expat",
-    "version": "2.10.0-r0",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/expat-2.10.0-r0.apk",
-    "sha256": "9efa00201f7b7ccd8775121b8dd3e0c71c5e227904407096c1984c4b6c7018c9",
-    "filename": "expat-2.10.0-r0.apk"
+    "version": "2.11.0-r0",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/expat-2.11.0-r0.apk",
+    "sha256": "6b7579f76b470350265f39ce05017464acce61a20b0cf39693884668f49373ea",
+    "filename": "expat-2.11.0-r0.apk"
   },
   {
     "name": "expat-dev",
@@ -330,10 +330,10 @@
   },
   {
     "name": "libcrypto3",
-    "version": "3.5.9-r0",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libcrypto3-3.5.9-r0.apk",
-    "sha256": "3f5825ced5fde1c66a5376a3f6076b3c08538ad52d9ef23f069857e212d9175a",
-    "filename": "libcrypto3-3.5.9-r0.apk"
+    "version": "3.5.10-r0",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libcrypto3-3.5.10-r0.apk",
+    "sha256": "762d658b351f5854816a2586af41b0f260797359208c29bf211aabf592829ae9",
+    "filename": "libcrypto3-3.5.10-r0.apk"
   },
   {
     "name": "libdrm",
@@ -386,10 +386,10 @@
   },
   {
     "name": "libexpat",
-    "version": "2.10.0-r0",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libexpat-2.10.0-r0.apk",
-    "sha256": "8ff83a897b5393832edbd2a7500c37bab685a17d7821925d95460f01747dbac2",
-    "filename": "libexpat-2.10.0-r0.apk"
+    "version": "2.11.0-r0",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libexpat-2.11.0-r0.apk",
+    "sha256": "58198ddd87e8689edb21ebae5ac4d11034b2ad0bf032befea9740be13c61d872",
+    "filename": "libexpat-2.11.0-r0.apk"
   },
   {
     "name": "libfdisk",
@@ -400,17 +400,17 @@
   },
   {
     "name": "libffi",
-    "version": "3.4.8-r0",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libffi-3.4.8-r0.apk",
-    "sha256": "9a75cb9024693c1e52c3d8d7c9afb7c79e6e20f6c08df28effdb8dd816095083",
-    "filename": "libffi-3.4.8-r0.apk"
+    "version": "3.8.2-r0",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libffi-3.8.2-r0.apk",
+    "sha256": "182529c1b7bac25527fcc1ac2f74209ededa60c37b508328426a9f746faebcfe",
+    "filename": "libffi-3.8.2-r0.apk"
   },
   {
     "name": "libffi-dev",
-    "version": "3.4.8-r0",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libffi-dev-3.4.8-r0.apk",
-    "sha256": "61b3925ec015798d0e83a08c44af3e85de41b195bb1b7a9183e6020f2663d25c",
-    "filename": "libffi-dev-3.4.8-r0.apk"
+    "version": "3.8.2-r0",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libffi-dev-3.8.2-r0.apk",
+    "sha256": "1804d67c5d83476f6c8822dbad5bac17018bdbe0515d123551e635ffcd345e91",
+    "filename": "libffi-dev-3.8.2-r0.apk"
   },
   {
     "name": "libformw",
@@ -554,10 +554,10 @@
   },
   {
     "name": "libssl3",
-    "version": "3.5.9-r0",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libssl3-3.5.9-r0.apk",
-    "sha256": "6801c740b9760b5b08da8db6367ebc18b2cc4dbaf371f7148429538b8bb04e23",
-    "filename": "libssl3-3.5.9-r0.apk"
+    "version": "3.5.10-r0",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libssl3-3.5.10-r0.apk",
+    "sha256": "15d086380f44305b1d40ebed3baeaa27985a7db03045dc0c0e3f586baac71da6",
+    "filename": "libssl3-3.5.10-r0.apk"
   },
   {
     "name": "libstdc++",
@@ -995,17 +995,17 @@
   },
   {
     "name": "zlib",
-    "version": "1.3.2-r1",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/zlib-1.3.2-r1.apk",
-    "sha256": "ee62e1864c235901e2aa4d1868c7ae8f7cc5d0740a98c48a2525332eb4bfda73",
-    "filename": "zlib-1.3.2-r1.apk"
+    "version": "1.4-r0",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/zlib-1.4-r0.apk",
+    "sha256": "22ff5ae6b704ac1786d6565dcb3f5dde489e44a5038297a565382b76f656ee08",
+    "filename": "zlib-1.4-r0.apk"
   },
   {
     "name": "zlib-dev",
-    "version": "1.3.2-r1",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/zlib-dev-1.3.2-r1.apk",
-    "sha256": "606473e68819d075f9d3177aabe6f85459397e9659ee8b69fa7d9e42cf4b8929",
-    "filename": "zlib-dev-1.3.2-r1.apk"
+    "version": "1.4-r0",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/zlib-dev-1.4-r0.apk",
+    "sha256": "e9358e076fa00d65ca2eb94679ff21516ed86d4253d6aa7f97cd06d251b8a024",
+    "filename": "zlib-dev-1.4-r0.apk"
   },
   {
     "name": "font-dejavu",

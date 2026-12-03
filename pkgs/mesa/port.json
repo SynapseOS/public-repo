@@ -1,5 +1,5 @@
 {
-  "version": "24.3.4-r4",
+  "version": "24.3.4-r11",
   "source": "https://archive.mesa3d.org/mesa-24.3.4.tar.xz",
   "sha256": "e641ae27191d387599219694560d221b7feaa91c900bcec46bf444218ed66025",
   "x11_assets": [
@@ -62,13 +62,13 @@
     },
     {
       "name": "libffi.apk",
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libffi-3.4.8-r0.apk",
-      "sha256": "9a75cb9024693c1e52c3d8d7c9afb7c79e6e20f6c08df28effdb8dd816095083"
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/libffi-3.8.2-r0.apk",
+      "sha256": "182529c1b7bac25527fcc1ac2f74209ededa60c37b508328426a9f746faebcfe"
     },
     {
       "name": "zstd.apk",
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/zstd-libs-1.5.7-r0.apk",
-      "sha256": "1bdd6e57cfbfbfd6e8481cad37ddd5d199950715bec1879b3afb600272dbb09e"
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/zstd-libs-1.6.0-r1.apk",
+      "sha256": "104620bbdad7095d3849b79c6b3acdff656c4699b83a6fba79adbe26e1cc65b6"
     },
     {
       "name": "libxml2.apk",
