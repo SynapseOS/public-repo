@@ -1,7 +1,7 @@
 {
   "name": "pulseaudio-oss",
   "version": "17.0.0-r1",
-  "source": "https://www.freedesktop.org/software/pulseaudio/releases/pulseaudio-17.0.tar.xz",
+  "source": "https://mirrors.edge.kernel.org/yocto-sources/pulseaudio-17.0.tar.xz",
   "sha256": "053794d6671a3e397d849e478a80b82a63cb9d8ca296bd35b73317bb5ceb87b5",
   "source_directory": "pulseaudio-17.0",
   "sndfile_source": "https://github.com/libsndfile/libsndfile/releases/download/1.2.2/libsndfile-1.2.2.tar.xz",
