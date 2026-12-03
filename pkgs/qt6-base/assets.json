@@ -144,14 +144,14 @@
   },
   {
     "name": "harfbuzz",
-    "version": "14.2.1-r0",
+    "version": "15.1.0-r0",
     "license": "MIT",
     "branch": "edge",
     "repository": "main",
-    "commit": "92e85684b9a5fd63c2ccd21597fa2be4afa87c0b",
-    "filename": "harfbuzz-14.2.1-r0.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/harfbuzz-14.2.1-r0.apk",
-    "sha256": "7bbf48d0b3da90e591a308f78a4510fc56520d5a4f1f4bd3f7620d4df4f618fe"
+    "commit": "ca4d252888975e4719c2fb137d54af377062d39c",
+    "filename": "harfbuzz-15.1.0-r0.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/harfbuzz-15.1.0-r0.apk",
+    "sha256": "94b19fc355728dccb861a5c0cc4e06f6c811e6cd5d5f96a33c077f37efe1981f"
   },
   {
     "name": "icu-data-full",
@@ -232,14 +232,14 @@
   },
   {
     "name": "libcrypto3",
-    "version": "3.5.9-r1",
+    "version": "3.5.10-r0",
     "license": "Apache-2.0",
     "branch": "edge",
     "repository": "main",
-    "commit": "5ebc3527f96ca84caf382abd7f37d4009110e57d",
-    "filename": "libcrypto3-3.5.9-r1.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/libcrypto3-3.5.9-r1.apk",
-    "sha256": "9ed3115c674dfca1f01c8d3235dc47f04c703aae180423982dc995e330f71010"
+    "commit": "50ad5d792191f346db948d0ca6614c561e3d3b4b",
+    "filename": "libcrypto3-3.5.10-r0.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/libcrypto3-3.5.10-r0.apk",
+    "sha256": "9c3030ec11ed1e93de79ed2075e2621d3f40595581df91fe75935d70b68a7b1a"
   },
   {
     "name": "libcurl",
@@ -485,14 +485,14 @@
   },
   {
     "name": "libssl3",
-    "version": "3.5.9-r1",
+    "version": "3.5.10-r0",
     "license": "Apache-2.0",
     "branch": "edge",
     "repository": "main",
-    "commit": "5ebc3527f96ca84caf382abd7f37d4009110e57d",
-    "filename": "libssl3-3.5.9-r1.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/libssl3-3.5.9-r1.apk",
-    "sha256": "e4064ad4fd4f26bc841b04173c12a1252f2dcc6f2e345bb6777c85750bbd2027"
+    "commit": "50ad5d792191f346db948d0ca6614c561e3d3b4b",
+    "filename": "libssl3-3.5.10-r0.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/libssl3-3.5.10-r0.apk",
+    "sha256": "6a470f7a398d115425f2e0393408f5e13e6eba2eebb11091f488e51c91e5d5da"
   },
   {
     "name": "libstdc++",
