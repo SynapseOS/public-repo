@@ -2,7 +2,7 @@
 # Автор: Елчинян Арен Артурович, 2026
 # Архитектура: x86_64, ABI: synapse-x86_64-v1
 # Подсистема: сборка пакетов
-# Первое изменение: 18.10.2026, последнее изменение: 03.12.2026
+# Первое изменение: 18.10.2026, последнее изменение: 08.12.2026
 # Статус доступа: общедоступный
 
 mako_available() {
@@ -56,6 +56,36 @@ done < <(jq -r '.[] | select(.name == "wayland-dev" or .name == "wayland-libs-cl
     .name == "xcb-proto" or .name == "xorgproto") |
     [.filename,.url,.sha256] | @tsv' "$ROOT/pkgs/weston/dependencies.json")
 
+# Внутренние шейдеры Iris компилируются через libclc и SPIR-V из ветки LLVM 19
+for package in libclc libclc-dev spirv-llvm-translator spirv-llvm-translator-dev spirv-llvm-translator-libs \
+	spirv-tools spirv-tools-dev clang19-dev clang19-libs clang19-headers; do
+	case "$package" in
+		libclc|libclc-dev|clang19*) version=19.1.4-r0 ;;
+		spirv-llvm-translator*) version=19.1.2-r0 ;;
+		spirv-tools*) version=1.3.296.0-r0 ;;
+	esac
+	case "$package" in
+		libclc) sha=92028a70cb3bb1ffe3bff4e610f83dad095a1e7dcc77733683a305a47e2093b1 ;;
+		libclc-dev) sha=8f39bb63840744a774f45b71039aa47ee83f1d937ab44cb6141c621344a6b998 ;;
+		spirv-llvm-translator) sha=94563802e6b798183a27b3f0770815d9a38ac9117b126f0549cd9c9a3606bed9 ;;
+		spirv-llvm-translator-dev) sha=e8edffdcfb60b627c6c297645909c7e0d2ffabc8be9e8afb6c45500a7d3ca4ce ;;
+		spirv-llvm-translator-libs) sha=6a4dfa8609debbed46a70e92a9938c94420c74549b0c63d96472bd6503e09a70 ;;
+		spirv-tools) sha=706d79737c19e0c4e3be990f49044f515d1d4dd7a5cf5048ed8ba79eedfb39b6 ;;
+		spirv-tools-dev) sha=1a4d6a4bac193902fc4e621ccfefb28b6331f5a2a8de77f2cc34c02319ca566b ;;
+		clang19-dev) sha=b8e567d8f4bb62894375c03050aac791c96c826d873e86e47d31bca7ff6460a9 ;;
+		clang19-libs) sha=946d59e7476d738921e6cb32806cfbf7043a405d324e665a6c2902221fe67193 ;;
+		clang19-headers) sha=6686a5ced76e53e4a6ac150833b2590545a884122c86c3abe2c3a7ed529b514b ;;
+	esac
+	archive="$work/wayland-sdk/downloads/$package-$version.apk"
+	fetch "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/x86_64/$package-$version.apk" \
+		"$sha" "$archive"
+	destination="$work/wayland-sdk"
+	case "$package" in
+		clang19*) destination="$work/llvm/root" ;;
+	esac
+	bsdtar --options=read_concatenated_archives -xf "$archive" -C "$destination" --include 'usr/*'
+done
+
 while IFS=$'\t' read -r filename url sha; do
 	fetch "$url" "$sha" "$work/wayland-sdk/downloads/$filename"
 	bsdtar --options=read_concatenated_archives -xf "$work/wayland-sdk/downloads/$filename" \
@@ -81,8 +111,18 @@ if [[ ! -e $alias_path ]]; then
 	ln -s "$work/wayland-sdk" "$alias_path"
 fi
 [[ $(realpath "$alias_path") == $(realpath "$work/wayland-sdk") ]]
-export PKG_CONFIG_SYSROOT_DIR="$alias_path"
-export PKG_CONFIG_LIBDIR="$alias_path/usr/lib/pkgconfig:$alias_path/usr/share/pkgconfig"
+# pkg-config не должен возвращать Meson путь с кириллицей, alias обязан переживать перезапуски
+sysroot_link=/tmp/synapse-public-mesa
+if [[ -L $sysroot_link ]]; then
+	[[ $(realpath "$sysroot_link") == $(realpath "$alias_path") ]]
+elif [[ -e $sysroot_link ]]; then
+	echo "$sysroot_link already exists and is not the expected symlink" >&2
+	exit 1
+else
+	ln -s "$(realpath "$alias_path")" "$sysroot_link"
+fi
+export PKG_CONFIG_SYSROOT_DIR="$sysroot_link"
+export PKG_CONFIG_LIBDIR="$sysroot_link/usr/lib/pkgconfig:$sysroot_link/usr/share/pkgconfig"
 
 while IFS=$'\t' read -r url sha; do
 	archive="$work/llvm/downloads/${url##*/}"
@@ -119,7 +159,7 @@ cpu_family = 'x86_64'
 cpu = 'x86_64'
 endian = 'little'
 [properties]
-needs_exe_wrapper = true
+needs_exe_wrapper = false
 CROSS
 if ! cmp -s "$work/cross.ini.new" "$work/cross.ini"; then
 	mv "$work/cross.ini.new" "$work/cross.ini"
@@ -127,11 +167,34 @@ else
 	rm "$work/cross.ini.new"
 fi
 
+# Build-time компиляторы шейдеров запускаются на этом же x86_64 хосте
+host_rpath="$work/wayland-sdk/usr/lib:"
+host_rpath+="$work/llvm/root/usr/lib:"
+host_rpath+="$BUILD_ROOT/openjdk/payload/usr/lib/jvm/java-21-openjdk/lib"
+if ! grep -Fq "$host_rpath" "$source/src/compiler/clc/meson.build"; then
+	patch --batch --fuzz=0 -d "$source" -p1 <<PATCH
+--- a/src/compiler/clc/meson.build
++++ b/src/compiler/clc/meson.build
+@@ -125,1 +125,1 @@
+-  link_args : [ld_args_build_id],
++  link_args : [ld_args_build_id, '-Wl,-rpath,$host_rpath'],
+PATCH
+fi
+if ! grep -Fq "$host_rpath" "$source/src/intel/compiler/meson.build"; then
+	patch --batch --fuzz=0 -d "$source" -p1 <<PATCH
+--- a/src/intel/compiler/meson.build
++++ b/src/intel/compiler/meson.build
+@@ -180,1 +180,1 @@
+-    link_args : [ld_args_build_id],
++    link_args : [ld_args_build_id, '-Wl,-rpath,$host_rpath'],
+PATCH
+fi
+
 export LLVM_CONFIG="$work/llvm-config"
 c_args="-D_GNU_SOURCE -isystem $(gcc -print-file-name=include)"
 c_args+=" -idirafter $work/linux-headers/usr/include"
 options=(-Dbuildtype=release -Dplatforms=x11,wayland
-	-Dgallium-drivers=softpipe,llvmpipe,virgl -Dvulkan-drivers= -Dglx=dri
+	-Dgallium-drivers=softpipe,llvmpipe,virgl,iris -Dvulkan-drivers= -Dglx=dri
 	-Degl=enabled -Dgbm=enabled -Dosmesa=true -Dllvm=enabled -Dshared-llvm=enabled -Ddraw-use-llvm=true
 	-Dshared-glapi=enabled -Dzlib=disabled -Dzstd=disabled -Dexpat=disabled -Dxmlconfig=disabled -Dvideo-codecs=
 	-Dgallium-va=disabled -Dgallium-vdpau=disabled -Dgallium-nine=false -Dgles1=disabled -Dgles2=enabled
@@ -140,7 +203,10 @@ options=(-Dbuildtype=release -Dplatforms=x11,wayland
 	"-Dcpp_args=-D_GNU_SOURCE -idirafter $work/linux-headers/usr/include")
 
 if [[ -f $work/egl-build/build.ninja ]] &&
-	! grep -Fq "$work/cxx" "$work/egl-build/build.ninja"; then
+	{ ! grep -Fq "$work/cxx" "$work/egl-build/build.ninja" ||
+	  grep -Fq '/tmp/synapse-public-mesa' "$work/egl-build/compile_commands.json" ||
+	  grep -Fq '/proc/' "$work/egl-build/compile_commands.json"; }; then
+	# Старый sysroot нельзя сохранять в закешированных dependency flags
 	meson setup "$work/egl-build" "$source" --wipe --cross-file "$work/cross.ini" \
 		--prefix=/usr --libdir=lib "${options[@]}"
 elif [[ -f $work/egl-build/build.ninja ]]; then
@@ -157,7 +223,7 @@ for file in libOSMesa.so.8 libglapi.so.0 libgallium-24.3.4.so libEGL.so.1 libGLE
 	copy "$work/stage/usr/lib/$file" "usr/lib/$file"
 done
 
-for file in swrast_dri.so kms_swrast_dri.so virtio_gpu_dri.so; do
+for file in swrast_dri.so kms_swrast_dri.so virtio_gpu_dri.so iris_dri.so; do
 	copy "$work/stage/usr/lib/dri/$file" "usr/lib/dri/$file"
 done
 
