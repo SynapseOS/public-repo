@@ -1,7 +1,7 @@
 # recipe.sh: Собрать меню программ и графические настройки SynapseOS
 # Автор: Елчинян Арен Артурович, 2026, архитектуры x86_64 и AArch64, ABI musl
 # Подсистема: графические пакеты
-# Первое изменение: 25.10.2026, последнее изменение: 22.11.2026
+# Первое изменение: 25.10.2026, последнее изменение: 06.12.2026
 # Статус доступа: общедоступный
 
 probe="$BUILD_ROOT/qt6-base/stage"
@@ -12,6 +12,11 @@ linkpaths+=":$probe/usr/lib:$BUILD_ROOT/weston/payload/usr/lib/weston/runtime"
 mkdir -p "$payload/usr/libexec/qt6"
 
 cxx=(bash "$ROOT/build/cxx-shared.sh")
+qt_runtime_flags=()
+if [[ $TARGET_ARCH == x86_64 ]]; then
+    # Явно взять musl-библиотеку Qt вместо одноимённой библиотеки хоста
+    qt_runtime_flags=("$probe/usr/lib/libdouble-conversion.so.3")
+fi
 if [[ $TARGET_ARCH == aarch64 ]]; then
     probe=${ARM64_DESKTOP_SYSROOT:-$probe}
     gcc_object=$(find "$probe/usr/lib/gcc/aarch64-alpine-linux-musl" -name crtbeginS.o -print -quit)
@@ -31,7 +36,7 @@ fi
 	-I"$probe/usr/include/qt6/QtDBus" \
 	"$port/main.cpp" -L"$probe/usr/lib" \
 	-Wl,-rpath-link,"$linkpaths" -Wl,--no-allow-shlib-undefined \
-	-lQt6Widgets -lQt6Gui -lQt6Core -lQt6DBus \
+	-lQt6Widgets -lQt6Gui -lQt6Core -lQt6DBus "${qt_runtime_flags[@]}" \
 	-o "$payload/usr/libexec/qt6/synapse-desktop"
 
 launcher_flags=()

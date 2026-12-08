@@ -6,10 +6,11 @@
     Описание: Запуск установленных программ и изменение общих настроек системы
     Подсистема: рабочий стол
     Первое изменение: 25.10.2026
-    Последнее изменение: 03.12.2026
+    Последнее изменение: 06.12.2026
     Доступ: общедоступный
 */
 
+#include <synapse/display-inventory.h>
 #include <ctime>
 #include <QApplication>
 #include <QCheckBox>
@@ -55,6 +56,7 @@
 #include <QShowEvent>
 #include <QSpinBox>
 #include <QStandardPaths>
+#include <QStandardItemModel>
 #include <QStorageInfo>
 #include <QStyle>
 #include <QProcessEnvironment>
@@ -129,6 +131,7 @@ static const ApplicationEntry applications[] = {
 	{"Lua", "Система", "/bin/weston-terminal", "--shell=/bin/lua", nullptr},
 	{"SQLite", "Система", "/bin/weston-terminal", "--shell=/bin/sqlite3", nullptr},
 	{"Оболочка Zsh", "Система", "/bin/weston-terminal", "--shell=/bin/zsh", nullptr},
+	{"RimWorld", "Игры", "/bin/rimworld-profile", nullptr, "/usr/share/pixmaps/rimworld.png"},
 	{"Mindustry", "Игры", "/bin/mindustry", nullptr, "/usr/share/weston/mindustry-icon.png"},
 	{"VLC медиаплеер", "Мультимедиа", "/bin/vlc", nullptr, "/usr/share/icons/hicolor/48x48/apps/vlc.png"},
 	{"Запись экрана", "Мультимедиа", "/bin/recorder-desktop", nullptr, "/usr/share/icons/hicolor/128x128/apps/synapse-recorder.png"},
@@ -268,6 +271,41 @@ static QString readSetting(const QString &key) {
 	}
 	QSettings settings(QStringLiteral("/etc/settings.ini"), QSettings::IniFormat);
 	return settings.value(path, fallback).toString().trimmed();
+}
+
+// Выбор действует на новые приложения, запущенные из меню текущего пользователя.
+static QString intelVulkanManifest() {
+    for (const auto &path : {QStringLiteral("/usr/share/vulkan/icd.d/intel_icd.x86_64.json"),
+                            QStringLiteral("/usr/share/vulkan/icd.d/intel_icd.json")}) {
+        if (QFileInfo(path).isReadable()) return path;
+    }
+    return {};
+}
+
+static bool intelVulkanAvailable() {
+    const QString manifest = intelVulkanManifest();
+    if (manifest.isEmpty()) return false;
+    QProcess probe;
+    auto environment = QProcessEnvironment::systemEnvironment();
+    environment.remove(QStringLiteral("VK_ADD_DRIVER_FILES"));
+    environment.remove(QStringLiteral("VK_ICD_FILENAMES"));
+    environment.insert(QStringLiteral("VK_DRIVER_FILES"), manifest);
+    probe.setProcessEnvironment(environment);
+    probe.start(QStringLiteral("/bin/rimworld-vulkan-device"), {QStringLiteral("--submit")});
+    if (!probe.waitForFinished(4000)) {
+        if (probe.state() != QProcess::NotRunning) {
+            probe.kill();
+            probe.waitForFinished(1000);
+        }
+        return false;
+    }
+    return probe.exitStatus() == QProcess::NormalExit && probe.exitCode() == 0 &&
+        probe.readAllStandardOutput().contains("INTEL_VULKAN_TRANSFER_PASS");
+}
+
+static QSettings renderSettings() {
+    return QSettings(QSettings::IniFormat, QSettings::UserScope,
+                     QStringLiteral("SynapseOS"), QStringLiteral("graphics"));
 }
 
 // Проверить, что PID относится к доступному композитору текущего сеанса
@@ -913,6 +951,11 @@ private:
 				                   QStringLiteral("unix:path=") + bus);
 			}
 
+			if (renderSettings().value(QStringLiteral("vulkan")).toString() == QStringLiteral("intel")) {
+				QMessageBox::warning(this, QStringLiteral("SynapseOS"),
+				    QStringLiteral("Выбор Intel Vulkan пока доступен для нативных приложений. Для Flatpak выберите системный режим."));
+				return;
+			}
 			process.setProcessEnvironment(environment);
 			if (!process.startDetached(QStringLiteral("/bin/flatpak"), arguments)) {
 				QMessageBox::warning(this, QStringLiteral("SynapseOS"),
@@ -940,7 +983,24 @@ private:
 			arguments.append(QString::fromUtf8(entry.argument));
 		}
 
-		if (!QProcess::startDetached(QString::fromUtf8(entry.path), arguments)) {
+		QProcess process;
+		// Профиль RimWorld проверяет Intel через отдельный runtime glibc
+		if (std::strcmp(entry.path, "/bin/rimworld-profile") != 0 &&
+		    renderSettings().value(QStringLiteral("vulkan")).toString() == QStringLiteral("intel")) {
+			if (!intelVulkanAvailable()) {
+				QMessageBox::warning(this, QStringLiteral("SynapseOS"),
+				    QStringLiteral("Рендер Intel Vulkan недоступен. Проверьте драйвер или выберите системный режим."));
+				return;
+			}
+			auto environment = QProcessEnvironment::systemEnvironment();
+			environment.remove(QStringLiteral("VK_ADD_DRIVER_FILES"));
+			environment.remove(QStringLiteral("VK_ICD_FILENAMES"));
+			environment.insert(QStringLiteral("VK_DRIVER_FILES"), intelVulkanManifest());
+			process.setProcessEnvironment(environment);
+		}
+		process.setProgram(QString::fromUtf8(entry.path));
+		process.setArguments(arguments);
+		if (!process.startDetached()) {
 			QMessageBox::warning(this, QStringLiteral("SynapseOS"),
 			                     QStringLiteral("Не удалось запустить %1").arg(QString::fromUtf8(entry.name)));
 			return;
@@ -953,7 +1013,16 @@ private:
 // Прочитать небольшой системный отчёт без запуска внешней программы
 static QByteArray monitorFile(const QString &path, qint64 limit = 4 * 1024 * 1024) {
 	QFile file(path);
-	return file.open(QIODevice::ReadOnly) ? file.read(limit) : QByteArray();
+	QByteArray result;
+	if (!file.open(QIODevice::ReadOnly)) return result;
+	// В procfs размер часто равен нулю до чтения. Читаем до EOF с общим лимитом.
+	char block[4096];
+	while (result.size() < limit) {
+		const qint64 count = file.read(block, qMin<qint64>(sizeof(block), limit - result.size()));
+		if (count <= 0) break;
+		result.append(block, count);
+	}
+	return result;
 }
 
 // Представить байты в удобных единицах измерения
@@ -1224,10 +1293,19 @@ private:
 	}
 };
 
+static long long startupMicros(bool enabled);
+
+static void monitorStartupMark(const char *phase) {
+	if (std::getenv("SYNAPSE_PI_WINDOW_TIMING"))
+		std::fprintf(stderr, "MONITOR_PHASE pid=%ld phase=%s time_us=%lld\n",
+		             static_cast<long>(getpid()), phase, startupMicros(true));
+}
+
 // Наглядный монитор процессов, памяти, накопителей и сети
 class MonitorWindow final : public QMainWindow {
 public:
 	MonitorWindow() {
+		monitorStartupMark("constructor");
 		setWindowTitle(QStringLiteral("Системный монитор SynapseOS"));
 		resize(1120, 720);
 		setMinimumSize(800, 520);
@@ -1242,22 +1320,31 @@ public:
 		controls->addWidget(title);
 		controls->addStretch();
 		controls->addWidget(new QLabel(QStringLiteral("Интервал"), central));
+		monitorStartupMark("controls-before-combo");
 		auto *interval = new QComboBox(central);
 		interval->addItem(QStringLiteral("1 секунда"), 1000);
 		interval->addItem(QStringLiteral("2 секунды"), 2000);
 		interval->addItem(QStringLiteral("5 секунд"), 5000);
 		controls->addWidget(interval);
+		monitorStartupMark("controls-combo-ready");
 		auto *refreshButton = new QPushButton(QStringLiteral("Обновить"), central);
 		controls->addWidget(refreshButton);
 		layout->addLayout(controls);
 		tabs_ = new QTabWidget(central);
 		layout->addWidget(tabs_, 1);
+		monitorStartupMark("overview-begin");
 		buildOverview();
+		monitorStartupMark("processes-begin");
 		buildProcesses();
+		monitorStartupMark("performance-begin");
 		buildPerformance();
+		monitorStartupMark("storage-begin");
 		buildStorage();
+		monitorStartupMark("network-begin");
 		buildNetwork();
+		monitorStartupMark("subsystems-begin");
 		buildSubsystems();
+		monitorStartupMark("tabs-ready");
 		setCentralWidget(central);
 		timer_ = new QTimer(this);
 		connect(timer_, &QTimer::timeout, this, &MonitorWindow::refresh);
@@ -1265,8 +1352,12 @@ public:
 			timer_->start(interval->currentData().toInt());
 		});
 		connect(refreshButton, &QPushButton::clicked, this, &MonitorWindow::refresh);
-		refresh();
-		timer_->start(1000);
+		// Let Qt show the window before collecting the first system snapshot.
+		QTimer::singleShot(0, this, [this]() {
+			monitorStartupMark("event-loop");
+			refresh();
+			timer_->start(1000);
+		});
 	}
 
 	bool ready() const {
@@ -1276,6 +1367,7 @@ public:
 private:
 	QTabWidget *tabs_ = nullptr;
 	QTimer *timer_ = nullptr;
+	bool firstRefresh_ = true;
 	QLabel *cpuLabel_ = nullptr;
 	QLabel *memoryLabel_ = nullptr;
 	QLabel *systemLabel_ = nullptr;
@@ -1290,7 +1382,7 @@ private:
 	QPlainTextEdit *subsystems_ = nullptr;
 	quint64 previousTotal_ = 0;
 	quint64 previousIdle_ = 0;
-	QHash<int, quint64> processTimes_;
+	QHash<int, QPair<quint64, quint64>> processTimes_;
 	QHash<QString, quint64> networkTimes_;
 
 	static QTableWidget *makeTable(QWidget *parent, const QStringList &columns) {
@@ -1339,7 +1431,13 @@ private:
 		auto *controls = new QHBoxLayout();
 		processSearch_ = new QLineEdit(page);
 		processSearch_->setPlaceholderText(QStringLiteral("Поиск по PID, имени или пользователю"));
-		processSearch_->setClearButtonEnabled(true);
+		auto *clearSearch = processSearch_->addAction(QIcon(QStringLiteral("/usr/share/weston/sign_close.png")),
+		    QLineEdit::TrailingPosition);
+		clearSearch->setText(QStringLiteral("Очистить поиск"));
+		clearSearch->setVisible(false);
+		connect(clearSearch, &QAction::triggered, processSearch_, &QLineEdit::clear);
+		connect(processSearch_, &QLineEdit::textChanged, clearSearch,
+		    [clearSearch](const QString &text) { clearSearch->setVisible(!text.isEmpty()); });
 		controls->addWidget(processSearch_, 1);
 		auto *terminate = new QPushButton(QStringLiteral("Завершить процесс"), page);
 		controls->addWidget(terminate);
@@ -1349,7 +1447,7 @@ private:
 		    QStringLiteral("ОЗУ"), QStringLiteral("Потоки"), QStringLiteral("Виртуальная память")});
 		processTable_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
 		layout->addWidget(processTable_, 1);
-		connect(processSearch_, &QLineEdit::textChanged, this, &MonitorWindow::refreshProcesses);
+		connect(processSearch_, &QLineEdit::textChanged, this, &MonitorWindow::refresh);
 		connect(processTable_, &QTableWidget::itemActivated, this, [this](QTableWidgetItem *item) {
 			showProcessDetails(item->text().toInt());
 		});
@@ -1368,7 +1466,7 @@ private:
 				QMessageBox::warning(this, QStringLiteral("Завершение процесса"),
 				    QString::fromLocal8Bit(strerror(errno)));
 			}
-			QTimer::singleShot(300, this, &MonitorWindow::refreshProcesses);
+			QTimer::singleShot(300, this, &MonitorWindow::refresh);
 		});
 		tabs_->addTab(page, QStringLiteral("Процессы"));
 	}
@@ -1455,6 +1553,7 @@ private:
 	}
 
 	void refresh() {
+		if (firstRefresh_) monitorStartupMark("poll-begin");
 		quint64 total = 0, idle = 0;
 		const QList<QByteArray> rows = monitorFile(QStringLiteral("/proc/stat")).split('\n');
 		if (!rows.isEmpty()) {
@@ -1467,8 +1566,9 @@ private:
 			}
 		}
 		double cpu = 0;
-		if (previousTotal_ && total > previousTotal_) {
-			cpu = 100.0 * (total - previousTotal_ - (idle - previousIdle_)) / (total - previousTotal_);
+		const quint64 elapsed = previousTotal_ && total > previousTotal_ ? total - previousTotal_ : 0;
+		if (elapsed && idle >= previousIdle_ && idle - previousIdle_ <= elapsed) {
+			cpu = 100.0 * (elapsed - (idle - previousIdle_)) / elapsed;
 		}
 		previousTotal_ = total;
 		previousIdle_ = idle;
@@ -1503,10 +1603,19 @@ private:
 		systemLabel_->setText(QStringLiteral("%1\nЛогических CPU: %2  |  Время работы: %3 ч %4 мин  |  Процессов: %5")
 		    .arg(QString::fromUtf8(model)).arg(cores).arg(static_cast<int>(seconds / 3600))
 		    .arg(static_cast<int>(seconds) / 60 % 60).arg(processTable_->rowCount()));
-		refreshProcesses();
-		refreshCores(rows);
-		refreshStorage();
+		if (firstRefresh_) monitorStartupMark("system-proc-ready");
+		refreshProcesses(elapsed);
+		if (coreTable_->isVisibleTo(tabs_)) refreshCores(rows);
+		if (storageTable_->isVisibleTo(tabs_)) refreshStorage();
 		refreshNetwork();
+		if (subsystems_->isVisibleTo(tabs_)) refreshSubsystems();
+		if (firstRefresh_) {
+			firstRefresh_ = false;
+			monitorStartupMark("poll-end");
+		}
+	}
+
+	void refreshSubsystems() {
 		QStringList state;
 		for (const QString &path : {QStringLiteral("/proc/power-profile"), QStringLiteral("/proc/media"),
 		     QStringLiteral("/proc/storage"), QStringLiteral("/proc/thermal"),
@@ -1520,23 +1629,29 @@ private:
 		subsystems_->setPlainText(state.join(QStringLiteral("\n\n")));
 	}
 
-	void refreshProcesses() {
+	void refreshProcesses(quint64 elapsed) {
 		const QString query = processSearch_->text().trimmed();
-		QSet<int> running;
 		const QDir proc(QStringLiteral("/proc"));
 		const long pageSize = sysconf(_SC_PAGE_SIZE);
-		const long ticks = sysconf(_SC_CLK_TCK);
-		const quint64 elapsed = previousTotal_;
-		QHash<int, quint64> currentTimes;
+		QHash<int, QPair<quint64, quint64>> currentTimes;
 		processTable_->setSortingEnabled(false);
 		processTable_->setRowCount(0);
-		for (const QString &entry : proc.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+		const bool trace = firstRefresh_ && std::getenv("SYNAPSE_PI_WINDOW_TIMING");
+		if (trace) monitorStartupMark("proc-enumeration-begin");
+		const auto entries = proc.entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks,
+		                                    QDir::Unsorted);
+		if (trace) monitorStartupMark("proc-enumeration-ready");
+		long long statMicros = 0, ownerMicros = 0;
+		QHash<uint, QString> owners;
+		for (const QString &entry : entries) {
 			bool number = false;
 			const int pid = entry.toInt(&number);
 			if (!number || pid <= 0) {
 				continue;
 			}
-			const QByteArray stat = monitorFile(QStringLiteral("/proc/%1/stat").arg(pid));
+			const auto statStart = startupMicros(trace);
+			const QByteArray stat = monitorFile(QStringLiteral("/proc/%1/stat").arg(pid), 4096);
+			statMicros += startupMicros(trace) - statStart;
 			const int end = stat.lastIndexOf(") ");
 			const int begin = stat.indexOf('(');
 			if (begin < 0 || end < begin) {
@@ -1547,14 +1662,28 @@ private:
 				continue;
 			}
 			const quint64 work = fields[11].toULongLong() + fields[12].toULongLong();
-			currentTimes.insert(pid, work);
-			running.insert(pid);
+			const quint64 started = fields[19].toULongLong();
+			currentTimes.insert(pid, {started, work});
+			const auto previous = processTimes_.constFind(pid);
 			double cpu = 0;
-			if (processTimes_.contains(pid) && elapsed > 0 && ticks > 0) {
-				cpu = 100.0 * (work - processTimes_.value(pid)) / elapsed;
+			if (elapsed && previous != processTimes_.cend() &&
+			    previous->first == started && work >= previous->second) {
+				cpu = 100.0 * (work - previous->second) / elapsed;
 			}
 			const QString name = QString::fromUtf8(stat.mid(begin + 1, end - begin - 1));
-			const QString user = QFileInfo(QStringLiteral("/proc/%1").arg(pid)).owner();
+			const auto ownerStart = startupMicros(trace);
+			const QFileInfo info(QStringLiteral("/proc/%1").arg(pid));
+			const uint uid = info.ownerId();
+			auto owner = owners.constFind(uid);
+			if (owner == owners.cend()) {
+				QString name = info.owner();
+				if (name.isEmpty() && uid != uint(-2))
+					name = QString::number(uid);
+				owners.insert(uid, name);
+				owner = owners.constFind(uid);
+			}
+			const QString user = owner.value();
+			ownerMicros += startupMicros(trace) - ownerStart;
 			if (!query.isEmpty() && !entry.contains(query) && !name.contains(query, Qt::CaseInsensitive) &&
 			    !user.contains(query, Qt::CaseInsensitive)) {
 				continue;
@@ -1574,6 +1703,10 @@ private:
 		}
 		processTimes_ = currentTimes;
 		processTable_->setSortingEnabled(true);
+		if (trace) {
+			std::fprintf(stderr, "MONITOR_PHASE phase=process-table-ready time_us=%lld rows=%d stat_us=%lld owner_us=%lld\n",
+			             startupMicros(true), processTable_->rowCount(), statMicros, ownerMicros);
+		}
 	}
 
 	void refreshCores(const QList<QByteArray> &rows) {
@@ -1657,12 +1790,22 @@ private:
 	}
 };
 
+
+static void settingsStartupMark(const char *phase) {
+	if (std::getenv("SYNAPSE_PI_WINDOW_TIMING")) {
+		std::fprintf(stderr, "SETTINGS_PHASE pid=%ld phase=%s time_us=%lld\n",
+		             static_cast<long>(getpid()), phase, startupMicros(true));
+	}
+}
+
 class SettingsWindow final : public QMainWindow {
 public:
 	// Построить графические разделы поверх существующей программы settings
 	explicit SettingsWindow(const QString &subsystem = {}) {
+		settingsStartupMark("constructor");
 		setWindowTitle(QStringLiteral("Настройки SynapseOS"));
 		setWindowIcon(QIcon(QStringLiteral("/usr/share/weston/settings-icon.png")));
+		settingsStartupMark("window-icon");
 		resize(1040, 680);
 		setMinimumSize(760, 480);
 
@@ -1679,7 +1822,15 @@ public:
 		sideLayout->setSpacing(10);
 		auto *search = new QLineEdit(sidebar);
 		search->setPlaceholderText(QStringLiteral("Поиск..."));
-		search->setClearButtonEnabled(true);
+		settingsStartupMark("search-created");
+		auto *clearSearch = search->addAction(QIcon(QStringLiteral("/usr/share/weston/sign_close.png")),
+		    QLineEdit::TrailingPosition);
+		clearSearch->setText(QStringLiteral("Очистить поиск"));
+		clearSearch->setVisible(false);
+		connect(clearSearch, &QAction::triggered, search, &QLineEdit::clear);
+		connect(search, &QLineEdit::textChanged, clearSearch,
+		    [clearSearch](const QString &text) { clearSearch->setVisible(!text.isEmpty()); });
+		settingsStartupMark("search-action");
 		sideLayout->addWidget(search);
 		sections_ = new QListWidget(sidebar);
 		sections_->setObjectName(QStringLiteral("settingsSections"));
@@ -1693,8 +1844,11 @@ public:
 		tabs->tabBar()->hide();
 		layout->addWidget(tabs, 1);
 		setCentralWidget(content);
+		settingsStartupMark("layout");
 		addOverviewPage(tabs);
+		settingsStartupMark("overview");
 		addDisplayPage(tabs);
+		settingsStartupMark("display");
 		addOnDemand(tabs, QStringLiteral("Оформление"), &SettingsWindow::buildAppearancePage);
 		addOnDemand(tabs, QStringLiteral("Уведомления"), &SettingsWindow::buildNotificationsPage);
 		addOnDemand(tabs, QStringLiteral("Терминал"), &SettingsWindow::buildTerminalPage);
@@ -1707,7 +1861,9 @@ public:
 		addOnDemand(tabs, QStringLiteral("Службы"), &SettingsWindow::buildServicesPage);
 		addOnDemand(tabs, QStringLiteral("Приватность"), &SettingsWindow::buildPrivacyPage);
 		addOnDemand(tabs, QStringLiteral("Platform Magic"), &SettingsWindow::buildPlatformMagicPage);
+		settingsStartupMark("before-subsystems");
 		discoverSubsystems(tabs, subsystem);
+		settingsStartupMark("after-subsystems");
 		addOnDemand(tabs, QStringLiteral("Сеть"), &SettingsWindow::buildNetworkPage);
 		addOnDemand(tabs, QStringLiteral("Локальная сеть"), &SettingsWindow::buildLanPage);
 		addWifiPage(tabs);
@@ -1716,6 +1872,7 @@ public:
 		addOnDemand(tabs, QStringLiteral("Звук"), &SettingsWindow::buildSoundPage);
 		addOnDemand(tabs, QStringLiteral("Отчёт"), &SettingsWindow::buildReportPage);
 		addOnDemand(tabs, QStringLiteral("О системе"), &SettingsWindow::buildAboutPage);
+		settingsStartupMark("before-sidebar");
 		QString currentGroup;
 		for (int index = 0; index < tabs->count(); ++index) {
 			const QString group = sectionGroup(tabs->tabText(index));
@@ -1725,6 +1882,7 @@ public:
 			}
 			addSectionItem(tabs->tabText(index), index);
 		}
+		settingsStartupMark("after-sidebar");
 		filterSections(QString());
 		for (int row = 0; row < sections_->count(); ++row) {
 			if (sections_->item(row)->data(Qt::UserRole).toInt() == tabs->currentIndex() &&
@@ -3085,6 +3243,9 @@ private:
 		    QStringLiteral("1920x1080")});
 		struct syn_gpu_info gpu = {};
 		int fd = ::open("/dev/fb0", O_RDONLY | O_CLOEXEC);
+		struct syn_fb_display_v1 display = {};
+		const bool canModeset = fd >= 0 && ioctl(fd, SYN_FB_DISPLAY_QUERY_V1, &display) == 0 &&
+		    (display.capabilities & SYN_FB_MODESET) != 0;
 		const bool pi3 = fd >= 0 && ioctl(fd, SYN_FB_GPU_INFO, &gpu) == 0 &&
 		    !strcmp(gpu.name, "BCM2837 VideoCore IV");
 		if (fd >= 0) {
@@ -3095,6 +3256,32 @@ private:
 		}
 		const int selectedResolution = resolution->findText(readSetting(QStringLiteral("Display.Resolution")));
 		resolution->setCurrentIndex(selectedResolution < 0 ? 0 : selectedResolution);
+		resolution->setEnabled(canModeset);
+		if (!canModeset) {
+			resolution->setToolTip(QStringLiteral("Активный видеодрайвер не поддерживает смену режима"));
+		}
+		char inventory[1024];
+		syn_display_inventory(inventory, sizeof(inventory), 1);
+		auto *adapters = new QLabel(QString::fromUtf8(inventory), page);
+		adapters->setTextFormat(Qt::PlainText);
+		adapters->setWordWrap(true);
+		form->addRow(QStringLiteral("Видеоадаптеры"), adapters);
+		auto *renderer = new QComboBox(page);
+		renderer->addItem(QStringLiteral("Системный режим (откат)"), QStringLiteral("system"));
+		const QString savedRenderer = renderSettings().value(QStringLiteral("vulkan")).toString();
+		if (intelVulkanAvailable()) {
+			renderer->addItem(QStringLiteral("Intel Vulkan"), QStringLiteral("intel"));
+			if (savedRenderer == QStringLiteral("intel")) renderer->setCurrentIndex(1);
+		} else if (savedRenderer == QStringLiteral("intel")) {
+			renderer->addItem(QStringLiteral("Intel Vulkan недоступен"), QStringLiteral("intel"));
+			// Показать сохранённое значение без автоматической смены режима
+			static_cast<QStandardItemModel *>(renderer->model())->item(1)->setEnabled(false);
+			renderer->setCurrentIndex(1);
+		}
+		form->addRow(QStringLiteral("Vulkan для новых запусков из меню"), renderer);
+		connect(renderer, &QComboBox::currentIndexChanged, page, [renderer]() {
+			renderSettings().setValue(QStringLiteral("vulkan"), renderer->currentData());
+		});
 		form->addRow(QStringLiteral("Разрешение"), resolution);
 
 		auto *fps = new QComboBox(page);
@@ -3121,7 +3308,8 @@ private:
 		layout->addLayout(form);
 		auto *apply = new QPushButton(QStringLiteral("Применить"), page);
 		layout->addWidget(apply);
-		auto *status = new QLabel(QStringLiteral("Разрешение зависит от видеоустройства. FPS сохраняется для следующих загрузок"), page);
+		auto *status = new QLabel(canModeset ? QStringLiteral("FPS ограничивает отрисовку рабочего стола") :
+		    QStringLiteral("Активный видеодрайвер использует фиксированный режим. FPS ограничивает отрисовку рабочего стола"), page);
 		status->setWordWrap(true);
 		layout->addWidget(status);
 		layout->addStretch();
@@ -3131,8 +3319,8 @@ private:
 				return;
 			}
 			if (!writeSetting(this, QStringLiteral("Display.FPS"), fps->currentData().toString()) ||
-			    !writeSetting(this, QStringLiteral("Display.Resolution"), resolution->currentIndex() == 0 ?
-			        QStringLiteral("auto") : resolution->currentText()) ||
+			    (canModeset && !writeSetting(this, QStringLiteral("Display.Resolution"), resolution->currentIndex() == 0 ?
+			        QStringLiteral("auto") : resolution->currentText())) ||
 			    !writeSetting(this, QStringLiteral("Desktop.Enabled"), desktopEnabled->isChecked() ? QStringLiteral("1") : QStringLiteral("0")) ||
 			    !writeSetting(this, QStringLiteral("Desktop.LoginManager"), login->isChecked() ? QStringLiteral("1") : QStringLiteral("0"))) {
 				return;
@@ -4285,11 +4473,11 @@ int main(int argc, char **argv) {
 		});
 	}
 
-	const int result = application.exec();
-	if (timing && settingsMode) {
-		std::printf("SETTINGS_PHASE pid=%ld main_us=%lld qt_us=%lld palette_us=%lld built_us=%lld show_us=%lld\n",
-		            static_cast<long>(getpid()), entered, qtReady, paletteReady, built, shown);
+	if (timing && (settingsMode || monitorMode)) {
+		std::fprintf(stderr, "%s_PHASE pid=%ld main_us=%lld qt_us=%lld palette_us=%lld built_us=%lld show_us=%lld\n",
+		            monitorMode ? "MONITOR" : "SETTINGS", static_cast<long>(getpid()), entered, qtReady, paletteReady, built, shown);
 	}
+	const int result = application.exec();
 	if (persistent) {
 		unlink(menuPath.constData());
 		close(menuFd);
