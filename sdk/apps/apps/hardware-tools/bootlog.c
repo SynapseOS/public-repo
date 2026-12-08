@@ -127,7 +127,7 @@ static int write_capture(int fd, const char *data, size_t size) {
     Позиции независимы у разных open и не затрагивают klogctl(2)
     Снимок при вытеснении или очистке возвращает ошибку вместо незаметного пропуска
 */
-static int capture(int input, int fd, int follow) {
+static int capture(int input, int fd, int follow, const char **operation) {
     char data[16 * 1024];
     for (;;) {
         size_t total = 0;
@@ -149,6 +149,7 @@ static int capture(int input, int fd, int follow) {
                     if (!follow) {
                         int error = errno;
                         fprintf(stderr, "bootlog: snapshot incomplete, kernel log changed before it was saved\n");
+                        *operation = "read /dev/dmesg";
                         errno = error;
                         result = -1;
                         break;
@@ -157,6 +158,7 @@ static int capture(int input, int fd, int follow) {
                                                  "\n[bootlog: kernel log cleared]\n";
                     size = strlen(chunk);
                 } else {
+                    *operation = "read /dev/dmesg";
                     result = -1;
                     break;
                 }
@@ -173,12 +175,14 @@ static int capture(int input, int fd, int follow) {
                     sleep(5);
                 }
                 if (rotated < 0) {
+                    *operation = "rotate output";
                     result = -1;
                     break;
                 }
             }
             dirty = true;
             if (write_capture(fd, chunk, size) < 0) {
+                *operation = "write output";
                 result = -1;
                 break;
             }
@@ -188,6 +192,7 @@ static int capture(int input, int fd, int follow) {
         // Сохраняем уже записанные данные и перед выходом с ошибкой чтения
         int saved_errno = errno;
         if ((dirty || done) && fsync(fd) < 0 && result == 0) {
+            *operation = "fsync output";
             result = -1;
             saved_errno = errno;
         }
@@ -233,6 +238,7 @@ static int save(int follow, int archive) {
 
     struct utsname u;
     int result = 0;
+    const char *operation = "write header";
     if (!uname(&u)) {
         if (dprintf(fd, "Kernel %s %s; live logs persist only on the current root\n",
                     u.sysname, u.release) < 0) {
@@ -240,20 +246,22 @@ static int save(int follow, int archive) {
         }
     }
     if (result == 0) {
-        result = capture(input, fd, follow);
+        result = capture(input, fd, follow, &operation);
     }
     int saved_errno = errno;
     if (close(input) < 0 && result == 0) {
+        operation = "close /dev/dmesg";
         result = -1;
         saved_errno = errno;
     }
     if (close(fd) < 0 && result == 0) {
+        operation = "close output";
         result = -1;
         saved_errno = errno;
     }
     if (result != 0) {
-        errno = saved_errno;
-        perror("bootlog: capture stopped");
+        fprintf(stderr, "bootlog: capture stopped (%s, %s): %s\n",
+                operation, path, strerror(saved_errno));
     }
     return result != 0;
 }
