@@ -23,9 +23,10 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFileSystemModel>
+#include <QAbstractFileIconProvider>
+#include <QPainter>
 #include <QFormLayout>
 #include <QHBoxLayout>
-#include <QHash>
 #include <QIcon>
 #include <QStyle>
 #include <QHeaderView>
@@ -60,9 +61,23 @@
 #include <QWidget>
 #include <cerrno>
 #include <cstdio>
+#include <cstdlib>
+#include <ctime>
 #include <cstring>
 #include <fcntl.h>
 #include <unistd.h>
+
+static void filesStartupMark(const char *phase) {
+	if (!std::getenv("SYNAPSE_PI_WINDOW_TIMING")) {
+		return;
+	}
+	struct timespec now;
+	if (clock_gettime(CLOCK_MONOTONIC, &now) == 0) {
+		std::fprintf(stderr, "FILES_PHASE pid=%ld phase=%s time_us=%lld\n",
+		    static_cast<long>(getpid()), phase,
+		    static_cast<long long>(now.tv_sec) * 1000000 + now.tv_nsec / 1000);
+	}
+}
 
 // Применить общую переносимую тему штатных программ
 static void applyDesktopTheme() {
@@ -220,6 +235,42 @@ static bool testFileOperations() {
 	    availablePath(destination) == destination + QStringLiteral(" (копия 1)");
 }
 
+// The gatherer can request icons while creating each parent of the root path.
+class FilesIconProvider final : public QAbstractFileIconProvider {
+public:
+	FilesIconProvider() : folder_(draw(true)), file_(draw(false)) {}
+
+	QIcon icon(const QFileInfo &info) const override {
+		return info.isDir() ? folder_ : file_;
+	}
+
+	QIcon icon(IconType type) const override {
+		return type == Folder || type == Drive || type == Computer ? folder_ : file_;
+	}
+
+private:
+	static QIcon draw(bool folder) {
+		QPixmap icon(24, 24);
+		icon.fill(Qt::transparent);
+		QPainter painter(&icon);
+		painter.setRenderHint(QPainter::Antialiasing);
+		painter.setPen(folder ? QColor(140, 100, 38) : QColor(100, 115, 130));
+		painter.setBrush(folder ? QColor(233, 185, 92) : QColor(211, 222, 234));
+		if (folder) {
+			painter.drawRoundedRect(2, 4, 10, 8, 2, 2);
+			painter.drawRoundedRect(2, 7, 20, 14, 2, 2);
+		} else {
+			painter.drawPolygon(QPolygon{{5, 2}, {14, 2}, {19, 7}, {19, 22}, {5, 22}});
+			painter.drawLine(14, 2, 14, 7);
+			painter.drawLine(14, 7, 19, 7);
+		}
+		painter.end();
+		return QIcon(icon);
+	}
+
+	const QIcon folder_, file_;
+};
+
 class FileListModel final : public QFileSystemModel {
 public:
 	using QFileSystemModel::QFileSystemModel;
@@ -242,13 +293,16 @@ public:
 class FilesWindow final : public QMainWindow {
 public:
 	explicit FilesWindow(const QString &initial) {
+		filesStartupMark("constructor");
 		setWindowTitle(QStringLiteral("Файлы"));
 		resize(1100, 700);
 		setMinimumSize(720, 460);
 		model = new FileListModel(this);
+		model->setIconProvider(new FilesIconProvider);
 		model->setReadOnly(false);
 		model->setFilter(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::System);
 
+		filesStartupMark("model");
 		details = new QTreeView(this);
 		configureView(details);
 		details->setRootIsDecorated(false);
@@ -262,6 +316,7 @@ public:
 		details->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
 		details->header()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
 
+		filesStartupMark("details");
 		icons = new QListView(this);
 		configureView(icons);
 		icons->setViewMode(QListView::IconMode);
@@ -274,12 +329,14 @@ public:
 		views->addWidget(details);
 		views->addWidget(icons);
 
+		filesStartupMark("views");
 		places = new QListWidget(this);
 		places->setObjectName(QStringLiteral("filePlaces"));
 		places->setMinimumWidth(185);
 		places->setMaximumWidth(240);
 		places->setIconSize(QSize(20, 20));
 		places->setSpacing(2);
+		filesStartupMark("sidebar");
 		addPlace(QStringLiteral("Домой"), QDir::homePath());
 		addPlace(QStringLiteral("Рабочий стол"), QDir::homePath() + QStringLiteral("/Desktop"));
 		addPlace(QStringLiteral("Документы"), QDir::homePath() + QStringLiteral("/Documents"));
@@ -292,6 +349,8 @@ public:
 		if (QDir(QStringLiteral("/data")).exists()) {
 			addPlace(QStringLiteral("Данные"), QStringLiteral("/data"));
 		}
+		filesStartupMark("places");
+		filesStartupMark("mounts-begin");
 		for (const QStorageInfo &volume : QStorageInfo::mountedVolumes()) {
 			if (volume.isReady() && volume.rootPath() != QStringLiteral("/") &&
 			    !volume.rootPath().startsWith(QStringLiteral("/proc")) &&
@@ -299,12 +358,15 @@ public:
 				addPlace(QStringLiteral("Том: %1").arg(volume.rootPath()), volume.rootPath());
 			}
 		}
+		filesStartupMark("mounts");
 		auto *splitter = new QSplitter(this);
 		splitter->addWidget(places);
 		splitter->addWidget(views);
 		splitter->setStretchFactor(1, 1);
 		setCentralWidget(splitter);
+		filesStartupMark("layout");
 		buildActions();
+		filesStartupMark("actions");
 		buildMenus();
 		connect(places, &QListWidget::itemActivated, this, [this](QListWidgetItem *item) {
 			navigate(item->data(Qt::UserRole).toString());
@@ -322,6 +384,7 @@ public:
 			applyFilter();
 			updateStatus();
 		});
+		filesStartupMark("connections");
 		QFileInfo initialEntry(initial);
 		if (initialEntry.isFile()) {
 			navigate(initialEntry.absolutePath());
@@ -365,20 +428,7 @@ private:
 	}
 
 	void addPlace(const QString &title, const QString &path) {
-		QString iconName = QStringLiteral("folder");
-		if (title == QStringLiteral("Домой")) iconName = QStringLiteral("user-home");
-		if (title == QStringLiteral("Рабочий стол")) iconName = QStringLiteral("user-desktop");
-		if (title == QStringLiteral("Документы")) iconName = QStringLiteral("folder-documents");
-		if (title == QStringLiteral("Загрузки")) iconName = QStringLiteral("folder-download");
-		if (title == QStringLiteral("Изображения")) iconName = QStringLiteral("folder-pictures");
-		if (title == QStringLiteral("Музыка")) iconName = QStringLiteral("folder-music");
-		if (title == QStringLiteral("Видео")) iconName = QStringLiteral("folder-videos");
-		if (title == QStringLiteral("Корзина")) iconName = QStringLiteral("user-trash");
-		if (path == QStringLiteral("/") || title.startsWith(QStringLiteral("Том:"))) {
-			iconName = QStringLiteral("drive-harddisk");
-		}
-		QIcon icon = QIcon::fromTheme(iconName, style()->standardIcon(QStyle::SP_DirIcon));
-		auto *item = new QListWidgetItem(icon, title, places);
+		auto *item = new QListWidgetItem(title, places);
 		item->setData(Qt::UserRole, path);
 		item->setToolTip(path);
 		item->setSizeHint(QSize(0, 34));
@@ -387,7 +437,7 @@ private:
 	void buildActions() {
 		auto *navigation = addToolBar(QStringLiteral("Навигация"));
 		navigation->setMovable(false);
-		navigation->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+		navigation->setToolButtonStyle(Qt::ToolButtonTextOnly);
 		addButton(navigation, QStringLiteral("Назад"), &FilesWindow::back, QStringLiteral("Alt+Left"));
 		addButton(navigation, QStringLiteral("Вперёд"), &FilesWindow::forward, QStringLiteral("Alt+Right"));
 		addButton(navigation, QStringLiteral("Вверх"), &FilesWindow::up, QStringLiteral("Alt+Up"));
@@ -401,6 +451,7 @@ private:
 
 		auto *operations = addToolBar(QStringLiteral("Файловые операции"));
 		operations->setMovable(false);
+		operations->setToolButtonStyle(Qt::ToolButtonTextOnly);
 		addButton(operations, QStringLiteral("Создать"), &FilesWindow::createEntry, QStringLiteral("Ctrl+Shift+N"));
 		addButton(operations, QStringLiteral("Копировать"), [this]() { rememberSelected(false); }, QStringLiteral("Ctrl+C"));
 		addButton(operations, QStringLiteral("Вырезать"), [this]() { rememberSelected(true); }, QStringLiteral("Ctrl+X"));
@@ -416,7 +467,13 @@ private:
 		hiddenAction->setCheckable(true);
 		search = new QLineEdit(this);
 		search->setPlaceholderText(QStringLiteral("Поиск в текущем каталоге"));
-		search->setClearButtonEnabled(true);
+		auto *clearSearch = search->addAction(QIcon(QStringLiteral("/usr/share/weston/sign_close.png")),
+		    QLineEdit::TrailingPosition);
+		clearSearch->setText(QStringLiteral("Очистить поиск"));
+		clearSearch->setVisible(false);
+		connect(clearSearch, &QAction::triggered, search, &QLineEdit::clear);
+		connect(search, &QLineEdit::textChanged, clearSearch,
+		    [clearSearch](const QString &text) { clearSearch->setVisible(!text.isEmpty()); });
 		search->setMaximumWidth(270);
 		operations->addWidget(search);
 		viewMode = new QComboBox(this);
@@ -451,24 +508,6 @@ private:
 	template <typename Handler>
 	QAction *addButton(QToolBar *toolbar, const QString &title, Handler handler, const QString &shortcut = {}) {
 		QAction *action = toolbar->addAction(title);
-		static const QHash<QString, QString> icons = {
-		    {QStringLiteral("Назад"), QStringLiteral("go-previous")},
-		    {QStringLiteral("Вперёд"), QStringLiteral("go-next")},
-		    {QStringLiteral("Вверх"), QStringLiteral("go-up")},
-		    {QStringLiteral("Домой"), QStringLiteral("go-home")},
-		    {QStringLiteral("Перейти"), QStringLiteral("go-jump")},
-		    {QStringLiteral("Обновить"), QStringLiteral("view-refresh")},
-		    {QStringLiteral("Создать"), QStringLiteral("folder-new")},
-		    {QStringLiteral("Копировать"), QStringLiteral("edit-copy")},
-		    {QStringLiteral("Вырезать"), QStringLiteral("edit-cut")},
-		    {QStringLiteral("Вставить"), QStringLiteral("edit-paste")},
-		    {QStringLiteral("Переименовать"), QStringLiteral("edit-rename")},
-		    {QStringLiteral("В корзину"), QStringLiteral("user-trash")},
-		    {QStringLiteral("Свойства"), QStringLiteral("document-properties")},
-		    {QStringLiteral("Скрытые файлы"), QStringLiteral("view-visible")},
-		    {QStringLiteral("В терминале"), QStringLiteral("utilities-terminal")}
-		};
-		action->setIcon(QIcon::fromTheme(icons.value(title)));
 		connect(action, &QAction::triggered, this, handler);
 		if (!shortcut.isEmpty()) {
 			addShortcut(QKeySequence(shortcut), [action]() { action->trigger(); });
@@ -499,19 +538,24 @@ private:
 		return model->filePath(activeView()->currentIndex());
 	}
 
+	bool initialNavigation = true;
+
 	void navigate(const QString &path, bool record = true) {
 		const QString target = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
 		if (!QFileInfo(target).isDir()) {
 			statusBar()->showMessage(QStringLiteral("Каталог недоступен: %1").arg(target), 5000);
 			return;
 		}
+		if (initialNavigation) filesStartupMark("root-model-begin");
 		const QModelIndex index = model->setRootPath(target);
+		if (initialNavigation) filesStartupMark("root-model-ready");
 		if (!index.isValid()) {
 			statusBar()->showMessage(QStringLiteral("Не удалось открыть каталог: %1").arg(target), 5000);
 			return;
 		}
 		current = target;
 		details->setRootIndex(index);
+		if (initialNavigation) filesStartupMark("details-root-ready");
 		icons->setRootIndex(index);
 		location->setText(target);
 		setWindowTitle(QStringLiteral("%1: Файлы").arg(target == QStringLiteral("/") ? target : QFileInfo(target).fileName()));
@@ -524,6 +568,8 @@ private:
 		}
 		applyFilter();
 		updateStatus();
+		if (initialNavigation) filesStartupMark("initial-view-ready");
+		initialNavigation = false;
 	}
 
 	void refresh() {
@@ -835,8 +881,11 @@ private:
 
 // Запустить файловый менеджер или короткую проверку окна в гостевой системе
 int main(int argc, char **argv) {
+	filesStartupMark("main");
 	QApplication application(argc, argv);
+	filesStartupMark("qt");
 	applyDesktopTheme();
+	filesStartupMark("theme");
 	QString initial = QDir::homePath();
 	const QStringList arguments = application.arguments();
 	for (int index = 1; index < arguments.size(); ++index) {
@@ -845,7 +894,9 @@ int main(int argc, char **argv) {
 		}
 	}
 	FilesWindow window(initial);
+	filesStartupMark("built");
 	window.show();
+	filesStartupMark("show");
 	if (arguments.contains(QStringLiteral("--self-test"))) {
 		QTimer::singleShot(1500, &application, [&application, &window]() {
 			if (!window.ready() || !testFileOperations()) {
