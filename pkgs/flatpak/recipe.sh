@@ -3,7 +3,7 @@
 # Архитектура: x86_64, ABI: synapse-x86_64-v1
 # Описание: сборка менеджера приложений без включения в образ по умолчанию
 # Подсистема: сборка пакетов
-# Первое изменение: 26.10.2026, последнее изменение: 03.12.2026
+# Первое изменение: 26.10.2026, последнее изменение: 06.12.2026
 # Статус доступа: общедоступный
 
 prepare
@@ -304,6 +304,13 @@ meson setup "$work/build" "$source" --wipe --cross-file "$work/cross.ini" \
 ninja -C "$work/build" -j"$JOBS" app/flatpak portal/flatpak-portal \
 	session-helper/flatpak-session-helper
 copy "$work/build/app/flatpak" bin/flatpak
+# Ярлыки Flathub, экспортированные на Linux, запускают /usr/bin/flatpak
+mkdir -p "$payload/usr/bin"
+cat > "$payload/usr/bin/flatpak" <<'LAUNCHER'
+#!/bin/sh
+exec /bin/flatpak "$@"
+LAUNCHER
+chmod 755 "$payload/usr/bin/flatpak"
 copy "$port/uname-linux.sh" usr/libexec/flatpak/uname-linux
 chmod 755 "$payload/usr/libexec/flatpak/uname-linux"
 copy "$port/flathub.flatpakrepo" etc/flatpak/remotes.d/flathub.flatpakrepo
