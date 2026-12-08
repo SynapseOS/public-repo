@@ -807,7 +807,8 @@ static bool synapse_fb_present(struct wlr_output *output, const struct wlr_outpu
 
     if (direct) {
         wlr_buffer_end_data_ptr_access(buffer);
-    } else {
+    }
+    if (!direct || !valid) {
         valid = synapse_fb_readback(output->renderer, buffer, boxes, count, full, target, target_stride);
         if (valid) {
             int rectangles = full ? 1 : count;

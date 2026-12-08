@@ -23,6 +23,12 @@
             <item label="Запись экрана">
                 <action name="Execute" command="recorder-desktop" />
             </item>
+            <item label="Диспетчер устройств">
+                <action name="Execute" command="/bin/synapse-devices" />
+            </item>
+            <item label="Менеджер модулей">
+                <action name="Execute" command="/bin/synapse-modules" />
+            </item>
             <item label="Монитор системы">
                 <action name="Execute" command="synapse-desktop --monitor" />
             </item>

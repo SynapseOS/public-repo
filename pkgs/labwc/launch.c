@@ -4,7 +4,7 @@
 // Описание: Передать управление композитору без зависимости от командной оболочки
 // Подсистема: графическая оболочка
 // Первое изменение: 28.10.2026
-// Последнее изменение: 25.11.2026
+// Последнее изменение: 07.12.2026
 // Доступ: общедоступный
 
 #include "posix-profile.h"
@@ -20,6 +20,7 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <time.h>
 
 // Записать весь обновлённый файл настройки
 static bool write_all(int fd, const char *data, size_t length) {
@@ -299,17 +300,111 @@ static bool prepare_data_dirs(void) {
     return setenv("XDG_DATA_DIRS", paths, 1) == 0;
 }
 
+// В режиме диагностики сохранять границу системного вызова до обращения к драйверу.
+static int startup_trace = -1;
+static bool trace_enabled;
+
+static void trace_phase(const char *phase) {
+    if (!trace_enabled) {
+        return;
+    }
+    int saved_errno = errno;
+    fprintf(stderr, "labwc startup: %s\n", phase);
+    if (startup_trace >= 0 &&
+        (dprintf(startup_trace, "%s\n", phase) < 0 || fsync(startup_trace) < 0)) {
+        perror("labwc: startup trace");
+        close(startup_trace);
+        startup_trace = -1;
+    }
+    errno = saved_errno;
+}
+
+enum i915_desktop_mode {
+    I915_DESKTOP_OTHER,
+    I915_DESKTOP_PIXMAN,
+    I915_DESKTOP_IRIS,
+};
+
+// В локальном профиле i915 init и загрузчик модулей работают параллельно.
+// Проверять снимок текущей загрузки до открытия render node и /dev/fb0.
+static enum i915_desktop_mode prepare_i915_desktop(void) {
+    FILE *file = fopen("/proc/cmdline", "r");
+    if (!file) return I915_DESKTOP_OTHER;
+    bool desktop = false, i915 = false, try_iris = false;
+    char word[128];
+    while (fscanf(file, "%127s", word) == 1) {
+        if (!strcmp(word, "session=desktop")) desktop = true;
+        if (!strcmp(word, "i915_pci_prepare")) i915 = true;
+        if (!strcmp(word, "i915_experimental_render")) try_iris = true;
+    }
+    fclose(file);
+    if (!desktop || !i915) return I915_DESKTOP_OTHER;
+
+    char boot_id[38];
+    file = fopen("/proc/sys/kernel/random/boot_id", "r");
+    if (file) {
+        if (fgets(boot_id, sizeof(boot_id), file) &&
+            strspn(boot_id, "0123456789abcdef-") == 36 && boot_id[36] == '\n') {
+            boot_id[36] = 0;
+            char path[96];
+            snprintf(path, sizeof(path), "/var/lib/i915-accept/labwc.%s.log", boot_id);
+            int fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | O_NOFOLLOW, 0600);
+            if (fd >= 0) {
+                if (dup2(fd, STDERR_FILENO) >= 0) {
+                    if (startup_trace < 0) startup_trace = fcntl(fd, F_DUPFD_CLOEXEC, 3);
+                    trace_enabled = true;
+                    setenv("SYNAPSE_I915_DESKTOP_LOG", path, 1);
+                }
+                close(fd);
+            }
+        }
+        fclose(file);
+    }
+    trace_phase("waiting for i915 boot probe");
+    struct timespec started, now;
+    if (clock_gettime(CLOCK_MONOTONIC, &started) != 0) return I915_DESKTOP_PIXMAN;
+    do {
+        file = fopen("/dev/dmesg", "r");
+        if (!file) {
+            perror("labwc: cannot read i915 boot status");
+            break;
+        }
+        char line[512];
+        int status;
+        bool target_node = false;
+        while (fgets(line, sizeof(line), file)) {
+            if (strstr(line, "i915: /dev/dri/renderD128 registered for 0000:00:02.0")) target_node = true;
+            if (sscanf(line, "i915: module_load_boot returned %d", &status) == 1) {
+                fprintf(stderr, "labwc: i915 boot probe completed rc=%d\n", status);
+                fclose(file);
+                if (startup_trace >= 0) fsync(startup_trace);
+                return try_iris && status == 0 && target_node ?
+                    I915_DESKTOP_IRIS : I915_DESKTOP_PIXMAN;
+            }
+        }
+        fclose(file);
+        sleep(1);
+    } while (clock_gettime(CLOCK_MONOTONIC, &now) == 0 && now.tv_sec - started.tv_sec < 120);
+    trace_phase("i915 probe completion unavailable; using available framebuffer");
+    return I915_DESKTOP_PIXMAN;
+}
+
 // Проверить наличие очереди графических команд, помимо доступности узла DRM
 static bool supports_graphics(const char *device) {
+    trace_phase("DRM open");
     int fd = open(device, O_RDWR | O_CLOEXEC);
     if (fd < 0) {
+        trace_phase("DRM open failed");
         return false;
     }
 
     char name[32] = {0};
     struct drm_version version = {.name_len = sizeof(name) - 1, .name = name};
-    bool graphics = true;
-    if (ioctl(fd, DRM_IOCTL_VERSION, &version) == 0 && strcmp(name, "amdgpu") == 0) {
+    trace_phase("DRM_IOCTL_VERSION");
+    bool graphics = ioctl(fd, DRM_IOCTL_VERSION, &version) == 0;
+    if (!graphics) {
+        perror("labwc: DRM_IOCTL_VERSION");
+    } else if (strcmp(name, "amdgpu") == 0) {
         struct drm_amdgpu_info_hw_ip info = {0};
         struct drm_amdgpu_info query = {
             .return_pointer = (uintptr_t)&info,
@@ -322,7 +417,9 @@ static bool supports_graphics(const char *device) {
             fputs("labwc: AMDGPU graphics rings unavailable, using software rendering\n", stderr);
         }
     }
+    trace_phase("DRM close");
     close(fd);
+    trace_phase("DRM close returned");
     return graphics;
 }
 
@@ -396,10 +493,31 @@ static bool prepare_native_session(char *runtime, size_t capacity) {
 
 // Добавить путь к библиотекам и передать аргументы композитору
 int main(int argc, char **argv) {
-    (void)argc;
 
+    const char *trace = getenv("SYNAPSE_LABWC_STARTUP_LOG");
+    if (trace && *trace) {
+        trace_enabled = true;
+        startup_trace = open(trace, O_WRONLY | O_APPEND | O_CLOEXEC | O_NOFOLLOW);
+        if (startup_trace < 0) {
+            perror("labwc: open startup trace");
+        }
+        trace_phase("launcher entered");
+    }
     bool native = getenv("WAYLAND_DISPLAY") == NULL && getenv("WAYLAND_SOCKET") == NULL;
     char runtime[256] = "";
+    enum i915_desktop_mode mode = native ? prepare_i915_desktop() : I915_DESKTOP_OTHER;
+    if (mode == I915_DESKTOP_PIXMAN) {
+        trace_phase("i915 desktop: Pixman on framebuffer; experimental GPU startup disabled");
+        if (setenv("WLR_RENDERER", "pixman", 1) ||
+            setenv("SYNAPSE_FB_DIRECT_SCANOUT", "0", 1)) {
+            perror("labwc: configure framebuffer desktop");
+            return 1;
+        }
+    }
+    bool startup = argc == 1 || (argc == 2 && (!strcmp(argv[1], "--verbose") || !strcmp(argv[1], "-V")));
+    bool iris = mode == I915_DESKTOP_IRIS && startup && !getenv("WLR_RENDERER") && !getenv("SYNAPSE_LABWC_GLES2") &&
+        !getenv("LD_PRELOAD") && !getenv("LIBGL_ALWAYS_SOFTWARE") && !getenv("MESA_LOADER_DRIVER_OVERRIDE") &&
+        !getenv("GBM_BACKENDS_PATH") && !getenv("WLR_RENDER_DRM_DEVICE");
 
     if (getenv("XKB_DEFAULT_LAYOUT") == NULL &&
         setenv("XKB_DEFAULT_LAYOUT", "us,ru", 1) != 0) {
@@ -451,11 +569,22 @@ int main(int argc, char **argv) {
     migrate_super_menu();
 
     if (native) {
+        trace_phase("prepare session bus");
         prepare_session_bus(runtime);
+        trace_phase("prepare audio");
         prepare_audio(runtime);
     }
 
     argv[0] = (char *)"/usr/libexec/labwc/labwc";
+    trace_phase("exec compositor");
+    if (iris && getenv("WLR_RENDERER") && !strcmp(getenv("WLR_RENDERER"), "auto") &&
+        getenv("SYNAPSE_I915_DESKTOP_LOG")) {
+        const char *watch = "/opt/synapse/intel-iris/bin/iris-session";
+        if (access(watch, X_OK) == 0) {
+            execl(watch, watch, (char *)NULL);
+            perror("labwc: iris-session");
+        }
+    }
     execv(argv[0], argv);
 
     perror("labwc: execv");

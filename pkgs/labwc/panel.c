@@ -4,7 +4,7 @@
 // Описание: Показывать меню, работающие окна и часы на нижней панели
 // Подсистема: графическая оболочка
 // Первое изменение: 28.10.2026
-// Последнее изменение: 25.11.2026
+// Последнее изменение: 08.12.2026
 // Доступ: общедоступный
 
 #define _GNU_SOURCE
@@ -50,6 +50,8 @@ struct panel_buffer {
     struct wl_buffer *handle;
     void *pixels;
     size_t size;
+    int width, height;
+    bool busy;
 };
 
 static struct {
@@ -64,6 +66,7 @@ static struct {
     struct zwlr_foreign_toplevel_manager_v1 *manager;
     struct wl_surface *surface;
     struct wl_surface *background_surface;
+    struct panel_buffer *buffers[2];
     struct panel_window *windows;
     int width;
     int height;
@@ -253,12 +256,20 @@ static void set_panel_color(cairo_t *context, struct panel_color color) {
 }
 
 // Освободить буфер после завершения чтения композитором
-static void buffer_released(void *data, struct wl_buffer *handle) {
-    struct panel_buffer *buffer = data;
-
-    wl_buffer_destroy(handle);
+static void destroy_buffer(struct panel_buffer *buffer) {
+    wl_buffer_destroy(buffer->handle);
     munmap(buffer->pixels, buffer->size);
     free(buffer);
+}
+
+static void buffer_released(void *data, struct wl_buffer *handle) {
+    (void)handle;
+    struct panel_buffer *buffer = data;
+    if (buffer == panel.buffers[0] || buffer == panel.buffers[1]) {
+        buffer->busy = false;
+    } else {
+        destroy_buffer(buffer);
+    }
 }
 
 static const struct wl_buffer_listener buffer_listener = {
@@ -322,14 +333,41 @@ static struct panel_buffer *create_buffer(int width, int height) {
         return NULL;
     }
 
+    buffer->width = width;
+    buffer->height = height;
+    wl_buffer_add_listener(buffer->handle, &buffer_listener, buffer);
     return buffer;
+}
+
+// Перерисовывать только в освобождённый композитором буфер.
+static struct panel_buffer *next_panel_buffer(void) {
+    for (size_t i = 0; i < sizeof(panel.buffers) / sizeof(panel.buffers[0]); ++i) {
+        struct panel_buffer *buffer = panel.buffers[i];
+        if (buffer && buffer->busy) continue;
+        if (buffer && (buffer->width != panel.width || buffer->height != panel.height)) {
+            destroy_buffer(buffer);
+            panel.buffers[i] = buffer = NULL;
+        }
+        if (!buffer) panel.buffers[i] = buffer = create_buffer(panel.width, panel.height);
+        return buffer;
+    }
+    return NULL;
 }
 
 enum { IconWidth = 114, IconHeight = 88, IconMargin = 18, Shortcuts = 3 };
 enum IconKind { Folder, Applications, Preferences, Document };
+static const char rimworld_icon[] = "/usr/share/pixmaps/rimworld.png";
+static const char rimworld_launcher[] = "/bin/rimworld-profile";
+static cairo_surface_t *rimworld_image;
+
+// Показать установленный ярлык в любом графическом сеансе
+static int desktop_shortcuts(void) {
+    return Shortcuts + (rimworld_image != NULL);
+}
 
 static int visible_name(const struct dirent *entry) {
-    return entry->d_name[0] != '.';
+    return entry->d_name[0] != '.' &&
+        (desktop_shortcuts() == Shortcuts || strcmp(entry->d_name, "RimWorld.desktop") != 0);
 }
 
 // Перечитать настоящий каталог пользователя при добавлении и переименовании файлов
@@ -401,17 +439,36 @@ static void desktop_glyph(cairo_t *cr, enum IconKind kind) {
     }
 }
 
-static const char *desktop_name(int i, bool russian) {
+static const char *desktop_name(int i, int shortcuts, bool russian) {
     const char *ru[] = {"Мои файлы", "Приложения", "Настройки"};
     const char *en[] = {"Home", "Applications", "Settings"};
-    return i < Shortcuts ? (russian ? ru[i] : en[i]) : panel.desktop_files[i - Shortcuts]->d_name;
+    if (i < Shortcuts) return russian ? ru[i] : en[i];
+    if (i < shortcuts) return "RimWorld";
+    return panel.desktop_files[i - shortcuts]->d_name;
+}
+
+static void desktop_rimworld_icon(cairo_t *cr, cairo_surface_t *icon) {
+    if (cairo_surface_status(icon) != CAIRO_STATUS_SUCCESS) {
+        desktop_glyph(cr, Document);
+        return;
+    }
+    const int width = cairo_image_surface_get_width(icon);
+    const int height = cairo_image_surface_get_height(icon);
+    const double scale = 38.0 / (width > height ? width : height);
+    cairo_save(cr);
+    cairo_translate(cr, -width * scale / 2, 3 + (38 - height * scale) / 2);
+    cairo_scale(cr, scale, scale);
+    cairo_set_source_surface(cr, icon, 0, 0);
+    cairo_paint(cr);
+    cairo_restore(cr);
 }
 
 static void desktop_icons(cairo_t *cr) {
     const char *lang = getenv("LANG");
     bool russian = lang && !strncmp(lang, "ru", 2);
+    int shortcuts = desktop_shortcuts();
     struct wl_region *input = wl_compositor_create_region(panel.compositor);
-    for (int i = 0; i < Shortcuts + panel.desktop_count; i++) {
+    for (int i = 0; i < shortcuts + panel.desktop_count; i++) {
         int x, y;
         desktop_cell(i, &x, &y);
         if (x + IconWidth > panel.background_width) break;
@@ -424,13 +481,17 @@ static void desktop_icons(cairo_t *cr) {
             cairo_fill(cr);
         }
         cairo_translate(cr, (IconWidth - 4) / 2.0, 4);
-        enum IconKind kind = i < Shortcuts ? (enum IconKind)i :
-            panel.desktop_files[i - Shortcuts]->d_type == DT_DIR ? Folder : Document;
-        desktop_glyph(cr, kind);
+        if (i == Shortcuts && rimworld_image != NULL) {
+            desktop_rimworld_icon(cr, rimworld_image);
+        } else {
+            enum IconKind kind = i < Shortcuts ? (enum IconKind)i :
+                panel.desktop_files[i - shortcuts]->d_type == DT_DIR ? Folder : Document;
+            desktop_glyph(cr, kind);
+        }
         cairo_rectangle(cr, -(IconWidth - 6)/2.0, 43, IconWidth - 6, 30); cairo_clip(cr);
         cairo_select_font_face(cr, "DejaVu Sans Mono", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
         cairo_set_font_size(cr, 14);
-        const char *label = desktop_name(i, russian);
+        const char *label = desktop_name(i, shortcuts, russian);
         // Ошибочное имя файла не должно перевести общий контекст Cairo в состояние ошибки
         cairo_t *text = cairo_create(cairo_get_target(cr));
         cairo_matrix_t matrix;
@@ -513,7 +574,6 @@ static void background_draw(void) {
     desktop_icons(context);
     cairo_destroy(context);
     cairo_surface_destroy(image);
-    wl_buffer_add_listener(buffer->handle, &buffer_listener, buffer);
     wl_surface_attach(panel.background_surface, buffer->handle, 0, 0);
     wl_surface_damage_buffer(panel.background_surface, 0, 0,
         panel.background_width, panel.background_height);
@@ -860,24 +920,29 @@ static void clear_menu_icon(void) {
 }
 
 // Обновить значок после изменения файла и нарисовать его на кнопке меню
-static void draw_menu_icon(cairo_t *context) {
-    const char *path = "/usr/share/weston/synapse-logo.png";
-    struct stat current;
-    if (stat(path, &current) != 0 || !S_ISREG(current.st_mode)) {
-        clear_menu_icon();
-        return;
-    }
+static const char menu_icon_path[] = "/usr/share/weston/synapse-logo.png";
 
-    bool changed = !panel.menu_icon_valid ||
-        current.st_dev != panel.menu_icon_stat.st_dev ||
-        current.st_ino != panel.menu_icon_stat.st_ino ||
-        current.st_size != panel.menu_icon_stat.st_size ||
+static bool menu_icon_changed(void) {
+    struct stat current;
+    if (stat(menu_icon_path, &current) != 0 || !S_ISREG(current.st_mode)) {
+        return panel.menu_icon_valid;
+    }
+    return !panel.menu_icon_valid || current.st_dev != panel.menu_icon_stat.st_dev ||
+        current.st_ino != panel.menu_icon_stat.st_ino || current.st_size != panel.menu_icon_stat.st_size ||
         current.st_mtim.tv_sec != panel.menu_icon_stat.st_mtim.tv_sec ||
         current.st_mtim.tv_nsec != panel.menu_icon_stat.st_mtim.tv_nsec ||
         current.st_ctim.tv_sec != panel.menu_icon_stat.st_ctim.tv_sec ||
         current.st_ctim.tv_nsec != panel.menu_icon_stat.st_ctim.tv_nsec;
-    if (changed) {
-        cairo_surface_t *updated = cairo_image_surface_create_from_png(path);
+}
+
+static void draw_menu_icon(cairo_t *context) {
+    if (menu_icon_changed()) {
+        struct stat current;
+        if (stat(menu_icon_path, &current) != 0 || !S_ISREG(current.st_mode)) {
+            clear_menu_icon();
+            return;
+        }
+        cairo_surface_t *updated = cairo_image_surface_create_from_png(menu_icon_path);
         clear_menu_icon();
         if (updated == NULL || cairo_surface_status(updated) != CAIRO_STATUS_SUCCESS) {
             if (updated != NULL) {
@@ -930,6 +995,7 @@ static void draw_menu_icon(cairo_t *context) {
         panel.menu_icon_valid = true;
     }
 
+    if (!panel.menu_icon) return;
     cairo_save(context);
     set_panel_color(context, palettes[panel.theme].text);
     cairo_mask_surface(context, panel.menu_icon,
@@ -982,7 +1048,7 @@ static void panel_draw(void) {
         return;
     }
 
-    struct panel_buffer *buffer = create_buffer(panel.width, panel.height);
+    struct panel_buffer *buffer = next_panel_buffer();
     if (buffer == NULL) {
         return;
     }
@@ -1086,7 +1152,7 @@ static void panel_draw(void) {
 
     cairo_destroy(context);
     cairo_surface_destroy(image);
-    wl_buffer_add_listener(buffer->handle, &buffer_listener, buffer);
+    buffer->busy = true;
     panel.frame = wl_surface_frame(panel.surface);
     if (panel.frame != NULL) {
         wl_callback_add_listener(panel.frame, &frame_listener, NULL);
@@ -1134,7 +1200,8 @@ static void pointer_button(void *data, struct wl_pointer *pointer, uint32_t seri
     }
 
     if (panel.pointer_surface == panel.background_surface) {
-        for (int i = 0; i < Shortcuts + panel.desktop_count; i++) {
+        int shortcuts = desktop_shortcuts();
+        for (int i = 0; i < shortcuts + panel.desktop_count; i++) {
             int x, y;
             desktop_cell(i, &x, &y);
             if (x + IconWidth > panel.background_width) break;
@@ -1145,10 +1212,11 @@ static void pointer_button(void *data, struct wl_pointer *pointer, uint32_t seri
                 if (i == 0) panel_launch("/bin/synapse-files", NULL);
                 else if (i == 1) panel_launch("/bin/synapse-menuctl", NULL);
                 else if (i == 2) panel_launch("/bin/synapse-desktop", "--settings");
+                else if (i < shortcuts) panel_launch(rimworld_launcher, NULL);
                 else {
                     char path[PATH_MAX];
                     if (snprintf(path, sizeof(path), "%s/%s", panel.desktop_dir,
-                        panel.desktop_files[i - Shortcuts]->d_name) < (int)sizeof(path)) {
+                        panel.desktop_files[i - shortcuts]->d_name) < (int)sizeof(path)) {
                         panel_launch("/bin/synapse-files", path);
                     }
                 }
@@ -1508,6 +1576,9 @@ static const struct wl_registry_listener registry_listener = {
 // Создать панель и обрабатывать окна до выхода из сеанса
 int main(void) {
     panel.keyboard_available = access("/usr/libexec/labwc/deck-keyboard", X_OK) == 0;
+    if (access(rimworld_launcher, X_OK) == 0 && access(rimworld_icon, R_OK) == 0) {
+        rimworld_image = cairo_image_surface_create_from_png(rimworld_icon);
+    }
     panel.theme = read_theme();
     read_appearance();
     panel.last_index = panel.selected = -1;
@@ -1616,10 +1687,20 @@ int main(void) {
         if (theme != panel.theme) {
             panel.theme = theme;
             clear_menu_icon();
+            panel.dirty = true;
             desktop_changed = true;
         }
+        struct panel_palette previous = palettes[panel.theme];
+        int old_height = panel.panel_height;
         read_appearance();
-        panel.dirty = true;
+        if (old_height != panel.panel_height) {
+            zwlr_layer_surface_v1_set_size(panel.layer, 0, panel.panel_height);
+            zwlr_layer_surface_v1_set_exclusive_zone(panel.layer, panel.panel_height);
+            wl_surface_commit(panel.surface);
+        }
+        if (memcmp(&previous, &palettes[panel.theme], sizeof(previous)) || menu_icon_changed()) {
+            panel.dirty = true;
+        }
         const char *home = getenv("HOME");
         char wallpaper_path[512];
         struct stat wallpaper;
@@ -1635,6 +1716,10 @@ int main(void) {
     }
 
     clear_menu_icon();
+    if (rimworld_image != NULL) cairo_surface_destroy(rimworld_image);
+    for (size_t i = 0; i < sizeof(panel.buffers) / sizeof(panel.buffers[0]); ++i) {
+        if (panel.buffers[i]) destroy_buffer(panel.buffers[i]);
+    }
     wl_display_disconnect(panel.display);
     return 0;
 }

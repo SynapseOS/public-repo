@@ -10,3 +10,5 @@
 
 /usr/libexec/labwc/synapse-panel &
 synapse-desktop --menu-service &
+
+/bin/bash -c 'if [[ -x /bin/i915-check && -f /var/lib/i915-accept/pending ]]; then exec /bin/i915-check --auto; fi' &
