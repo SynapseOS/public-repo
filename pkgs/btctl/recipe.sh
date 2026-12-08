@@ -10,6 +10,6 @@ make -C "$SDK/apps/apps/btctl"
 copy "$SDK/apps/apps/apps-bin/btctl" bin/btctl
 copy "$port/files/bt-auto" usr/libexec/bt-auto
 mkdir -p "$payload/etc/services"
-printf '%s\n' 'exec /bin/sh /usr/libexec/bt-auto' > "$payload/etc/services/bluetooth"
+printf '%s\n' 'exec /bin/bash /usr/libexec/bt-auto' > "$payload/etc/services/bluetooth"
 chmod 700 "$payload/etc/services/bluetooth"
 chmod 755 "$payload/usr/libexec/bt-auto"

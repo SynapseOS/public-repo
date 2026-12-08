@@ -1,62 +1,80 @@
-#!/bin/sh
+#!/bin/bash
 # bt-auto: применяет настройки Bluetooth из /etc/settings.ini к адаптеру
 # Автор: Елчинян Арен Артурович, 2026
 # Архитектура: x86_64, ABI: служба SynapseOS
 # Описание: Следит за Bluetooth.* и вызывает btctl up или down при смене
 # Подсистема: Bluetooth
-# Первое изменение: 23.11.2026, последнее изменение: 23.11.2026
+# Первое изменение: 23.11.2026, последнее изменение: 08.12.2026
 # Доступ: общедоступный
 
 state=/var/run/bt.state
+config=/etc/settings.ini
+retry_delay=5
+retry_at=0
+applied=
+want=
+[[ ! -e $state ]] || rm -f "$state"
 
 while :; do
-    if [ ! -e /dev/bthci0 ] || [ ! -x /bin/btctl ]; then
-        rm -f "$state"
+    if [[ ! -e /dev/bthci0 || ! -x /bin/btctl ]]; then
+        [[ ! -e $state ]] || rm -f "$state"
+        unset last_config
+        applied=
+        want=
+        retry_delay=5
+        retry_at=0
         sleep 5
         continue
     fi
 
-    enabled=$(/bin/settings --get Bluetooth.Enabled 2>/dev/null)
-    role=$(/bin/settings --get Bluetooth.Role 2>/dev/null)
-    name=$(/bin/settings --get Bluetooth.Name 2>/dev/null)
-    discoverable=$(/bin/settings --get Bluetooth.Discoverable 2>/dev/null)
-
-    if [ "$enabled" = "1" ]; then
-        want="up:$role:$name:$discoverable"
-    else
-        want=down
+    # Чтение встроенной командой Bash не порождает процесс на каждом опросе.
+    # Интерпретацию файла и значения по умолчанию по-прежнему задаёт settings.
+    current_config=
+    if [[ -f $config ]]; then
+        IFS= read -r -d '' current_config < "$config" || :
+        current_config="file:$current_config"
     fi
-
-    have=$(cat "$state" 2>/dev/null)
-
-    if [ "$want" = "$have" ]; then
-        sleep 5
-        continue
-    fi
-
-    if [ "$want" = down ]; then
-        if /bin/btctl down; then
-            echo "$want" >"$state"
-        else
-            rm -f "$state"
+    if [[ ! -v last_config || $current_config != "$last_config" ]]; then
+        if ! enabled=$(/bin/settings --get Bluetooth.Enabled); then
             sleep 5
+            continue
         fi
-        continue
+        next=down
+        command=(/bin/btctl down)
+        if [[ $enabled == 1 ]]; then
+            if ! role=$(/bin/settings --get Bluetooth.Role) ||
+                ! name=$(/bin/settings --get Bluetooth.Name) ||
+                ! discoverable=$(/bin/settings --get Bluetooth.Discoverable); then
+                sleep 5
+                continue
+            fi
+            next="up:$role:$name:$discoverable"
+            command=(/bin/btctl up --name "${name:-SynapseOS}")
+            case $role in
+                speaker) command+=(--speaker) ;;
+                headset) command+=(--headset) ;;
+            esac
+            [[ $discoverable == 1 ]] || command+=(--connect-only)
+        fi
+        if [[ $next != "$want" ]]; then
+            want=$next
+            retry_delay=5
+            retry_at=0
+        fi
+        last_config=$current_config
     fi
 
-    set -- /bin/btctl up --name "${name:-SynapseOS}"
-    case "$role" in
-    speaker) set -- "$@" --speaker ;;
-    headset) set -- "$@" --headset ;;
-    esac
-    if [ "$discoverable" != "1" ]; then
-        set -- "$@" --connect-only
+    if [[ $want != "$applied" ]] && (( SECONDS >= retry_at )); then
+        if "${command[@]}"; then
+            applied=$want
+            printf '%s\n' "$applied" > "$state"
+        else
+            applied=
+            [[ ! -e $state ]] || rm -f "$state"
+            retry_at=$((SECONDS + retry_delay))
+            (( retry_delay >= 300 )) || retry_delay=$((retry_delay * 2))
+            (( retry_delay <= 300 )) || retry_delay=300
+        fi
     fi
-
-    if "$@"; then
-        echo "$want" >"$state"
-    else
-        rm -f "$state"
-        sleep 5
-    fi
+    sleep 5
 done
