@@ -1,5 +1,5 @@
 {
-  "version": "25.0.7-r3",
+  "version": "25.0.7-r4",
   "build_system": "recipe",
   "assets": [
     {
@@ -725,6 +725,154 @@
         {
           "source": "usr/lib/x86_64-linux-gnu/libz.so.1",
           "target": "libz.so.1"
+        }
+      ]
+    },
+    {
+      "package": "libwayland-cursor0",
+      "version": "1.23.1-3",
+      "url": "https://deb.debian.org/debian/pool/main/w/wayland/libwayland-cursor0_1.23.1-3_amd64.deb",
+      "sha256": "26fccae2b1228744de0cad6c688550b8d13cd4e8d4ccf0cfdae015634ece673f",
+      "files": [
+        {
+          "source": "usr/lib/x86_64-linux-gnu/libwayland-cursor.so.0",
+          "target": "libwayland-cursor.so.0"
+        }
+      ]
+    },
+    {
+      "package": "libxkbcommon0",
+      "version": "1.7.0-2",
+      "url": "https://deb.debian.org/debian/pool/main/libx/libxkbcommon/libxkbcommon0_1.7.0-2_amd64.deb",
+      "sha256": "f75ee544f55acc6a271debfab3ea4ae0458afc89d81cfe1a71137e07d4895b86",
+      "files": [
+        {
+          "source": "usr/lib/x86_64-linux-gnu/libxkbcommon.so.0",
+          "target": "libxkbcommon.so.0"
+        }
+      ]
+    },
+    {
+      "package": "libfontconfig1",
+      "version": "2.15.0-2.3",
+      "url": "https://deb.debian.org/debian/pool/main/f/fontconfig/libfontconfig1_2.15.0-2.3_amd64.deb",
+      "sha256": "7ae91ec59857cc8e375eb2bdd371a4a69daea38f7787d06d474a847867d852b1",
+      "files": [
+        {
+          "source": "usr/lib/x86_64-linux-gnu/libfontconfig.so.1",
+          "target": "libfontconfig.so.1"
+        }
+      ]
+    },
+    {
+      "package": "libfreetype6",
+      "version": "2.13.3+dfsg-1+deb13u2",
+      "url": "https://deb.debian.org/debian/pool/main/f/freetype/libfreetype6_2.13.3+dfsg-1+deb13u2_amd64.deb",
+      "sha256": "b57a449c874f2cc126a48149daa27b8d1a8935fbf1609ccfe28ca1610d00ee29",
+      "files": [
+        {
+          "source": "usr/lib/x86_64-linux-gnu/libfreetype.so.6",
+          "target": "libfreetype.so.6"
+        }
+      ]
+    },
+    {
+      "package": "libharfbuzz0b",
+      "version": "10.2.0-1+deb13u1",
+      "url": "https://deb.debian.org/debian/pool/main/h/harfbuzz/libharfbuzz0b_10.2.0-1+deb13u1_amd64.deb",
+      "sha256": "932165b933e5eb633293afe984a983ebe89cb27c923ce7208626f1da6c0c7941",
+      "files": [
+        {
+          "source": "usr/lib/x86_64-linux-gnu/libharfbuzz.so.0",
+          "target": "libharfbuzz.so.0"
+        }
+      ]
+    },
+    {
+      "package": "libgraphite2-3",
+      "version": "1.3.14-2+deb13u1",
+      "url": "https://deb.debian.org/debian/pool/main/g/graphite2/libgraphite2-3_1.3.14-2+deb13u1_amd64.deb",
+      "sha256": "1769ba3ed3c1fc75b7fbe02678e32aa24391205813eceef4e1e3500015d12ee3",
+      "files": [
+        {
+          "source": "usr/lib/x86_64-linux-gnu/libgraphite2.so.3",
+          "target": "libgraphite2.so.3"
+        }
+      ]
+    },
+    {
+      "package": "libpng16-16t64",
+      "version": "1.6.48-1+deb13u6",
+      "url": "https://deb.debian.org/debian/pool/main/libp/libpng1.6/libpng16-16t64_1.6.48-1+deb13u6_amd64.deb",
+      "sha256": "0f8034d1c2547760430c81e8d87e5d6acd533a3493c80cf76dbecd0343b6773c",
+      "files": [
+        {
+          "source": "usr/lib/x86_64-linux-gnu/libpng16.so.16",
+          "target": "libpng16.so.16"
+        }
+      ]
+    },
+    {
+      "package": "libbrotli1",
+      "version": "1.1.0-2+deb13u1",
+      "url": "https://deb.debian.org/debian/pool/main/b/brotli/libbrotli1_1.1.0-2+deb13u1_amd64.deb",
+      "sha256": "db46824c60fee46aff3cc0be3e5f736bc606cae669b1fb17516a41e8073251a9",
+      "files": [
+        {
+          "source": "usr/lib/x86_64-linux-gnu/libbrotlidec.so.1",
+          "target": "libbrotlidec.so.1"
+        },
+        {
+          "source": "usr/lib/x86_64-linux-gnu/libbrotlicommon.so.1",
+          "target": "libbrotlicommon.so.1"
+        }
+      ]
+    },
+    {
+      "package": "libbz2-1.0",
+      "version": "1.0.8-6",
+      "url": "https://deb.debian.org/debian/pool/main/b/bzip2/libbz2-1.0_1.0.8-6_amd64.deb",
+      "sha256": "cba4cda04244b5e481bb15524bc3c983a7d1b6f330013b9b381706a2fcb65310",
+      "files": [
+        {
+          "source": "usr/lib/x86_64-linux-gnu/libbz2.so.1.0",
+          "target": "libbz2.so.1.0"
+        }
+      ]
+    },
+    {
+      "package": "libglib2.0-0t64",
+      "version": "2.84.4-3~deb13u5",
+      "url": "https://deb.debian.org/debian/pool/main/g/glib2.0/libglib2.0-0t64_2.84.4-3~deb13u5_amd64.deb",
+      "sha256": "e2baf92c57d1db1753e5781a61450d9a01e7833c7bd2dfe87776a6811c11ecc2",
+      "files": [
+        {
+          "source": "usr/lib/x86_64-linux-gnu/libglib-2.0.so.0",
+          "target": "libglib-2.0.so.0"
+        }
+      ]
+    },
+    {
+      "package": "libpcre2-8-0",
+      "version": "10.46-1~deb13u3",
+      "url": "https://deb.debian.org/debian/pool/main/p/pcre2/libpcre2-8-0_10.46-1~deb13u3_amd64.deb",
+      "sha256": "e226f661d918f04daf38cdbc4806b7ed7d6ef95c7eb0ade692fc350e31970040",
+      "files": [
+        {
+          "source": "usr/lib/x86_64-linux-gnu/libpcre2-8.so.0",
+          "target": "libpcre2-8.so.0"
+        }
+      ]
+    },
+    {
+      "package": "libatomic1",
+      "version": "14.2.0-19",
+      "url": "https://deb.debian.org/debian/pool/main/g/gcc-14/libatomic1_14.2.0-19_amd64.deb",
+      "sha256": "212b399aae2f7299203d261a57e49372e09565a9a5ea971905f94a3960366c05",
+      "files": [
+        {
+          "source": "usr/lib/x86_64-linux-gnu/libatomic.so.1",
+          "target": "libatomic.so.1"
         }
       ]
     }

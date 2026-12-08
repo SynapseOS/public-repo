@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "glibc-graphics",
-  "version": "25.0.7-r3",
+  "version": "25.0.7-r4",
   "description": "Isolated glibc GLX runtime with Mesa llvmpipe and VirGL drivers",
   "kind": "library",
   "arch": "x86_64",
