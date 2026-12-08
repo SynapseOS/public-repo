@@ -3,7 +3,7 @@
 # Архитектура: x86_64, ABI: synapse-x86_64-v1
 # Описание: сеансовая и системная шины сообщений
 # Подсистема: сборка пакетов
-# Первое изменение: 25.10.2026, последнее изменение: 01.11.2026
+# Первое изменение: 25.10.2026, последнее изменение: 06.12.2026
 # Статус доступа: общедоступный
 
 prepare
@@ -48,6 +48,7 @@ meson setup "$work/build" "$source" --cross-file "$work/cross.ini" \
 	--prefix=/usr --bindir=/bin --libdir=lib --buildtype=release \
 	-Ddbus_user=root -Dsystem_socket=/var/run/dbus/system_bus_socket \
 	-Dsystem_pid_file=/var/run/dbus/pid \
+	-Dsession_socket_dir=/tmp \
 	-Ddefault_library=static -Dmessage_bus=true -Dmodular_tests=disabled \
 	-Dasserts=true -Dchecks=true \
 	-Dapparmor=disabled -Dselinux=disabled -Dlibaudit=disabled \
