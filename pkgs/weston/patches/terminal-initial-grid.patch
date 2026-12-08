@@ -1,0 +1,22 @@
+--- a/clients/terminal.c
++++ b/clients/terminal.c
+@@ -871,6 +871,10 @@
+ 	m = 2 * terminal->margin;
+ 	columns = (width - m) / (int32_t) terminal->average_width;
+ 	rows = (height - m) / (int32_t) terminal->extents.height;
++	if (columns < 1)
++		columns = 1;
++	if (rows < 1)
++		rows = 1;
+ 
+ 	if (!window_is_fullscreen(terminal->window) &&
+ 	    !window_is_maximized(terminal->window)) {
+@@ -3149,6 +3153,8 @@
+ 
+ 	close(pipes[0]);
+ 	terminal->master = master;
++	/* The PTY can echo input before the compositor sends its first configure. */
++	terminal_resize_cells(terminal, 80, 24);
+ 	terminal->pace_pipe = pipes[1];
+ 	fcntl(master, F_SETFL, O_NONBLOCK);
+ 	terminal->io_task.run = io_handler;
