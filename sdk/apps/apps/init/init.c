@@ -35,6 +35,7 @@
 #include <signal.h>
 #include <arpa/inet.h>
 #include <sys/socket.h>
+#include <sys/un.h>
 #include <sys/select.h>
 #include <poll.h>
 #include <synapse/syn.h>
@@ -1031,8 +1032,9 @@ static pid_t spawn_process(const char *path, char *const argv[], char *const env
 
 // Запустить системную шину сообщений только при установленном пакете D-Bus
 static void start_system_bus(void) {
-    static const char socket_path[] = "/var/run/dbus/system_bus_socket";
-    struct stat socket_status;
+    static const struct sockaddr_un address = {
+        .sun_family = AF_UNIX, .sun_path = "/var/run/dbus/system_bus_socket"
+    };
 
     if (access("/bin/dbus-daemon", X_OK) != 0 ||
         access("/usr/share/dbus-1/system.conf", R_OK) != 0) {
@@ -1043,22 +1045,37 @@ static void start_system_bus(void) {
         return;
     }
 
-    char *const argv[] = {"/bin/dbus-daemon", "--system", "--nofork", NULL};
+    // Супервизор сохраняет stderr в dbus-daemon.log, в том числе до старта syslog.
+    char *const argv[] = {"/bin/dbus-daemon", "--system", "--nofork", "--nosyslog", NULL};
     pid_t pid = spawn_process("/bin/dbus-daemon", argv, environ, SPAWN_MANAGED);
     if (pid <= 0) {
         return;
     }
 
-    for (unsigned attempt = 0; attempt < 50; attempt++) {
-        if (stat(socket_path, &socket_status) == 0 && S_ISSOCK(socket_status.st_mode)) {
+    // bind может предшествовать listen; при загрузке с USB служба также ожидает чтения с диска.
+    int error = ENOENT;
+    for (unsigned attempt = 0; attempt < 100; attempt++) {
+        int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+        if (fd < 0) {
+            error = errno;
+            break;
+        }
+        int rc = connect(fd, (const struct sockaddr *)&address, sizeof(address));
+        error = errno;
+        close(fd);
+        if (rc == 0) {
             printf("[init] system D-Bus ready (pid=%d)\n", (int)pid);
             return;
         }
-
-        usleep(20000);
+        if (error != ENOENT && error != ECONNREFUSED && error != EINTR && error != EAGAIN)
+            break;
+        if (waitpid(pid, NULL, WNOHANG) == pid)
+            break;
+        usleep(100000);
     }
 
-    fprintf(stderr, "[init] system D-Bus socket unavailable\n");
+    fprintf(stderr, "[init] system D-Bus: connect %s: %s (see /var/log/dbus-daemon.log)\n",
+            address.sun_path, strerror(error));
 }
 
 static void spawn_setup_check(const syn_cfg_t *cfg) {
@@ -1813,21 +1830,46 @@ static pid_t spawn_tty_shell(const char *tty_path, const char *shell,
         return -1;
     }
     if (pid == 0) {
-        setsid();
+        if (setsid() < 0) {
+            perror("[init] console setsid");
+            _exit(126);
+        }
         int fd = open(tty_path, O_RDWR);
-        if (fd < 0) _exit(126);
-        dup2(fd, 0);
-        dup2(fd, 1);
-        dup2(fd, 2);
-        if (fd > 2) close(fd);
-        ioctl(0, TIOCSCTTY, 1);
+        if (fd < 0) {
+            fprintf(stderr, "[init] open console %s: %s\n", tty_path, strerror(errno));
+            _exit(126);
+        }
+        if (dup2(fd, STDIN_FILENO) < 0 || dup2(fd, STDOUT_FILENO) < 0) {
+            perror("[init] console dup2");
+            _exit(126);
+        }
+        if (ioctl(STDIN_FILENO, TIOCSCTTY, 1) < 0) {
+            fprintf(stderr, "[init] TIOCSCTTY on %s: %s\n", tty_path, strerror(errno));
+        }
         unsetenv("LUMINE_LOG_SERVICE");
         unsetenv("LUMINE_LOG_CONSOLE_FD");
         setenv("SHELL_TTY", tty_path, 1);
         setenv("TERM", "linux", 1);
-        execve(shell, shell_argv, environ);
-        fprintf(stderr, ANSI_RED "[init] execve(%s) on %s failed: %s" ANSI_RESET "\n",
-                shell, tty_path, strerror(errno));
+        // Keep init's log descriptor until exec succeeds.
+        int log_fd = fcntl(STDERR_FILENO, F_DUPFD_CLOEXEC, 3);
+        if (dup2(fd, STDERR_FILENO) < 0) {
+            perror("[init] console stderr dup2");
+            _exit(126);
+        }
+        if (fd > STDERR_FILENO) close(fd);
+        const char *choices[] = {shell, "/bin/sh", "/boot/recovery/sh"};
+        for (size_t i = 0; i < sizeof(choices) / sizeof(choices[0]); i++) {
+            if (!choices[i] || (i != 0 && !strcmp(choices[i], shell))) continue;
+            char *fallback_argv[] = {(char *)choices[i], "-i", NULL};
+            char *const *argv = i == 0 ? shell_argv : fallback_argv;
+            execve(choices[i], argv, environ);
+            int error = errno;
+            dprintf(STDERR_FILENO, "[init] execve(%s) on %s failed: %s\n",
+                    choices[i], tty_path, strerror(error));
+            if (log_fd >= 0)
+                dprintf(log_fd, "[init] execve(%s) on %s failed: %s\n",
+                        choices[i], tty_path, strerror(error));
+        }
         _exit(127);
     }
     printf(ANSI_BOLD ANSI_WHITE "[init]" ANSI_RESET " shell on " ANSI_CYAN
@@ -1949,7 +1991,12 @@ static pid_t start_desktop_session(const syn_cfg_t *cfg) {
         for (int attempt = 0; attempt < 3; attempt++) {
             pid_t child = fork();
             if (child == 0) {
-                execl(program, program, (char *)NULL);
+                if (strcmp(program, "/bin/labwc") == 0) {
+                    // Сохранить диагностический вывод Labwc в штатном журнале init.
+                    execl(program, program, "--verbose", (char *)NULL);
+                } else {
+                    execl(program, program, (char *)NULL);
+                }
                 perror("[init] desktop exec");
                 _exit(127);
             }
@@ -1962,7 +2009,20 @@ static pid_t start_desktop_session(const syn_cfg_t *cfg) {
             do {
                 waited = waitpid(child, &status, 0);
             } while (waited < 0 && errno == EINTR);
-            if (waited < 0 || (WIFEXITED(status) && WEXITSTATUS(status) == 0)) {
+            if (waited < 0) {
+                perror("[init] desktop waitpid");
+                break;
+            }
+            if (WIFEXITED(status)) {
+                fprintf(stderr, "[init] desktop %s exited with status %d\n",
+                        program, WEXITSTATUS(status));
+                if (WEXITSTATUS(status) == 0) {
+                    break;
+                }
+            } else if (WIFSIGNALED(status)) {
+                fprintf(stderr, "[init] desktop %s terminated by signal %d\n",
+                        program, WTERMSIG(status));
+            } else {
                 break;
             }
             fprintf(stderr, "[init] desktop exited; restart attempt %d/3\n",
@@ -2059,6 +2119,10 @@ static void apply_boot_session(syn_cfg_t *config) {
             close(fd);
         }
     }
+    const char *console_shell = getenv("SYNAPSE_CONSOLE_SH");
+    if (console_shell && !strcmp(console_shell, "1")) {
+        snprintf(config->default_shell, sizeof(config->default_shell), "/bin/sh");
+    }
     const char *session = getenv("SYNAPSE_SESSION");
     if (session && !strcmp(session, "console")) {
         config->desktop_enabled = 0;
@@ -2149,6 +2213,28 @@ static unsigned usb_module_bit(const char *file) {
     return 0;
 }
 
+// Тот же отдельный параметр загрузки резервирует Intel GPU в его нативном драйвере.
+static bool i915_reserves_gpu(void) {
+    FILE *cmdline = fopen("/proc/cmdline", "r");
+    if (!cmdline) return false;
+    char *line = NULL;
+    size_t capacity = 0;
+    bool reserved = false;
+    if (getline(&line, &capacity, cmdline) >= 0) {
+        char *save;
+        for (char *arg = strtok_r(line, " \t\r\n", &save); arg;
+             arg = strtok_r(NULL, " \t\r\n", &save)) {
+            if (!strcmp(arg, "i915_pci_prepare")) {
+                reserved = true;
+                break;
+            }
+        }
+    }
+    free(line);
+    fclose(cmdline);
+    return reserved;
+}
+
 // Загружаем модули из списков пакетов до настройки сетевых интерфейсов
 static void load_kernel_modules(bool boot, unsigned added) {
     const char *disabled = getenv("SYNAPSE_NO_MODULES");
@@ -2160,6 +2246,7 @@ static void load_kernel_modules(bool boot, unsigned added) {
         usb_monitor = usb_snapshot(&usb_present);
         added = usb_present;
     }
+    bool reserved_gpu = boot && i915_reserves_gpu();
     glob_t files = {0};
     if (!glob("/etc/modules-load.d/*.conf", 0, NULL, &files)) {
         for (size_t i = 0; i < files.gl_pathc; i++) {
@@ -2226,6 +2313,10 @@ static void load_kernel_modules(bool boot, unsigned added) {
                     continue;
                 }
 
+                if (reserved_gpu && !strcmp(path, "/synapse/modules/intel-gpu.skm")) {
+                    puts("[init] intel-gpu.skm skipped: GPU reserved for i915");
+                    continue;
+                }
                 if (line_offset < 0) {
                     report_necromant("F module boot guard offset unavailable");
                     continue;
@@ -2248,6 +2339,8 @@ static void load_kernel_modules(bool boot, unsigned added) {
                 pid_t pid = fork();
                 if (!pid) {
                     if (syn_module_load_file(path) != 0) {
+                        if (errno == ENODEV && !strcmp(path, "/synapse/modules/amd-gpu.skm"))
+                            _exit(2);
                         fprintf(stderr, "[init] module %s: %s\n", path, strerror(errno));
                         _exit(1);
                     }
@@ -2259,13 +2352,16 @@ static void load_kernel_modules(bool boot, unsigned added) {
                     while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
                     }
                 }
-                printf("[init] module %s %s\n", path,
-                       status == 0 ? "loaded" : "failed");
-                if (status != 0) {
+                bool absent = status >= 0 && WIFEXITED(status) && WEXITSTATUS(status) == 2;
+                if (absent) {
+                    printf("[init] module %s skipped: no matching device\n", path);
+                } else if (status != 0) {
+                    printf("[init] module %s failed\n", path);
                     char report[96];
                     snprintf(report, sizeof(report), "F module %.72s failed", path + 17);
                     report_necromant(report);
                 } else {
+                    printf("[init] module %s loaded\n", path);
                     usb_loaded |= bit;
                 }
                 // В карантине остаётся только прерванная загрузка
