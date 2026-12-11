@@ -1,6 +1,6 @@
 {
   "name": "sudo",
-  "version": "1.9.17-r3",
+  "version": "1.9.17-r5",
   "upstream_version": "1.9.17p2",
   "source": "https://github.com/sudo-project/sudo/releases/download/v1.9.17p2/sudo-1.9.17p2.tar.gz",
   "source_directory": "sudo-1.9.17p2",
