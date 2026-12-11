@@ -32,6 +32,12 @@
       "config": false
     },
     {
+      "path": "usr/libexec/mindustry/download-window.sh",
+      "type": "file",
+      "mode": 493,
+      "config": false
+    },
+    {
       "path": "usr/share/doc/mindustry/README.md",
       "type": "file",
       "mode": 420,

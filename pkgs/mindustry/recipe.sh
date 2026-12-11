@@ -22,5 +22,6 @@ for binary in mindustry mindustry-server; do
 done
 
 copy "$port/launcher.lua" usr/libexec/mindustry/launcher.lua
+copy "$port/download-window.sh" usr/libexec/mindustry/download-window.sh
 copy "$port/files/LICENSE" usr/share/licenses/mindustry/LICENSE
 copy "$port/help.md" usr/share/doc/mindustry/README.md

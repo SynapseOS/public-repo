@@ -198,6 +198,7 @@ local function fetch(url, target, limit, api, digest)
     local directory = target:match("^(.*)/[^/]+$")
     make_dir(directory)
     local temp = temporary(directory)
+    local status
     local ok, result = pcall(function()
         local line = "/bin/curl -fsSL --proto '=https' --proto-redir '=https' --max-time " ..
             (api and "20" or "180") .. " --max-filesize " .. limit ..
@@ -206,7 +207,23 @@ local function fetch(url, target, limit, api, digest)
             line = line .. " -H 'Accept: application/vnd.github+json'" ..
                 " -H 'X-GitHub-Api-Version: 2022-11-28'"
         end
-        if not command(line .. " -o " .. quote(temp) .. " " .. quote(url)) then
+        local downloaded
+        if not api and os.getenv("WAYLAND_DISPLAY") and
+            exists("/usr/libexec/mindustry/download-window.sh") and
+            exists("/bin/weston-terminal") then
+            status = temporary(directory)
+            local window = "/bin/env MINDUSTRY_DOWNLOAD_URL=" .. quote(url) ..
+                " MINDUSTRY_DOWNLOAD_TARGET=" .. quote(temp) ..
+                " MINDUSTRY_DOWNLOAD_STATUS=" .. quote(status) ..
+                " MINDUSTRY_DOWNLOAD_LIMIT=" .. quote(tostring(limit)) ..
+                " MINDUSTRY_DOWNLOAD_NAME=" .. quote(url:match("[^/]+$") or "Mindustry") ..
+                " /bin/weston-terminal --shell=/usr/libexec/mindustry/download-window.sh"
+            command(window)
+            downloaded = exists(status) and read_file(status, 16) == "ok\n"
+        else
+            downloaded = command(line .. " -o " .. quote(temp) .. " " .. quote(url))
+        end
+        if not downloaded then
             fail("не удалось загрузить " .. url)
         end
         if size(temp) > limit then fail("загруженный файл слишком велик") end
@@ -214,6 +231,7 @@ local function fetch(url, target, limit, api, digest)
         assert(os.rename(temp, target))
     end)
     os.remove(temp)
+    if status then os.remove(status) end
     if not ok then fail(result) end
 end
 
@@ -386,7 +404,7 @@ local function arguments()
 end
 
 local function launch(kind, jar, data, game)
-    local line = "cd " .. quote(data) .. " && XDG_DATA_HOME=" .. quote(data)
+    local line = "cd " .. quote(data) .. " && /bin/env XDG_DATA_HOME=" .. quote(data)
     if kind == "client" then
         line = line .. " LD_LIBRARY_PATH='/usr/lib:/lib' SDL_VIDEODRIVER=synapse" ..
             " LP_NUM_THREADS=" .. quote(os.getenv("LP_NUM_THREADS") or "2") ..
