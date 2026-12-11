@@ -16,3 +16,6 @@ out/
 /apps
 /include
 /assets
+/pkgs/dtrace/build/
+/pkgs/dtrace/build-musl/
+/pkgs/dtrace/build-host-musl/

@@ -1,0 +1,108 @@
+# synapse-usdt-runtime.patch: загрузка DOF статическими приложениями и выбор drti.o
+--- a/upstream/lib/libdtrace/common/drti.c
++++ b/upstream/lib/libdtrace/common/drti.c
+@@ -98,17 +98,22 @@
+ dtrace_dof_init(void)
+ {
+ 	dof_hdr_t *dof = &__SUNW_dof;
++	dof_helper_t dh;
++#ifndef SYNAPSE_DTRACE
+ #ifdef _LP64
+ 	Elf64_Ehdr *elf;
+ #else
+ 	Elf32_Ehdr *elf;
+ #endif
+-	dof_helper_t dh;
+ 	Link_map *lmp = NULL;
+ #ifdef illumos
+ 	Lmid_t lmid;
+ #else
+ 	u_long lmid = 0;
++#endif
++#else
++	static char modpath[256];
++	ssize_t modpath_len;
+ #endif
+ 	int fd;
+ 	const char *p;
+@@ -119,6 +124,16 @@
+ 	if (getenv("DTRACE_DOF_INIT_DEBUG") != NULL)
+ 		dof_init_debug = B_TRUE;
+ 
++#ifdef SYNAPSE_DTRACE
++	modpath_len = readlink("/proc/self/exe", modpath, sizeof(modpath) - 1);
++	if (modpath_len <= 0) {
++		dbg_printf(1, "couldn't discover executable name\n");
++		return;
++	}
++	modpath[modpath_len] = '\0';
++	modname = strrchr(modpath, '/');
++	modname = modname != NULL ? modname + 1 : modpath;
++#else
+ 	if (dlinfo(RTLD_SELF, RTLD_DI_LINKMAP, &lmp) == -1 || lmp == NULL) {
+ 		dbg_printf(1, "couldn't discover module name or address\n");
+ 		return;
+@@ -135,6 +150,7 @@
+ 		modname = lmp->l_name;
+ 	else
+ 		modname++;
++#endif
+ 
+ 	if (dof->dofh_ident[DOF_ID_MAG0] != DOF_MAG_MAG0 ||
+ 	    dof->dofh_ident[DOF_ID_MAG1] != DOF_MAG_MAG1 ||
+@@ -144,20 +160,28 @@
+ 		return;
+ 	}
+ 
++	dh.dofhp_dof = (uintptr_t)dof;
++#ifdef SYNAPSE_DTRACE
++	dh.dofhp_addr = 0;
++	dh.dofhp_pid = getpid();
++#else
+ #ifdef __FreeBSD__
+ 	elf = (void *)lmp->l_base;
+ #else
+ 	elf = (void *)lmp->l_addr;
+ #endif
+ 
+-	dh.dofhp_dof = (uintptr_t)dof;
+ #ifdef __FreeBSD__
+ 	dh.dofhp_addr = elf->e_type == ET_DYN ? (uintptr_t) lmp->l_base : 0;
+ 	dh.dofhp_pid = getpid();
+ #else
+ 	dh.dofhp_addr = elf->e_type == ET_DYN ? (uintptr_t) lmp->l_addr : 0;
+ #endif
+-
++#endif
++
++#ifdef SYNAPSE_DTRACE
++	(void) snprintf(dh.dofhp_mod, sizeof (dh.dofhp_mod), "%s", modname);
++#else
+ 	if (lmid == 0) {
+ 		(void) snprintf(dh.dofhp_mod, sizeof (dh.dofhp_mod),
+ 		    "%s", modname);
+@@ -165,6 +189,7 @@
+ 		(void) snprintf(dh.dofhp_mod, sizeof (dh.dofhp_mod),
+ 		    "LM%lu`%s", lmid, modname);
+ 	}
++#endif
+ 
+ 	if ((p = getenv("DTRACE_DOF_INIT_DEVNAME")) != NULL)
+ 		devnamep = p;
+--- a/upstream/lib/libdtrace/common/dt_link.c
++++ b/upstream/lib/libdtrace/common/dt_link.c
+@@ -1830,8 +1830,12 @@
+ 	if (!dtp->dt_lazyload) {
+ 		const char *fmt = "%s -o %s -r %s %s";
+ 		dt_dirpath_t *dp = dt_list_next(&dtp->dt_lib_path);
+-
+-		(void) snprintf(drti, sizeof (drti), "%s/drti.o", dp->dir_path);
++		const char *drti_override = getenv("DTRACE_DRTI");
++
++		if (drti_override != NULL && drti_override[0] != '\0')
++			(void) snprintf(drti, sizeof (drti), "%s", drti_override);
++		else
++			(void) snprintf(drti, sizeof (drti), "%s/drti.o", dp->dir_path);
+ 
+ 		len = snprintf(&tmp, 1, fmt, dtp->dt_ld_path, file, tfile,
+ 		    drti) + 1;

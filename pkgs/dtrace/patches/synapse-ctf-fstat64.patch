@@ -1,0 +1,16 @@
+# synapse-ctf-fstat64.patch: Использование LP64 fstat из libspl в libctf
+# Автор: Елчинян Арен Артурович, 2026
+# Подсистема: совместимость DTrace
+# Первое и последнее изменение: 10.12.2026
+# Доступ: общедоступный
+--- a/upstream/lib/libctf/common/ctf_lib.c
++++ b/upstream/lib/libctf/common/ctf_lib.c
+@@ -233,7 +233,7 @@
+ 	ctf_file_t *fp;
+ 	ctf_header_t h;
+ 
+-	if (fstat64(fd, &st) == -1)
++	if (fstat64_spl(fd, &st) == -1)
+ 		return (ctf_set_open_errno(errp, errno));
+ 
+ 	if (S_ISBLK(st.st_mode)) {

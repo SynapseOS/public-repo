@@ -1,0 +1,11 @@
+--- a/upstream/lib/libdtrace/common/dt_open.c
++++ b/upstream/lib/libdtrace/common/dt_open.c
+@@ -1179,7 +1179,7 @@
+ #ifdef illumos
+ 	dtp->dt_prcmode = DT_PROC_STOP_PREINIT;
+ #else
+-	dtp->dt_prcmode = DT_PROC_STOP_POSTINIT;
++	dtp->dt_prcmode = DT_PROC_STOP_CREATE;
+ #endif
+ 	dtp->dt_linkmode = DT_LINK_KERNEL;
+ 	dtp->dt_linktype = DT_LTYP_ELF;

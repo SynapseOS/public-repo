@@ -1,0 +1,26 @@
+# synapse-lp64-stat.patch: Переименование статической fstat64 для LP64
+# Автор: Елчинян Арен Артурович, 2026
+# Архитектура: x86_64, ABI: userspace C
+# Подсистема: совместимость DTrace
+# Первое и последнее изменение: 10.12.2026
+# Доступ: общедоступный
+--- a/sys/contrib/lib/libspl/include/os/freebsd/sys/stat.h
++++ b/sys/contrib/lib/libspl/include/os/freebsd/sys/stat.h
+@@ -30,7 +30,7 @@
+ #include <sys/disk.h>
+ 
+ static __inline int
+-fstat64(int fd, struct stat *sb)
++fstat64_spl(int fd, struct stat *sb)
+ {
+ 	int ret;
+ 
+@@ -48,7 +48,7 @@
+ static inline int
+ fstat64_blk(int fd, struct stat64 *st)
+ {
+-	if (fstat64(fd, st) == -1)
++	if (fstat64_spl(fd, st) == -1)
+ 		return (-1);
+ 
+ 	/* In Linux we need to use an ioctl to get the size of a block device */
