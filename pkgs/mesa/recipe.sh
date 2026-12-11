@@ -194,7 +194,7 @@ export LLVM_CONFIG="$work/llvm-config"
 c_args="-D_GNU_SOURCE -isystem $(gcc -print-file-name=include)"
 c_args+=" -idirafter $work/linux-headers/usr/include"
 options=(-Dbuildtype=release -Dplatforms=x11,wayland
-	-Dgallium-drivers=softpipe,llvmpipe,virgl,iris -Dvulkan-drivers= -Dglx=dri
+	-Dgallium-drivers=softpipe,llvmpipe,virgl,iris -Dvulkan-drivers=virtio,swrast -Dglx=dri
 	-Degl=enabled -Dgbm=enabled -Dosmesa=true -Dllvm=enabled -Dshared-llvm=enabled -Ddraw-use-llvm=true
 	-Dshared-glapi=enabled -Dzlib=disabled -Dzstd=disabled -Dexpat=disabled -Dxmlconfig=disabled -Dvideo-codecs=
 	-Dgallium-va=disabled -Dgallium-vdpau=disabled -Dgallium-nine=false -Dgles1=disabled -Dgles2=enabled
@@ -228,6 +228,13 @@ for file in swrast_dri.so kms_swrast_dri.so virtio_gpu_dri.so iris_dri.so; do
 done
 
 copy "$work/stage/usr/lib/gbm/dri_gbm.so" usr/lib/gbm/dri_gbm.so
+
+for driver in virtio lvp; do
+	copy "$work/stage/usr/lib/libvulkan_$driver.so" "usr/lib/libvulkan_$driver.so"
+	for manifest in "$work/stage/usr/share/vulkan/icd.d/${driver}_icd."*.json; do
+		copy "$manifest" "usr/share/vulkan/icd.d/${manifest##*/}"
+	done
+done
 
 for file in libX11.so.6 libxcb-glx.so.0 libxcb.so.1 libX11-xcb.so.1 libXext.so.6 \
 	libXxf86vm.so.1 libxcb-shm.so.0 libxcb-dri3.so.0 libxcb-present.so.0 \

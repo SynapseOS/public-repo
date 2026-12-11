@@ -266,6 +266,10 @@
       "upstream_license": "GPL-2.0-or-later AND LGPL-2.1-or-later"
     },
     {
+      "name": "vulkan-loader",
+      "upstream_license": "Apache-2.0"
+    },
+    {
       "name": "wget",
       "upstream_license": null
     },

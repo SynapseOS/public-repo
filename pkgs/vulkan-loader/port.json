@@ -1,0 +1,8 @@
+{
+  "version": "1.3.296-r1",
+  "source": "https://codeload.github.com/KhronosGroup/Vulkan-Loader/tar.gz/4eaa6df4250693b4a2b654ca2464b25a299d94fe",
+  "source_directory": "Vulkan-Loader-4eaa6df4250693b4a2b654ca2464b25a299d94fe",
+  "sha256": "d6e7077506e016aab0fbe1753ade98848eafb89f063b3628b36acf1e6d9b91d0",
+  "headers": "https://codeload.github.com/KhronosGroup/Vulkan-Headers/tar.gz/29f979ee5aa58b7b005f805ea8df7a855c39ff37",
+  "headers_sha256": "dfc96c55d7e481c42b917706ff52205d47c0f0957c8c2a60766ee781f16d18bd"
+}

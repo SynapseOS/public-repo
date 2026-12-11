@@ -72,7 +72,7 @@ $(BUILD_ROOT)/nmap/.built: $(BUILD_ROOT)/libpcap/.built
 $(BUILD_ROOT)/nmap/.built: $(BUILD_ROOT)/libstdcxx/.built $(BUILD_ROOT)/zlib/.built $(BUILD_ROOT)/openssl/.built
 $(BUILD_ROOT)/mindustry/.built: $(BUILD_ROOT)/openjdk-current/.built
 $(BUILD_ROOT)/openjdk-current/.built: $(BUILD_ROOT)/openjdk/.built
-$(BUILD_ROOT)/mesa/.built: $(BUILD_ROOT)/openjdk/.built
+$(BUILD_ROOT)/mesa/.built: $(BUILD_ROOT)/openjdk/.built $(BUILD_ROOT)/vulkan-loader/.built
 $(BUILD_ROOT)/opengl/.built: $(BUILD_ROOT)/mesa/.built
 $(BUILD_ROOT)/weston/.built: $(BUILD_ROOT)/mesa/.built
 $(BUILD_ROOT)/glfw/.built: $(BUILD_ROOT)/weston/.built $(BUILD_ROOT)/mesa/.built
