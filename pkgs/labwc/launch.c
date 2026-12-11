@@ -4,7 +4,7 @@
 // Описание: Передать управление композитору без зависимости от командной оболочки
 // Подсистема: графическая оболочка
 // Первое изменение: 28.10.2026
-// Последнее изменение: 07.12.2026
+// Последнее изменение: 11.12.2026
 // Доступ: общедоступный
 
 #include "posix-profile.h"
@@ -360,32 +360,24 @@ static enum i915_desktop_mode prepare_i915_desktop(void) {
         }
         fclose(file);
     }
-    trace_phase("waiting for i915 boot probe");
-    struct timespec started, now;
-    if (clock_gettime(CLOCK_MONOTONIC, &started) != 0) return I915_DESKTOP_PIXMAN;
-    do {
-        file = fopen("/dev/dmesg", "r");
-        if (!file) {
-            perror("labwc: cannot read i915 boot status");
-            break;
-        }
-        char line[512];
-        int status;
-        bool target_node = false;
-        while (fgets(line, sizeof(line), file)) {
-            if (strstr(line, "i915: /dev/dri/renderD128 registered for 0000:00:02.0")) target_node = true;
-            if (sscanf(line, "i915: module_load_boot returned %d", &status) == 1) {
-                fprintf(stderr, "labwc: i915 boot probe completed rc=%d\n", status);
-                fclose(file);
-                if (startup_trace >= 0) fsync(startup_trace);
-                return try_iris && status == 0 && target_node ?
-                    I915_DESKTOP_IRIS : I915_DESKTOP_PIXMAN;
+    // Сеанс выбирает доступный рендерер один раз при запуске
+    if (try_iris && access("/dev/dri/renderD128", R_OK | W_OK) == 0) {
+        file = fopen("/proc/modules", "r");
+        if (file != NULL) {
+            char line[512];
+            while (fgets(line, sizeof(line), file) != NULL) {
+                char name[32], state[16];
+                if (sscanf(line, "%31s %*u %*u %*s %15s", name, state) == 2 &&
+                    strcmp(name, "i915") == 0 && strcmp(state, "Live") == 0) {
+                    fclose(file);
+                    return I915_DESKTOP_IRIS;
+                }
             }
+            fclose(file);
         }
-        fclose(file);
-        sleep(1);
-    } while (clock_gettime(CLOCK_MONOTONIC, &now) == 0 && now.tv_sec - started.tv_sec < 120);
-    trace_phase("i915 probe completion unavailable; using available framebuffer");
+    }
+
+    trace_phase("i915 unavailable at session start, using framebuffer");
     return I915_DESKTOP_PIXMAN;
 }
 

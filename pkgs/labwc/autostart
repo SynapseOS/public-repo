@@ -5,13 +5,8 @@
 # Описание: Подготовить рабочее пространство после запуска композитора
 # Подсистема: графическая оболочка
 # Первое изменение: 28.10.2026
-# Последнее изменение: 08.12.2026
+# Последнее изменение: 11.12.2026
 # Доступ: общедоступный
-
-if [ -n "$XDG_RUNTIME_DIR" ]; then
-    mkdir -p "$XDG_RUNTIME_DIR"
-    chmod 0700 "$XDG_RUNTIME_DIR"
-fi
 
 /usr/libexec/labwc/synapse-panel &
 synapse-desktop --menu-service &

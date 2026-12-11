@@ -4,7 +4,7 @@
 # Описание: Использовать системный Wayland SDK и закрытые библиотеки пакета
 # Подсистема: сборка пакетов
 # Первое изменение: 28.10.2026
-# Последнее изменение: 03.12.2026
+# Последнее изменение: 09.12.2026
 # Доступ: общедоступный
 
 prepare
@@ -141,8 +141,18 @@ if [[ ! -e $alias_path ]]; then
 fi
 
 [[ $(realpath "$alias_path") == $(realpath "$work/sdk") ]]
-export PKG_CONFIG_SYSROOT_DIR="$alias_path"
-export PKG_CONFIG_LIBDIR="$alias_path/usr/lib/pkgconfig:$alias_path/usr/share/pkgconfig"
+# pkg-config не должен экранировать путь с кириллицей, alias сохраняется между запусками
+sysroot_link=/tmp/synapse-public-labwc
+if [[ -L $sysroot_link ]]; then
+	[[ $(realpath "$sysroot_link") == $(realpath "$alias_path") ]]
+elif [[ -e $sysroot_link ]]; then
+	echo "$sysroot_link already exists and is not the expected symlink" >&2
+	exit 1
+else
+	ln -s "$(realpath "$alias_path")" "$sysroot_link"
+fi
+export PKG_CONFIG_SYSROOT_DIR="$sysroot_link"
+export PKG_CONFIG_LIBDIR="$sysroot_link/usr/lib/pkgconfig:$sysroot_link/usr/share/pkgconfig"
 
 cat >"$work/cross.ini" <<CROSS
 [binaries]
