@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "qt6-base",
-  "version": "6.11.1-r7",
+  "version": "6.11.1-r8",
   "description": "Qt 6 musl runtime and SynapseOS Wayland smoke test",
   "kind": "application",
   "arch": "x86_64",

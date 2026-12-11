@@ -2,7 +2,7 @@
 # cxx-shared.sh: C++ для общих библиотек musl и Mesa
 # Автор: Елчинян Арен Артурович, 2026
 # Подсистема: графические пакеты
-# Первое изменение: 18.10.2026, последнее изменение: 03.12.2026
+# Первое изменение: 18.10.2026, последнее изменение: 10.12.2026
 # Статус доступа: общедоступный
 
 set -euo pipefail
@@ -15,6 +15,7 @@ flags=(-nostdinc -nostdinc++ -isystem "$headers" -isystem "$headers/x86_64-alpin
 	-isystem "$musl/arch/generic" -fno-stack-protector -fPIC -mno-red-zone)
 mode=${SYNAPSE_LINK_MODE:-dynamic}
 link=1
+qt_link=0
 
 for arg; do
 	case "$arg" in
@@ -24,11 +25,19 @@ for arg; do
 		-shared)
 			mode=shared
 			;;
+		-lQt6*)
+			qt_link=1
+			;;
 	esac
 done
 
 if [[ $link == 0 ]]; then
 	exec g++ "${flags[@]}" "$@"
+fi
+
+qt_deps=()
+if [[ $qt_link == 1 ]]; then
+	qt_deps+=("$BUILD_ROOT/qt6-base/stage/usr/lib/libdouble-conversion.so.3")
 fi
 
 linkflags=(-shared)
@@ -38,6 +47,6 @@ if [[ $mode != shared ]]; then
 fi
 
 exec g++ "${flags[@]}" -nostdlib "${linkflags[@]}" "$musl/lib/crti.o" \
-	"$(gcc -print-file-name=crtbeginS.o)" "$@" -L"$musl/lib" \
+	"$(gcc -print-file-name=crtbeginS.o)" "$@" "${qt_deps[@]}" -L"$musl/lib" \
 	-L"$BUILD_ROOT/openjdk/payload/usr/lib/jvm/java-21-openjdk/lib" -l:libstdc++.so.6 -lc -l:libgcc_s.so.1 \
 	"$(gcc -print-file-name=crtendS.o)" "$musl/lib/crtn.o"

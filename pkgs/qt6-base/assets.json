@@ -49,10 +49,10 @@
     "license": "AFL-2.1 OR GPL-2.0-or-later",
     "branch": "edge",
     "repository": "main",
-    "commit": "02f88147bc3b7f5f2d970bc4b32091e7ac116461",
-    "filename": "dbus-libs-1.16.4-r1.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/dbus-libs-1.16.4-r1.apk",
-    "sha256": "9eb7de5e9d1b7519ac762a85b5dc5e9284dfbde083e3e2a5345e51f0082b9792"
+    "commit": "fdd980ce4f72c7b37fcf8c96d075258794a076d3",
+    "filename": "dbus-libs-1.16.6-r0.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/dbus-libs-1.16.6-r0.apk",
+    "sha256": "75d4c6d0a0e6f454768ccee67a4852464235841bf68ceed7a9503c3304225e53"
   },
   {
     "name": "double-conversion",
