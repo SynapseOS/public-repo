@@ -641,8 +641,9 @@ static void repo_index(struct repo *r, int ri, const char *data, size_t len,
         }
 
         struct package *p = parse_package(j, m);
-        if (!strcmp(p->name, "sudo") && (!r->official || strcmp(r->id, "official")))
-            fail("sudo requires the official repository");
+        if ((!strcmp(p->name, "sudo") || !strcmp(p->name, "synapse-desktop")) &&
+            (!r->official || strcmp(r->id, "official")))
+            fail("privileged package requires the official repository");
         p->repo = ri;
         strcpy(p->hash, hash);
         strcpy(p->url, url);
@@ -926,8 +927,9 @@ void load_state(void) {
              sizeof source); // В записи установленного пакета сохраняем источник в поле
                              // url
         // Адрес загрузки в такой записи не используется
-        if (!strcmp(pkg->name, "sudo") && strcmp(source, "official"))
-            fail("installed sudo has a non-official source");
+        if ((!strcmp(pkg->name, "sudo") || !strcmp(pkg->name, "synapse-desktop")) &&
+            strcmp(source, "official"))
+            fail("installed privileged package has a non-official source");
         strcpy(pkg->url, source);
         if (json_boolean(j, json_get(j, t, "explicit"), &pkg->explicit)) {
             fail("invalid installed flags");

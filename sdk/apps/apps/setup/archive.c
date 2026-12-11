@@ -293,7 +293,9 @@ void extract(struct package *p, const char *archive, const char *stage) {
             name[strlen(name) - 1] = 0;
         }
         const char *relative = strncmp(name, "payload/", 8) == 0 ? name + 8 : name;
-        if (mode == 04755 && (type || strcmp(name, "payload/bin/sudo") || strcmp(p->name, "sudo")))
+        if (mode == 04755 && (type ||
+            !((!strcmp(name, "payload/bin/sudo") && !strcmp(p->name, "sudo")) ||
+              (!strcmp(name, "payload/bin/synapse-temperatures") && !strcmp(p->name, "synapse-desktop")))))
             archive_reject(fd, "unexpected privileged tar entry");
         if (!safe_path(relative)) {
             archive_reject(fd, "unsafe tar path");

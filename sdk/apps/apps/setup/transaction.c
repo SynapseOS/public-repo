@@ -203,7 +203,8 @@ static struct operation *add(const char *relative) {
         o->had_old = 1;
         o->old_mode = st.st_mode & 0777;
         int owner = old_owner(relative);
-        if (owner >= 0 && !strcmp(installed[owner]->name, "sudo") && !strcmp(relative, "bin/sudo") &&
+        if (owner >= 0 && ((!strcmp(installed[owner]->name, "sudo") && !strcmp(relative, "bin/sudo")) ||
+            (!strcmp(installed[owner]->name, "synapse-desktop") && !strcmp(relative, "bin/synapse-temperatures"))) &&
             S_ISREG(st.st_mode) && (st.st_mode & 07777) == 04755 && st.st_uid == geteuid())
             o->old_mode = 04755;
     } else if (errno != ENOENT) {
@@ -277,7 +278,8 @@ static void replace(const char *src, const char *relative, unsigned mode) {
         }
     }
     int privileged = mode == 04755;
-    if (privileged && strcmp(relative, "bin/sudo")) fail("invalid setuid destination");
+    if (privileged && strcmp(relative, "bin/sudo") && strcmp(relative, "bin/synapse-temperatures"))
+        fail("invalid setuid destination");
     copy_file(src, tmp, privileged ? 0600 : mode, 1);
     if (rename(tmp, dest)) {
         fail("rename %s: %s", dest, strerror(errno));
@@ -381,7 +383,8 @@ void recover(void) {
             }
 
             uint64_t mode = jnum(j, t, "mode");
-            if (mode > 0777 && !(mode == 04755 && had && !directory && !strcmp(relative, "bin/sudo"))) {
+            if (mode > 0777 && !(mode == 04755 && had && !directory &&
+                (!strcmp(relative, "bin/sudo") || !strcmp(relative, "bin/synapse-temperatures")))) {
                 fail("invalid recovery mode");
             }
             path(dest, relative);

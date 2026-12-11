@@ -2167,7 +2167,8 @@ static unsigned usb_match(unsigned vendor, unsigned product, unsigned cls, unsig
         case 0x0b957720: wanted = 1u << USB_ASIX; break;
         case 0x04247800: wanted = 1u << USB_LAN78; break;
         case 0x0bda8152: case 0x0bda8153: wanted = 1u << USB_RTL8152; break;
-        case 0x0bdac811: case 0x2357012d: case 0x0bdab812: wanted = 1u << USB_WIFI; break;
+        case 0x0bdac811: case 0x0bda8811: case 0x2357011e:
+        case 0x2357012d: case 0x0bdab812: wanted = 1u << USB_WIFI; break;
         case 0x1a865722: return 1u << USB_TURING;
         case 0x1a867523: case 0x10c4ea60: case 0x10c4ea61: case 0x04036001: case 0x067b2303:
             wanted = 1u << USB_SERIAL;
