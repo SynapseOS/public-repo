@@ -138,6 +138,7 @@ pack() {
 
 		case "$name:$rel" in
 			sudo:bin/sudo) mode=$((04755)) ;;
+			synapse-desktop:bin/synapse-temperatures) mode=$((04755)) ;;
 			sudo:etc/sudoers) mode=$((0440)) ;;
 		esac
 

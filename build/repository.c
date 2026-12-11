@@ -223,7 +223,8 @@ static void inspect(const char *path) {
 
 		char name[257];
 		archive_name(header, name);
-		if (mode > 0777 && !(mode == 04755 && type != '5' && !strcmp(name, "payload/bin/sudo"))) {
+		if (mode > 0777 && !(mode == 04755 && type != '5' &&
+		    (!strcmp(name, "payload/bin/sudo") || !strcmp(name, "payload/bin/synapse-temperatures")))) {
 			fail("unsupported USTAR permissions");
 		}
 		if (entries == 0) {

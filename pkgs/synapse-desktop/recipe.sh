@@ -51,4 +51,10 @@ fi
 "$CC" -O2 -Wall -Wextra -Werror -Wl,--build-id=none \
 	"$port/menu-toggle.c" -o "$payload/bin/synapse-menuctl"
 
+"$CC" -O2 -Wall -Wextra -Werror -Wl,--build-id=none -I"$SDK/include" \
+	"$port/temperature-helper.c" -o "$payload/bin/synapse-temperatures"
+chmod 4755 "$payload/bin/synapse-temperatures"
+digest=$(sha256sum "$payload/bin/synapse-temperatures" | cut -d ' ' -f1)
+install -Dm644 /dev/null "$payload/usr/share/synapse/privileged-elf/$digest"
+
 pack

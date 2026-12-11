@@ -19,6 +19,7 @@
 #include <QComboBox>
 #include <QFontComboBox>
 #include <QDateTimeEdit>
+#include <QDateTime>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusVirtualObject>
@@ -1377,6 +1378,10 @@ private:
 	QLineEdit *processSearch_ = nullptr;
 	QPlainTextEdit *cpuDetails_ = nullptr;
 	QTableWidget *coreTable_ = nullptr;
+	QTableWidget *temperatureTable_ = nullptr;
+	QProcess *temperatureProcess_ = nullptr;
+	qint64 lastTemperatureRefresh_ = 0;
+	quint64 temperatureRequest_ = 0;
 	QTableWidget *storageTable_ = nullptr;
 	QTableWidget *networkTable_ = nullptr;
 	QPlainTextEdit *subsystems_ = nullptr;
@@ -1505,6 +1510,48 @@ private:
 		    QStringLiteral("System"), QStringLiteral("Idle"), QStringLiteral("I/O wait")});
 		coreTable_->setMaximumHeight(250);
 		layout->addWidget(coreTable_);
+		auto *temperatures = new QGroupBox(QStringLiteral("Температуры устройств"), page);
+		auto *temperatureLayout = new QVBoxLayout(temperatures);
+		temperatureTable_ = makeTable(temperatures, {QStringLiteral("Устройство"),
+		    QStringLiteral("Датчик"), QStringLiteral("Температура")});
+		temperatureTable_->setMaximumHeight(220);
+		temperatureTable_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+		temperatureLayout->addWidget(temperatureTable_);
+		layout->addWidget(temperatures);
+		temperatureProcess_ = new QProcess(this);
+		connect(temperatureProcess_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+			if (error != QProcess::FailedToStart) return;
+			temperatureTable_->setRowCount(1);
+			temperatureTable_->setItem(0, 0, new QTableWidgetItem(QStringLiteral("Не удалось запустить чтение датчиков")));
+		});
+		connect(temperatureProcess_, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+		    this, [this](int exitCode, QProcess::ExitStatus status) {
+			const QByteArray output = temperatureProcess_->readAllStandardOutput();
+			temperatureTable_->setSortingEnabled(false);
+			temperatureTable_->setRowCount(0);
+			if (status == QProcess::NormalExit && exitCode == 0) {
+				for (const QByteArray &line : output.split('\n')) {
+					const QList<QByteArray> fields = line.split('\t');
+					if (fields.size() != 3) continue;
+					bool valid = false;
+					const qlonglong milli = fields[2].toLongLong(&valid);
+					if (!valid || milli < -50000 || milli > 200000) continue;
+					const int row = temperatureTable_->rowCount();
+					temperatureTable_->insertRow(row);
+					temperatureTable_->setItem(row, 0, new QTableWidgetItem(QString::fromUtf8(fields[0])));
+					temperatureTable_->setItem(row, 1, new QTableWidgetItem(QString::fromUtf8(fields[1])));
+					temperatureTable_->setItem(row, 2, new QTableWidgetItem(
+					    QStringLiteral("%1 °C").arg(milli / 1000.0, 0, 'f', 1)));
+				}
+			}
+			if (!temperatureTable_->rowCount()) {
+				temperatureTable_->insertRow(0);
+				temperatureTable_->setItem(0, 0, new QTableWidgetItem(
+				    status == QProcess::NormalExit && exitCode == 0 ?
+				    QStringLiteral("Нет доступных показаний") : QStringLiteral("Не удалось прочитать датчики")));
+			}
+			temperatureTable_->setSortingEnabled(true);
+		});
 		cpuDetails_ = new QPlainTextEdit(page);
 		cpuDetails_->setReadOnly(true);
 		layout->addWidget(cpuDetails_, 1);
@@ -1606,6 +1653,7 @@ private:
 		if (firstRefresh_) monitorStartupMark("system-proc-ready");
 		refreshProcesses(elapsed);
 		if (coreTable_->isVisibleTo(tabs_)) refreshCores(rows);
+		if (temperatureTable_->isVisibleTo(tabs_)) refreshTemperatures();
 		if (storageTable_->isVisibleTo(tabs_)) refreshStorage();
 		refreshNetwork();
 		if (subsystems_->isVisibleTo(tabs_)) refreshSubsystems();
@@ -1726,6 +1774,19 @@ private:
 			}
 		}
 		cpuDetails_->setPlainText(QString::fromUtf8(monitorFile(QStringLiteral("/proc/cpuinfo"))));
+	}
+
+	void refreshTemperatures() {
+		if (temperatureProcess_->state() != QProcess::NotRunning) return;
+		const qint64 now = QDateTime::currentMSecsSinceEpoch();
+		if (now - lastTemperatureRefresh_ < 5000) return;
+		lastTemperatureRefresh_ = now;
+		const quint64 request = ++temperatureRequest_;
+		temperatureProcess_->start(QStringLiteral("/bin/synapse-temperatures"));
+		QTimer::singleShot(12000, this, [this, request]() {
+			if (request == temperatureRequest_ && temperatureProcess_->state() != QProcess::NotRunning)
+				temperatureProcess_->kill();
+		});
 	}
 
 	void refreshStorage() {
