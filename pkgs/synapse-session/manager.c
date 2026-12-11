@@ -4,7 +4,7 @@
 // Описание: Проверить пароль и передать графический ввод сеансу пользователя
 // Подсистема: графический сеанс
 // Первое изменение: 30.10.2026
-// Последнее изменение: 23.11.2026
+// Последнее изменение: 11.12.2026
 // Доступ: общедоступный
 
 #define _GNU_SOURCE
@@ -178,15 +178,33 @@ static bool show_greeter(struct login_request *request, const char *error_text) 
     }
 
     struct pollfd waiting = {.fd = listener, .events = POLLIN};
-    int ready;
-    do {
-        ready = poll(&waiting, 1, 10000);
-    } while (ready < 0 && errno == EINTR);
+    bool child_reaped = false;
+    int channel = -1;
+    while (!stopping) {
+        int ready = poll(&waiting, 1, 500);
+        if (ready > 0) {
+            if ((waiting.revents & POLLIN) != 0) {
+                channel = accept4(listener, NULL, NULL, SOCK_CLOEXEC);
+                if (channel < 0 && errno == EINTR) {
+                    continue;
+                }
+            }
+            break;
+        }
 
-    int channel = ready > 0 ? accept4(listener, NULL, NULL, SOCK_CLOEXEC) : -1;
+        if (ready < 0 && errno != EINTR) {
+            break;
+        }
+
+        pid_t result = waitpid(child, NULL, WNOHANG);
+        if (result == child || (result < 0 && errno == ECHILD)) {
+            child_reaped = true;
+            break;
+        }
+    }
+
     close(listener);
     unlink(socket_path);
-    bool child_reaped = false;
     bool received = channel >= 0 && read_request(channel, child, request, &child_reaped);
     if (channel >= 0) {
         close(channel);
