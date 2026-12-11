@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "wifi",
-  "version": "0.1.0-r4",
+  "version": "0.1.0-r5",
   "description": "Wi-Fi scan, connection and private profiles for SynapseOS",
   "kind": "application",
   "arch": "x86_64",

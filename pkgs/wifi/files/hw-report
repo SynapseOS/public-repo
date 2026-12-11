@@ -1,17 +1,17 @@
 #!/bin/bash
-# hw-report: сохранить аппаратную диагностику на подключённом носителе
+# hw-report: сохранить диагностику оборудования и запуска на подключённом носителе
 # Автор: Елчинян Арен Артурович 2026
 # Архитектура: x86_64, ABI: пользовательская утилита SynapseOS
-# Описание: Архив журнала, ACPI, PCI и состояния Wi-Fi
+# Описание: Архив загрузки, ACPI, PCI, USB, накопителей, памяти, графики и игры
 # Подсистема: беспроводная сеть
-# Первое изменение: 16.11.2026, последнее изменение: 16.11.2026
+# Первое изменение: 16.11.2026, последнее изменение: 11.12.2026
 # Доступ: общедоступный
 
 set -eu
 umask 077
 
 if [ "$#" -ne 1 ] || [ ! -d "$1" ] || [ ! -w "$1" ]; then
-    echo "Usage: hw-report /path/to/mounted/usb" >&2
+    echo "Usage: hw-report /path/to/writable/directory" >&2
     exit 2
 fi
 
@@ -29,11 +29,47 @@ copy_if_present() {
     fi
 }
 
+capture_command() {
+    name=$1
+    shift
+
+    if command -v "$1" >/dev/null 2>&1; then
+        "$@" > "$temporary/$name" 2>&1 || {
+            status=$?
+            printf '\nExit status: %s\n' "$status" >> "$temporary/$name"
+        }
+    fi
+}
+
 copy_if_present /var/log/boot.log boot.log
+copy_if_present /var/log/init.log init.log
+copy_if_present /var/log/synapse-session.log synapse-session.log
+copy_if_present /var/log/stats.log stats.log
+copy_if_present /proc/cmdline cmdline.txt
+copy_if_present /proc/cpuinfo cpuinfo.txt
+copy_if_present /proc/meminfo meminfo.txt
+copy_if_present /proc/mounts mounts.txt
+copy_if_present /proc/uptime uptime.txt
 copy_if_present /proc/net-interfaces net-interfaces.txt
 copy_if_present /proc/acpi acpi.txt
 copy_if_present /proc/pci pci.txt
+copy_if_present /proc/usb usb.txt
+copy_if_present /proc/usb-interfaces usb-interfaces.txt
 copy_if_present /proc/modules modules.txt
+copy_if_present /proc/device-inventory device-inventory.txt
+copy_if_present /proc/hw_errors hardware-errors.txt
+copy_if_present /proc/performance performance.txt
+copy_if_present /opt/rimworld/Version.txt rimworld-version.txt
+copy_if_present /bin/rimworld-profile rimworld-profile.txt
+copy_if_present "/home/aren/.config/unity3d/Ludeon Studios/RimWorld by Ludeon Studios/Player.log" rimworld-aren.log
+copy_if_present "/home/aren/.config/unity3d/Ludeon Studios/RimWorld by Ludeon Studios/Player-prev.log" rimworld-aren-prev.log
+copy_if_present "/root/.config/unity3d/Ludeon Studios/RimWorld by Ludeon Studios/Player.log" rimworld-root.log
+copy_if_present "/root/.config/unity3d/Ludeon Studios/RimWorld by Ludeon Studios/Player-prev.log" rimworld-root-prev.log
+
+if [ -d "$root/proc/dmi" ]; then
+    mkdir -p "$temporary/dmi"
+    cp -R "$root/proc/dmi/." "$temporary/dmi/" 2>/dev/null || true
+fi
 
 if [ -d "$root/sys/firmware/acpi/tables" ]; then
     mkdir -p "$temporary/acpi-tables"
@@ -44,12 +80,35 @@ if [ -r "$root/dev/dmesg" ]; then
     cat "$root/dev/dmesg" > "$temporary/dmesg.log" 2>/dev/null || true
 fi
 
-if command -v hwinfo >/dev/null 2>&1; then
-    hwinfo > "$temporary/hwinfo.txt" 2>&1 || true
+if [ -d "$root/usr/share/vulkan/icd.d" ]; then
+    mkdir -p "$temporary/vulkan-icd"
+    cp "$root/usr/share/vulkan/icd.d/"*.json "$temporary/vulkan-icd/" 2>/dev/null || true
 fi
 
-if command -v wifi >/dev/null 2>&1; then
-    wifi status > "$temporary/wifi-status.txt" 2>&1 || true
+if [ -f "$root/etc/settings.ini" ] && [ -r "$root/etc/settings.ini" ]; then
+    grep '^statsServer[[:space:]]*=' "$root/etc/settings.ini" > "$temporary/stats-server.txt" || true
+fi
+
+capture_command uname.txt uname -a
+capture_command date.txt date
+capture_command hwinfo.txt hwinfo
+capture_command pci-list.txt lspci -nn
+capture_command pci-detail.txt lspci -nnvv
+capture_command usb-list.txt lsusb
+capture_command usb-tree.txt lsusb -t
+capture_command block-list.txt lsblk
+capture_command block-detail.txt lsblk -O
+capture_command block-filesystems.txt lsblk -f
+capture_command filesystem-space.txt df -h
+capture_command memory.txt free -h
+capture_command loaded-modules.txt lsmod
+capture_command intel-display.txt intel-display info
+capture_command wifi-status.txt wifi status
+capture_command drm-nodes.txt ls -l "$root/dev/dri"
+capture_command graphics-libraries.txt ls -l "$root/usr/lib/dri" "$root/usr/lib/glibc-graphics/dri"
+
+if [ ! -f "$temporary/dmesg.log" ]; then
+    capture_command dmesg.log dmesg
 fi
 
 if [ -e "$root/dev/wifi" ]; then
