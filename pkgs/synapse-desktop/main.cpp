@@ -6,11 +6,13 @@
     Описание: Запуск установленных программ и изменение общих настроек системы
     Подсистема: рабочий стол
     Первое изменение: 25.10.2026
-    Последнее изменение: 06.12.2026
+    Последнее изменение: 11.12.2026
     Доступ: общедоступный
 */
 
+#if __has_include(<synapse/display-inventory.h>)
 #include <synapse/display-inventory.h>
+#endif
 #include <ctime>
 #include <QApplication>
 #include <QCheckBox>
@@ -363,10 +365,8 @@ struct PrivilegedCommand {
 	QByteArray input;
 };
 
-static QByteArray sudoPassword;
-
 // Подготовить одну операцию root-службы без shell и без сохранения пароля в файлы
-static bool preparePrivileged(QWidget *parent, const QString &program, const QStringList &arguments,
+static bool preparePrivileged(QWidget *, const QString &program, const QStringList &arguments,
                               const QByteArray &input, PrivilegedCommand &command) {
 	if (program == QStringLiteral("/bin/clock-settime") && arguments.size() == 1) {
 		command.program = QStringLiteral("/bin/synapse-store-control");
@@ -388,44 +388,30 @@ static bool preparePrivileged(QWidget *parent, const QString &program, const QSt
 		}
 		return true;
 	}
-	if (sudoPassword.isEmpty()) {
-		bool accepted = false;
-		QString password = QInputDialog::getText(parent, QStringLiteral("Нужны права администратора"),
-		    QStringLiteral("Пароль администратора"), QLineEdit::Password, QString(), &accepted);
-		if (!accepted || password.isEmpty()) {
-			password.fill(QChar(0));
+	if (command.program.isEmpty()) {
+		if (program == QStringLiteral("/bin/settings") && arguments.size() == 3) {
+			command.arguments = {QStringLiteral("--setting"), arguments[1] + QStringLiteral("=") + arguments[2]};
+		} else if (program == QStringLiteral("/bin/tee") && arguments.size() == 1 &&
+		           arguments[0] == QStringLiteral("/proc/power-profile")) {
+			command.arguments = {QStringLiteral("--power-profile"), QString::fromUtf8(input).trimmed()};
+		} else if (program == QStringLiteral("/bin/setup")) {
+			command.arguments = {QStringLiteral("--setup")};
+			command.arguments.append(arguments);
+		} else if (program == QStringLiteral("/bin/useradd") && arguments.size() == 4) {
+			command.arguments = {QStringLiteral("--useradd"), arguments[3], arguments[2]};
+		} else if (program == QStringLiteral("/bin/usermod") && arguments.size() == 3) {
+			command.arguments = {QStringLiteral("--usermod-shell"), arguments[2], arguments[1]};
+		} else if (program == QStringLiteral("/bin/passwd") && arguments.size() == 2) {
+			command.arguments = {QStringLiteral("--passwd"), arguments[1]};
+		} else {
 			return false;
 		}
-		sudoPassword = password.toUtf8();
-		password.fill(QChar(0));
-		QTimer::singleShot(60000, parent, []() {
-			sudoPassword.fill(0);
-			sudoPassword.clear();
-		});
 	}
-	if (!command.program.isEmpty()) {
-		command.input = sudoPassword + "\n" + input;
-		return true;
-	}
-	command.program = QStringLiteral("/bin/synapse-store-control");
-	if (program == QStringLiteral("/bin/settings") && arguments.size() == 3) {
-		command.arguments = {QStringLiteral("--setting"), arguments[1] + QStringLiteral("=") + arguments[2]};
-	} else if (program == QStringLiteral("/bin/tee") && arguments.size() == 1 &&
-	           arguments[0] == QStringLiteral("/proc/power-profile")) {
-		command.arguments = {QStringLiteral("--power-profile"), QString::fromUtf8(input).trimmed()};
-	} else if (program == QStringLiteral("/bin/setup")) {
-		command.arguments = {QStringLiteral("--setup")};
-		command.arguments.append(arguments);
-	} else if (program == QStringLiteral("/bin/useradd") && arguments.size() == 4) {
-		command.arguments = {QStringLiteral("--useradd"), arguments[3], arguments[2]};
-	} else if (program == QStringLiteral("/bin/usermod") && arguments.size() == 3) {
-		command.arguments = {QStringLiteral("--usermod-shell"), arguments[2], arguments[1]};
-	} else if (program == QStringLiteral("/bin/passwd") && arguments.size() == 2) {
-		command.arguments = {QStringLiteral("--passwd"), arguments[1]};
-	} else {
-		return false;
-	}
-	command.input = sudoPassword + "\n" + input;
+	command.arguments.prepend(QStringLiteral("/bin/synapse-store-control"));
+	command.arguments.prepend(QStringLiteral("--"));
+	command.arguments.prepend(QStringLiteral("-n"));
+	command.program = QStringLiteral("/bin/sudo");
+	command.input = input;
 	return true;
 }
 
@@ -2438,7 +2424,7 @@ private:
 			button->setEnabled(available);
 		}
 		if (!administrator) {
-			status->setPlainText(QStringLiteral("При управлении Plus будет запрошен пароль sudo"));
+			status->setPlainText(QStringLiteral("Для управления Plus нужны права администратора"));
 		}
 		auto run = [=](const QStringList &arguments, const QByteArray &secret = QByteArray()) {
 			PrivilegedCommand prepared;
@@ -2455,9 +2441,9 @@ private:
 			connect(job, &QProcess::started, page, [job, prepared]() mutable {
 				if (!prepared.input.isEmpty()) {
 					job->write(prepared.input);
-					job->closeWriteChannel();
 					prepared.input.fill(0);
 				}
+				job->closeWriteChannel();
 			});
 			connect(job, &QProcess::finished, page, [=](int code, QProcess::ExitStatus result) {
 				const QString output = QString::fromUtf8(job->readAllStandardOutput()).trimmed();
@@ -2572,7 +2558,7 @@ private:
 				table->setItem(row, 4, new QTableWidgetItem(QString::fromUtf8(entry->pw_shell)));
 			}
 			endpwent();
-			status->setText(QStringLiteral("При изменении учётных записей будет запрошен пароль sudo"));
+			status->setText(QStringLiteral("Для изменения учётных записей нужны права администратора"));
 		};
 		auto selected = [=]() -> QString {
 			auto *item = table->currentItem();
@@ -3321,9 +3307,23 @@ private:
 		if (!canModeset) {
 			resolution->setToolTip(QStringLiteral("Активный видеодрайвер не поддерживает смену режима"));
 		}
+#if __has_include(<synapse/display-inventory.h>)
 		char inventory[1024];
 		syn_display_inventory(inventory, sizeof(inventory), 1);
 		auto *adapters = new QLabel(QString::fromUtf8(inventory), page);
+#else
+		QStringList inventory;
+		if (gpu.name[0]) {
+			inventory.append(QString::fromUtf8(gpu.name, strnlen(gpu.name, sizeof(gpu.name))));
+		}
+		for (const QByteArray &line : readReport("/proc/pci").split('\n')) {
+			const auto fields = line.simplified().split(' ');
+			if (fields.size() == 6 && fields[2] == "03") {
+				inventory.append(QString::fromLatin1(fields[0] + "  " + fields[1]));
+			}
+		}
+		auto *adapters = new QLabel(inventory.join(QLatin1Char('\n')), page);
+#endif
 		adapters->setTextFormat(Qt::PlainText);
 		adapters->setWordWrap(true);
 		form->addRow(QStringLiteral("Видеоадаптеры"), adapters);
