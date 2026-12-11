@@ -1,7 +1,7 @@
 # recipe.sh: Собрать Weston и Wayland с POSIX-адаптациями SynapseOS
 # Автор: Елчинян Арен Артурович, 2026
 # Подсистема: сборка пакетов
-# Первое изменение: 18.10.2026, последнее изменение: 03.12.2026
+# Первое изменение: 18.10.2026, последнее изменение: 09.12.2026
 # Статус доступа: общедоступный
 
 mkdir -p "$work/sdk"
@@ -161,11 +161,21 @@ if [[ ! -e $alias_path ]]; then
 	ln -s "$work/sdk" "$alias_path"
 fi
 [[ $(realpath "$alias_path") == $(realpath "$work/sdk") ]]
+# pkg-config не должен экранировать путь с кириллицей, alias сохраняется между запусками
+sysroot_link=/tmp/synapse-public-weston
+if [[ -L $sysroot_link ]]; then
+	[[ $(realpath "$sysroot_link") == $(realpath "$alias_path") ]]
+elif [[ -e $sysroot_link ]]; then
+	echo "$sysroot_link already exists and is not the expected symlink" >&2
+	exit 1
+else
+	ln -s "$(realpath "$alias_path")" "$sysroot_link"
+fi
 mkdir -p "$work/sdk/usr/bin"
 ln -sfn "$SDK/apps/musl/lib/libc.so" "$work/sdk/usr/lib/libc.musl-x86_64.so.1"
 ln -sfn "$(command -v wayland-scanner)" "$work/sdk/usr/bin/wayland-scanner"
-export PKG_CONFIG_SYSROOT_DIR="$alias_path"
-export PKG_CONFIG_LIBDIR="$alias_path/usr/lib/pkgconfig:$alias_path/usr/share/pkgconfig"
+export PKG_CONFIG_SYSROOT_DIR="$sysroot_link"
+export PKG_CONFIG_LIBDIR="$sysroot_link/usr/lib/pkgconfig:$sysroot_link/usr/share/pkgconfig"
 
 # Собрать FreeType для Weston и Qt с зависимостями из SDK
 freetype_url=$(jq -er .freetype_source "$spec")
