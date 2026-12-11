@@ -1,5 +1,5 @@
 {
-  "version": "25.0.7-r4",
+  "version": "25.0.7-r5",
   "build_system": "recipe",
   "assets": [
     {
@@ -190,6 +190,14 @@
       "url": "https://deb.debian.org/debian/pool/main/m/mesa/libgl1-mesa-dri_25.0.7-2+deb13u1_amd64.deb",
       "sha256": "722fad9944bdfd29eb6421576331a2697f83bc4b3551d693edb7aefdde6bb198",
       "files": [
+        {
+          "source": "usr/lib/x86_64-linux-gnu/dri/libdril_dri.so",
+          "target": "dri/iris_dri.so"
+        },
+        {
+          "source": "usr/lib/x86_64-linux-gnu/dri/libdril_dri.so",
+          "target": "dri-iris/iris_dri.so"
+        },
         {
           "source": "usr/lib/x86_64-linux-gnu/dri/libdril_dri.so",
           "target": "dri/swrast_dri.so"
@@ -715,6 +723,13 @@
           "target": "libgallium-25.0.7-2+deb13u1.so"
         }
       ]
+    },
+    {
+      "package": "mesa-utils-bin",
+      "version": "9.0.0-2+b2",
+      "url": "https://deb.debian.org/debian/pool/main/m/mesa-demos/mesa-utils-bin_9.0.0-2+b2_amd64.deb",
+      "sha256": "26ab6bf7ff781cb903a6b1b3518a1926a799024289853cc3693ee0dd922e1e13",
+      "files": []
     },
     {
       "package": "zlib1g",

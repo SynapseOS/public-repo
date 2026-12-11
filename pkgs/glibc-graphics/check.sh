@@ -3,7 +3,7 @@
 # Автор: Елчинян Арен Артурович, 2026
 # Архитектура: x86_64, ABI: Linux x86_64
 # Подсистема: проверки пакетов
-# Первое изменение: 02.12.2026, последнее изменение: 02.12.2026
+# Первое изменение: 02.12.2026, последнее изменение: 11.12.2026
 # Статус доступа: общедоступный
 
 set -euo pipefail
@@ -12,16 +12,21 @@ runtime="$tree/usr/lib/glibc-graphics"
 count=0
 
 [[ -x $tree/bin/glibc-graphics ]]
+[[ -x $tree/bin/glibc-glxinfo ]]
 bash -n "$tree/bin/glibc-graphics"
 
 for library in libGL.so.1 libGLX.so.0 libGLX_mesa.so.0 libLLVM.so.19.1 \
-	dri/swrast_dri.so dri/virtio_gpu_dri.so; do
+	dri/swrast_dri.so dri/virtio_gpu_dri.so dri/iris_dri.so dri-iris/iris_dri.so; do
 	[[ -f $runtime/$library ]]
 done
+
+readelf -Ws "$runtime/dri-iris/iris_dri.so" |
+	grep -q '__driDriverGetExtensions_iris'
 
 while IFS= read -r -d '' file; do
 	case "${file#"$tree/"}" in
 		bin/glibc-graphics | usr/share/*) continue ;;
+		bin/glibc-glxinfo) ;;
 		usr/lib/glibc-graphics/*) ;;
 		*) echo "Unexpected package path: $file" >&2; exit 1 ;;
 	esac

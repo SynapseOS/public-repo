@@ -1,8 +1,8 @@
 {
   "format": 1,
   "name": "glibc-graphics",
-  "version": "25.0.7-r4",
-  "description": "Isolated glibc GLX runtime with Mesa llvmpipe and VirGL drivers",
+  "version": "25.0.7-r5",
+  "description": "Isolated glibc GLX runtime with Mesa Intel Iris, llvmpipe and VirGL drivers",
   "kind": "library",
   "arch": "x86_64",
   "abi": "synapse-x86_64-v1",

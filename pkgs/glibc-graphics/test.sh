@@ -3,7 +3,7 @@
 # Автор: Елчинян Арен Артурович, 2026
 # Архитектура: x86_64, ABI: Linux x86_64
 # Подсистема: проверки пакетов
-# Первое изменение: 02.12.2026, последнее изменение: 02.12.2026
+# Первое изменение: 02.12.2026, последнее изменение: 11.12.2026
 # Статус доступа: общедоступный
 
 set -euo pipefail
@@ -29,10 +29,18 @@ trap cleanup EXIT
 mkdir "$test_dir/root"
 cp -al "$tree/." "$test_dir/root/"
 runtime="$test_dir/root/usr/lib/glibc-graphics"
+mv "$runtime/dri-iris/iris_dri.so" "$test_dir/removed-driver"
+reject
+mv "$test_dir/removed-driver" "$runtime/dri-iris/iris_dri.so"
+rm "$test_dir/rejection.log"
 mv "$runtime/libgbm.so.1" "$test_dir/removed-library"
 reject
 grep -q 'Missing glibc graphics dependency libgbm.so.1' "$test_dir/rejection.log"
 mv "$test_dir/removed-library" "$runtime/libgbm.so.1"
+rm "$test_dir/rejection.log"
+mv "$runtime/dri/iris_dri.so" "$test_dir/removed-driver"
+reject
+mv "$test_dir/removed-driver" "$runtime/dri/iris_dri.so"
 rm "$test_dir/rejection.log"
 ln "$runtime/libGL.so.1" "$runtime/libc.so.6"
 reject

@@ -2,7 +2,7 @@
 # Автор: Елчинян Арен Артурович, 2026
 # Архитектура: x86_64, ABI: Linux x86_64
 # Подсистема: сборка пакетов
-# Первое изменение: 02.12.2026, последнее изменение: 02.12.2026
+# Первое изменение: 02.12.2026, последнее изменение: 11.12.2026
 # Статус доступа: общедоступный
 
 if [[ $TARGET_ARCH != x86_64 ]]; then
@@ -30,12 +30,15 @@ while IFS=$'\t' read -r package version url digest; do
 
 	while IFS=$'\t' read -r origin target; do
 		[[ $origin == usr/lib/x86_64-linux-gnu/* && $origin != *..* ]]
-		[[ $target =~ ^(dri/)?[a-zA-Z0-9._+-]+$ && $target != *..* ]]
+		[[ $target =~ ^(dri/|dri-iris/)?[a-zA-Z0-9._+-]+$ && $target != *..* ]]
 		copy "$root/$origin" "usr/lib/glibc-graphics/$target"
 	done < <(jq -r --arg package "$package" '.assets[] | select(.package==$package) |
         .files[] | [.source,.target] | @tsv' "$spec")
 
 done < <(jq -r '.assets[] | [.package,.version,.url,.sha256] | @tsv' "$spec")
+
+copy "$root/usr/bin/glxinfo.x86_64-linux-gnu" bin/glibc-glxinfo
+chmod 755 "$payload/bin/glibc-glxinfo"
 
 # Общие каталоги лицензий могут принадлежать отдельному пакету Debian
 while IFS= read -r package; do
