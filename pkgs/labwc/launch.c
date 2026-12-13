@@ -4,7 +4,7 @@
 // Описание: Передать управление композитору без зависимости от командной оболочки
 // Подсистема: графическая оболочка
 // Первое изменение: 28.10.2026
-// Последнее изменение: 11.12.2026
+// Последнее изменение: 13.12.2026
 // Доступ: общедоступный
 
 #include "posix-profile.h"
@@ -325,8 +325,56 @@ enum i915_desktop_mode {
     I915_DESKTOP_IRIS,
 };
 
-// В локальном профиле i915 init и загрузчик модулей работают параллельно.
-// Проверять снимок текущей загрузки до открытия render node и /dev/fb0.
+// Повторять проверку только пока загрузчик выполняет инициализацию i915
+static bool i915_render_ready(void) {
+    struct timespec start, now;
+    bool timed = clock_gettime(CLOCK_MONOTONIC, &start) == 0;
+    bool waiting = false;
+
+    for (;;) {
+        FILE *modules = fopen("/proc/modules", "r");
+        if (!modules) {
+            return false;
+        }
+
+        char line[512], name[32], state[16];
+        bool loaded = false;
+        bool live = false;
+        while (fgets(line, sizeof(line), modules)) {
+            if (sscanf(line, "%31s %*u %*u %*s %15s", name, state) == 2 && !strcmp(name, "i915")) {
+                loaded = !strcmp(state, "Loaded");
+                live = !strcmp(state, "Live");
+                break;
+            }
+        }
+        fclose(modules);
+
+        if (live) {
+            return access("/dev/dri/renderD128", R_OK | W_OK) == 0;
+        }
+        if (!loaded || !timed || clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+            return false;
+        }
+
+        // На NX-128 от старта сеанса до привязки PCI проходило около 20 секунд
+        time_t elapsed = now.tv_sec - start.tv_sec;
+        if (elapsed > 30 || (elapsed == 30 && now.tv_nsec >= start.tv_nsec)) {
+            trace_phase("i915 still initializing after 30 seconds");
+            return false;
+        }
+        if (!waiting) {
+            trace_phase("i915 probe in progress, waiting before renderer selection");
+            waiting = true;
+        }
+
+        const struct timespec delay = {.tv_nsec = 250000000};
+        if (nanosleep(&delay, NULL) != 0 && errno != EINTR) {
+            return false;
+        }
+    }
+}
+
+// В локальном профиле i915 init и загрузчик модулей работают параллельно
 static enum i915_desktop_mode prepare_i915_desktop(void) {
     FILE *file = fopen("/proc/cmdline", "r");
     if (!file) return I915_DESKTOP_OTHER;
@@ -346,8 +394,12 @@ static enum i915_desktop_mode prepare_i915_desktop(void) {
         if (fgets(boot_id, sizeof(boot_id), file) &&
             strspn(boot_id, "0123456789abcdef-") == 36 && boot_id[36] == '\n') {
             boot_id[36] = 0;
-            char path[96];
-            snprintf(path, sizeof(path), "/var/lib/i915-accept/labwc.%s.log", boot_id);
+            char dir[96], path[128];
+            snprintf(dir, sizeof(dir), "/var/lib/i915-accept/users/%lu/%s", (unsigned long)geteuid(), boot_id);
+            if (mkdir(dir, 0700) < 0 && errno != EEXIST) {
+                perror("labwc: prepare i915 session log");
+            }
+            snprintf(path, sizeof(path), "%s/labwc.log", dir);
             int fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | O_NOFOLLOW, 0600);
             if (fd >= 0) {
                 if (dup2(fd, STDERR_FILENO) >= 0) {
@@ -360,21 +412,9 @@ static enum i915_desktop_mode prepare_i915_desktop(void) {
         }
         fclose(file);
     }
-    // Сеанс выбирает доступный рендерер один раз при запуске
-    if (try_iris && access("/dev/dri/renderD128", R_OK | W_OK) == 0) {
-        file = fopen("/proc/modules", "r");
-        if (file != NULL) {
-            char line[512];
-            while (fgets(line, sizeof(line), file) != NULL) {
-                char name[32], state[16];
-                if (sscanf(line, "%31s %*u %*u %*s %15s", name, state) == 2 &&
-                    strcmp(name, "i915") == 0 && strcmp(state, "Live") == 0) {
-                    fclose(file);
-                    return I915_DESKTOP_IRIS;
-                }
-            }
-            fclose(file);
-        }
+    if (try_iris && i915_render_ready()) {
+        trace_phase("i915 live, render node accessible, probing DRM");
+        return I915_DESKTOP_IRIS;
     }
 
     trace_phase("i915 unavailable at session start, using framebuffer");

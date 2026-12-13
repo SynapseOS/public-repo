@@ -171,13 +171,13 @@ static int command(int fd, unsigned op, const uint8_t *arg, unsigned len, struct
                 return 0;
             }
             fprintf(stderr, "HCI %04x status %02x\n", op, ev->data[3]);
-            errno = EIO;
+            errno = ev->data[3] == 0x01 ? EOPNOTSUPP : EIO;
             return -1;
         }
         if (ev->code == 0x0f && ev->len == 4 && ev->data[2] == packet[1] &&
             ev->data[3] == packet[2] && ev->data[0]) {
             fprintf(stderr, "HCI %04x status %02x\n", op, ev->data[0]);
-            errno = EIO;
+            errno = ev->data[0] == 0x01 ? EOPNOTSUPP : EIO;
             return -1;
         }
     }
@@ -204,7 +204,7 @@ static int command_status(int fd, unsigned op, const uint8_t *arg, unsigned len,
             return 0;
         }
         fprintf(stderr, "HCI %04x status %02x\n", op, ev->data[0]);
-        errno = EIO;
+        errno = ev->data[0] == 0x01 ? EOPNOTSUPP : EIO;
         return -1;
     }
     return -1;
@@ -260,9 +260,33 @@ static void print_address(const uint8_t *a) {
     printf("%02x:%02x:%02x:%02x:%02x:%02x", a[5], a[4], a[3], a[2], a[1], a[0]);
 }
 
+// Прочитать режимы контроллера и поддержку BR/EDR Write Scan Enable
+static int scan_capabilities(int fd, struct event *ev, bool *classic_scan) {
+    if (command(fd, 0x1003, NULL, 0, ev)) {
+        return -1;
+    }
+    if (ev->len != 12) {
+        errno = EPROTO;
+        return -1;
+    }
+    bool classic = !(ev->data[8] & 0x20);
+    bool le = (ev->data[8] & 0x40) != 0;
+    if (command(fd, 0x1002, NULL, 0, ev)) {
+        return -1;
+    }
+    if (ev->len != 68) {
+        errno = EPROTO;
+        return -1;
+    }
+    bool write_scan = (ev->data[11] & 0x80) != 0;
+    printf("BR/EDR=%u LE=%u Write_Scan_Enable=%u\n", classic, le, write_scan);
+    *classic_scan = classic && write_scan;
+    return 0;
+}
+
 // Общий сброс и настройки приёма для штатной работы стека
 static int host_init(int fd, struct event *ev, const char *name, uint8_t cod[3]) {
-    if (command(fd, HCI_RESET, NULL, 0, ev) ||
+    if ((cod && command(fd, HCI_RESET, NULL, 0, ev)) ||
         command(fd, HCI_READ_LOCAL_VERSION, NULL, 0, ev) || ev->len < 12) {
         return -1;
     }
@@ -278,6 +302,18 @@ static int host_init(int fd, struct event *ev, const char *name, uint8_t cod[3])
     printf("bd_addr ");
     print_address(ev->data + 4);
     putchar('\n');
+
+    bool classic_scan;
+    if (scan_capabilities(fd, ev, &classic_scan)) {
+        return -1;
+    }
+    if (!cod) {
+        return 0;
+    }
+    if (!classic_scan) {
+        errno = EOPNOTSUPP;
+        return -1;
+    }
 
     static const uint8_t mask[8] = {0xff, 0xff, 0xfb, 0xff, 0x07, 0xf8, 0xbf, 0x3d};
     static const uint8_t le_mask[8] = {0x1f, 0, 0, 0, 0, 0, 0, 0};
@@ -316,8 +352,7 @@ static int cmd_info(int fd) {
                info.event_endpoint, info.acl_in_endpoint, info.acl_out_endpoint);
     }
     struct event ev;
-    uint8_t cod[3] = {0x0c, 0x01, 0x00};
-    return host_init(fd, &ev, NULL, cod);
+    return host_init(fd, &ev, NULL, NULL);
 }
 
 // Включить прослушивание входящих подключений и видимость для поиска
@@ -350,6 +385,14 @@ static int cmd_up(int fd, const char *name, int speaker, bool discoverable) {
 // Выключить прослушивание
 static int cmd_down(int fd) {
     struct event ev;
+    bool classic_scan;
+    if (scan_capabilities(fd, &ev, &classic_scan)) {
+        return -1;
+    }
+    if (!classic_scan) {
+        errno = EOPNOTSUPP;
+        return -1;
+    }
     const uint8_t disable[] = {0};
     if (command(fd, HCI_WRITE_SCAN_ENABLE, disable, 1, &ev)) {
         return -1;

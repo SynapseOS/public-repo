@@ -132,6 +132,7 @@ static struct {
 static int nrequest, steps;
 static int kernel_requested;
 static int kernel_deferred;
+static char unavailable_package[64];
 static struct package *selected[MAXPKG];
 static int nselected;
 static int lookup(const char *name) {
@@ -315,6 +316,7 @@ static int search(void) {
         }
     }
     if (!old && !matches) {
+        strcpy(unavailable_package, missing);
         return 0;
     }
     struct package **candidates = calloc((size_t)matches + (old != NULL), sizeof *candidates);
@@ -441,6 +443,9 @@ void solve(int argc, char **argv, int upgrade) {
         kernel_clean_hint();
     }
     if (!solved) {
+        if (*unavailable_package) {
+            fail("no dependency solution: no eligible candidate for %s in the searched plans", unavailable_package);
+        }
         fail("no dependency solution (missing package, incompatible constraints, "
              "source, ABI, "
              "conflict or cycle)");

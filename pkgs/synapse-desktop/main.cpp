@@ -172,11 +172,6 @@ static QHash<QString, QString> flatpakFields(const QString &path) {
 	return fields;
 }
 
-// Получить одно поле файла Flatpak при запуске программы
-static QString flatpakValue(const QString &path, const QString &key) {
-	return flatpakFields(path).value(key);
-}
-
 // Найти каталоги, в которых Flatpak публикует программы
 static QStringList flatpakExportPaths() {
 	return {QDir::homePath() + QStringLiteral("/.local/share/flatpak/exports/share/applications"),
@@ -911,12 +906,22 @@ private:
 			QString id = item->data(Qt::UserRole).toString();
 			QString path = item->data(Qt::UserRole + 1).toString();
 			bool userInstall = item->data(Qt::UserRole + 2).toBool();
-			QStringList command = QProcess::splitCommand(flatpakValue(path, QStringLiteral("Exec")));
+			const auto fields = flatpakFields(path);
+			const QString appId = fields.value(QStringLiteral("X-Flatpak"), id);
+			const QStringList command = QProcess::splitCommand(fields.value(QStringLiteral("Exec")));
+			const qsizetype appIndex = command.indexOf(appId);
 			QStringList arguments = {QStringLiteral("run"),
 			                         userInstall ? QStringLiteral("--user") : QStringLiteral("--system"),
 			                         QStringLiteral("--socket=session-bus"),
-			                         QStringLiteral("--no-a11y-bus"), id};
-			int appIndex = command.indexOf(id);
+			                         QStringLiteral("--no-a11y-bus")};
+			for (qsizetype part = 2; part < appIndex; ++part) {
+				const QString &option = command[part];
+				if (option.startsWith(QStringLiteral("--arch=")) || option.startsWith(QStringLiteral("--branch=")) ||
+				    option.startsWith(QStringLiteral("--command="))) {
+					arguments.append(option);
+				}
+			}
+			arguments.append(appId);
 
 			for (int part = appIndex + 1; appIndex >= 0 && part < command.size(); part++) {
 				if (command[part].startsWith(QLatin1Char('%')) ||
@@ -944,7 +949,9 @@ private:
 				return;
 			}
 			process.setProcessEnvironment(environment);
-			if (!process.startDetached(QStringLiteral("/bin/flatpak"), arguments)) {
+			process.setProgram(QStringLiteral("/bin/flatpak"));
+			process.setArguments(arguments);
+			if (!process.startDetached()) {
 				QMessageBox::warning(this, QStringLiteral("SynapseOS"),
 				                     QStringLiteral("Не удалось запустить %1").arg(id));
 				return;
@@ -1371,6 +1378,7 @@ private:
 	QTableWidget *storageTable_ = nullptr;
 	QTableWidget *networkTable_ = nullptr;
 	QPlainTextEdit *subsystems_ = nullptr;
+	QString cpuModel_;
 	quint64 previousTotal_ = 0;
 	quint64 previousIdle_ = 0;
 	QHash<int, QPair<quint64, quint64>> processTimes_;
@@ -1621,23 +1629,35 @@ private:
 		    .arg(formatByteCount(memory.value("Cached:") + memory.value("Buffers:")),
 		         formatByteCount(memory.value("Shmem:")),
 		         formatByteCount(memory.value("SwapTotal:") - memory.value("SwapFree:"))));
-		unsigned cores = 0;
-		QByteArray model;
-		for (const QByteArray &line : monitorFile(QStringLiteral("/proc/cpuinfo")).split('\n')) {
-			if (line.startsWith("processor")) {
+		qsizetype cores = 0;
+		for (const QByteArray &row : rows) {
+			if (row.size() > 3 && row.startsWith("cpu") && row[3] >= '0' && row[3] <= '9') {
 				++cores;
 			}
-			if (line.startsWith("model name")) {
-				model = line.mid(line.indexOf(':') + 1).trimmed();
+		}
+		if (cpuModel_.isEmpty()) {
+			for (const QByteArray &line : monitorFile(QStringLiteral("/proc/cpuinfo")).split('\n')) {
+				if (line.startsWith("model name")) {
+					cpuModel_ = QString::fromUtf8(line.mid(line.indexOf(':') + 1).trimmed());
+					break;
+				}
 			}
 		}
+		if (firstRefresh_) monitorStartupMark("proc-enumeration-begin");
+		const auto processes = QDir(QStringLiteral("/proc")).entryList({QStringLiteral("[0-9]*")},
+		    QDir::Dirs | QDir::NoSymLinks, QDir::Unsorted);
 		const QStringList uptime = QString::fromUtf8(monitorFile(QStringLiteral("/proc/uptime"))).split(QLatin1Char(' '));
 		const double seconds = uptime.value(0).toDouble();
+		if (firstRefresh_) monitorStartupMark("proc-enumeration-ready");
 		systemLabel_->setText(QStringLiteral("%1\nЛогических CPU: %2  |  Время работы: %3 ч %4 мин  |  Процессов: %5")
-		    .arg(QString::fromUtf8(model)).arg(cores).arg(static_cast<int>(seconds / 3600))
-		    .arg(static_cast<int>(seconds) / 60 % 60).arg(processTable_->rowCount()));
+		    .arg(cpuModel_).arg(cores).arg(static_cast<int>(seconds / 3600))
+		    .arg(static_cast<int>(seconds) / 60 % 60).arg(processes.size()));
 		if (firstRefresh_) monitorStartupMark("system-proc-ready");
-		refreshProcesses(elapsed);
+		if (processTable_->isVisibleTo(tabs_)) {
+			refreshProcesses(elapsed, processes);
+		} else {
+			processTimes_.clear();
+		}
 		if (coreTable_->isVisibleTo(tabs_)) refreshCores(rows);
 		if (temperatureTable_->isVisibleTo(tabs_)) refreshTemperatures();
 		if (storageTable_->isVisibleTo(tabs_)) refreshStorage();
@@ -1663,18 +1683,13 @@ private:
 		subsystems_->setPlainText(state.join(QStringLiteral("\n\n")));
 	}
 
-	void refreshProcesses(quint64 elapsed) {
+	void refreshProcesses(quint64 elapsed, const QStringList &entries) {
 		const QString query = processSearch_->text().trimmed();
-		const QDir proc(QStringLiteral("/proc"));
 		const long pageSize = sysconf(_SC_PAGE_SIZE);
 		QHash<int, QPair<quint64, quint64>> currentTimes;
 		processTable_->setSortingEnabled(false);
 		processTable_->setRowCount(0);
 		const bool trace = firstRefresh_ && std::getenv("SYNAPSE_PI_WINDOW_TIMING");
-		if (trace) monitorStartupMark("proc-enumeration-begin");
-		const auto entries = proc.entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks,
-		                                    QDir::Unsorted);
-		if (trace) monitorStartupMark("proc-enumeration-ready");
 		long long statMicros = 0, ownerMicros = 0;
 		QHash<uint, QString> owners;
 		for (const QString &entry : entries) {

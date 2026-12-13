@@ -304,12 +304,22 @@ int main(int argc, char **argv) {
         if (QMessageBox::question(&window, QStringLiteral("Питание"), question) != QMessageBox::Yes) {
             return;
         }
-        sync();
-        const bool started = restart ? QProcess::startDetached(QStringLiteral("/bin/reboot"), {}) :
-            QProcess::startDetached(QStringLiteral("/bin/halt"), {QStringLiteral("-p")});
-        if (!started) {
-            error->setText(QStringLiteral("Не удалось выполнить команду питания"));
-        }
+        auto *command = new QProcess(&window);
+        QObject::connect(command, &QProcess::errorOccurred, error, [command, error](QProcess::ProcessError reason) {
+            if (reason == QProcess::FailedToStart) {
+                error->setText(QStringLiteral("Не удалось запустить команду питания: ") + command->errorString());
+                command->deleteLater();
+            }
+        });
+        QObject::connect(command, &QProcess::finished, error, [command, error](int code, QProcess::ExitStatus status) {
+            if (code || status != QProcess::NormalExit) {
+                QString detail = QString::fromLocal8Bit(command->readAllStandardError()).trimmed();
+                error->setText(QStringLiteral("Команда питания завершилась с ошибкой %1. %2").arg(code).arg(detail));
+            }
+            command->deleteLater();
+        });
+        command->start(restart ? QStringLiteral("/bin/reboot") : QStringLiteral("/bin/halt"),
+                       restart ? QStringList{} : QStringList{QStringLiteral("-p")});
     };
 
     QObject::connect(shutdown, &QPushButton::clicked, &window, [=, &window, &error]() { power(false); });

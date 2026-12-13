@@ -8,6 +8,8 @@
 // Доступ: общедоступный
 
 #include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <time.h>
 #include <unistd.h>
 #include <sys/syscall.h>
@@ -26,6 +28,8 @@ static struct {
     int pointer_fd;
     uint32_t device_buttons[SYN_POINTER_MAX];
     uint32_t buttons;
+    unsigned meta_trace_left;
+    unsigned button_trace_left;
     bool ready;
 } synapse_input;
 
@@ -126,6 +130,10 @@ static int synapse_input_poll(void *data) {
                 WL_KEYBOARD_KEY_STATE_RELEASED,
         };
         wlr_keyboard_notify_key(&synapse_input.keyboard, &event);
+        if ((code == KEY_LEFTMETA || code == KEY_RIGHTMETA) && synapse_input.meta_trace_left) {
+            --synapse_input.meta_trace_left;
+            fprintf(stderr, "labwc: Meta code=%u pressed=%u time_ms=%u\n", code, !!key.is_pressed, time_msec);
+        }
     }
 
     struct syn_pointer_event pointer;
@@ -186,6 +194,11 @@ static int synapse_input_poll(void *data) {
                     WL_POINTER_BUTTON_STATE_RELEASED,
             };
             wlr_pointer_notify_button(&synapse_input.pointer, &event);
+            if (synapse_input.button_trace_left) {
+                --synapse_input.button_trace_left;
+                fprintf(stderr, "labwc: pointer device=%u button=%u pressed=%u time_ms=%u\n",
+                    pointer.device, event.button, !!(buttons & bit), time_msec);
+            }
         }
 
         synapse_input.buttons = buttons;
@@ -226,6 +239,10 @@ static bool synapse_input_start(struct wlr_headless_backend *backend) {
         return false;
     }
 
+    if (getenv("SYNAPSE_I915_DESKTOP_LOG")) {
+        synapse_input.meta_trace_left = 24;
+        synapse_input.button_trace_left = 32;
+    }
     synapse_input.ready = true;
     wl_signal_emit_mutable(&backend->backend.events.new_input, &synapse_input.keyboard.base);
     wl_signal_emit_mutable(&backend->backend.events.new_input, &synapse_input.pointer.base);
