@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "btctl",
-  "version": "0.1.0-r5",
+  "version": "0.1.0-r6",
   "description": "Bluetooth adapter control over /dev/bthciN for SynapseOS",
   "kind": "application",
   "arch": "x86_64",

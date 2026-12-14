@@ -4,13 +4,14 @@
 # Архитектура: x86_64, ABI: служба SynapseOS
 # Описание: Следит за Bluetooth.* и вызывает btctl up или down при смене
 # Подсистема: Bluetooth
-# Первое изменение: 23.11.2026, последнее изменение: 08.12.2026
+# Первое изменение: 23.11.2026, последнее изменение: 14.12.2026
 # Доступ: общедоступный
 
 state=/var/run/bt.state
 config=/etc/settings.ini
 retry_delay=5
 retry_at=0
+down_unsupported=0
 applied=
 want=
 [[ ! -e $state ]] || rm -f "$state"
@@ -19,6 +20,7 @@ while :; do
     if [[ ! -e /dev/bthci0 || ! -x /bin/btctl ]]; then
         [[ ! -e $state ]] || rm -f "$state"
         unset last_config
+        down_unsupported=0
         applied=
         want=
         retry_delay=5
@@ -57,6 +59,7 @@ while :; do
             [[ $discoverable == 1 ]] || command+=(--connect-only)
         fi
         if [[ $next != "$want" ]]; then
+            down_unsupported=0
             want=$next
             retry_delay=5
             retry_at=0
@@ -64,13 +67,21 @@ while :; do
         last_config=$current_config
     fi
 
-    if [[ $want != "$applied" ]] && (( SECONDS >= retry_at )); then
+    if [[ $want != "$applied" && $down_unsupported == 0 ]] && (( SECONDS >= retry_at )); then
         if "${command[@]}"; then
             applied=$want
             printf '%s\n' "$applied" > "$state"
         else
+            status=$?
             applied=
             [[ ! -e $state ]] || rm -f "$state"
+            # Код 3 от btctl down означает отказ контроллера, состояние остаётся неподтверждённым
+            if [[ $want == down && $status == 3 ]]; then
+                down_unsupported=1
+                echo 'bt-auto: down unsupported, waiting for adapter or setting change' >&2
+                sleep 5
+                continue
+            fi
             retry_at=$((SECONDS + retry_delay))
             (( retry_delay >= 300 )) || retry_delay=$((retry_delay * 2))
             (( retry_delay <= 300 )) || retry_delay=300

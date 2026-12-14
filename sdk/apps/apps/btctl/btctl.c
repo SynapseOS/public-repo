@@ -5,7 +5,7 @@
     Описание: Сброс, сведения, сканирование LE и BR/EDR, включение приёма
     Подсистема: пользовательские программы, Bluetooth
     Первое изменение: 23.11.2026
-    Последнее изменение: 23.11.2026
+    Последнее изменение: 14.12.2026
     Доступ: общедоступный
 */
 
@@ -27,6 +27,8 @@
 #define BT_DEVICE "/dev/bthci0"
 #endif
 
+// Служба отличает неподдерживаемое выключение сканирования от временного сбоя транспорта
+#define BT_DOWN_UNSUPPORTED 3
 #define HCI_RESET 0x0c03u
 #define HCI_INQUIRY 0x0401u
 #define HCI_INQUIRY_CANCEL 0x0402u
@@ -44,7 +46,10 @@
 #define HCI_LE_SET_SCAN_PARAMS 0x200bu
 #define HCI_LE_SET_SCAN_ENABLE 0x200cu
 
-struct event { uint8_t code, len, data[255]; };
+struct event {
+    uint8_t code, len, data[255];
+    bool unsupported;
+};
 
 struct bt_device {
     uint8_t address[6];
@@ -157,6 +162,7 @@ static int event_read(int fd, struct event *ev, int64_t until) {
 
 // Дождаться завершения команды, пропуская асинхронные события контроллера
 static int command(int fd, unsigned op, const uint8_t *arg, unsigned len, struct event *ev) {
+    ev->unsupported = false;
     uint8_t packet[259] = {SYN_BTHCI_H4_COMMAND, (uint8_t)op, (uint8_t)(op >> 8), (uint8_t)len};
     int64_t until = milliseconds() + 3000;
     if (len) {
@@ -171,13 +177,15 @@ static int command(int fd, unsigned op, const uint8_t *arg, unsigned len, struct
                 return 0;
             }
             fprintf(stderr, "HCI %04x status %02x\n", op, ev->data[3]);
-            errno = ev->data[3] == 0x01 ? EOPNOTSUPP : EIO;
+            ev->unsupported = ev->data[3] == 0x01;
+            errno = ev->unsupported ? EOPNOTSUPP : EIO;
             return -1;
         }
         if (ev->code == 0x0f && ev->len == 4 && ev->data[2] == packet[1] &&
             ev->data[3] == packet[2] && ev->data[0]) {
             fprintf(stderr, "HCI %04x status %02x\n", op, ev->data[0]);
-            errno = ev->data[0] == 0x01 ? EOPNOTSUPP : EIO;
+            ev->unsupported = ev->data[0] == 0x01;
+            errno = ev->unsupported ? EOPNOTSUPP : EIO;
             return -1;
         }
     }
@@ -387,15 +395,15 @@ static int cmd_down(int fd) {
     struct event ev;
     bool classic_scan;
     if (scan_capabilities(fd, &ev, &classic_scan)) {
-        return -1;
+        return ev.unsupported ? -EOPNOTSUPP : -1;
     }
     if (!classic_scan) {
         errno = EOPNOTSUPP;
-        return -1;
+        return -EOPNOTSUPP;
     }
     const uint8_t disable[] = {0};
     if (command(fd, HCI_WRITE_SCAN_ENABLE, disable, 1, &ev)) {
-        return -1;
+        return ev.unsupported ? -EOPNOTSUPP : -1;
     }
     puts("adapter is down");
     return 0;
@@ -597,5 +605,9 @@ int main(int argc, char **argv) {
         perror("btctl");
     }
     close(fd);
+    if (result == -EOPNOTSUPP && !strcmp(cmd, "down")) {
+        return BT_DOWN_UNSUPPORTED;
+    }
+
     return result ? 1 : 0;
 }
