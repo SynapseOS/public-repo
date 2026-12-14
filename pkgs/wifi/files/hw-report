@@ -102,7 +102,6 @@ capture_command block-filesystems.txt lsblk -f
 capture_command filesystem-space.txt df -h
 capture_command memory.txt free -h
 capture_command loaded-modules.txt lsmod
-capture_command intel-display.txt intel-display info
 capture_command wifi-status.txt wifi status
 capture_command drm-nodes.txt ls -l "$root/dev/dri"
 capture_command graphics-libraries.txt ls -l "$root/usr/lib/dri" "$root/usr/lib/glibc-graphics/dri"
