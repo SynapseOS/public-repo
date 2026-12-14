@@ -1,6 +1,6 @@
 {
   "name": "vlc",
-  "version": "3.0.24-r4",
+  "version": "3.0.24-r5",
   "description": "VLC media player with libVLC video, FFmpeg codecs, Qt 6 and OSS output",
   "build_system": "recipe",
   "source": "https://download.videolan.org/pub/videolan/vlc/3.0.24/vlc-3.0.24.tar.xz",
@@ -14,6 +14,8 @@
   "mpg123_sha256": "31d0e35a4ca567ec9b5ebda6c3062bb4435d6d3eacd6ef0d95cadd7854dc03ee",
   "faad_source": "https://codeload.github.com/knik0/faad2/tar.gz/refs/tags/2.11.2",
   "faad_sha256": "3fcbd305e4abd34768c62050e18ca0986f7d9c5eca343fb98275418013065c0e",
+  "freetype_source": "https://download.savannah.gnu.org/releases/freetype/freetype-2.13.3.tar.xz",
+  "freetype_sha256": "0550350666d427c74daeb85d5ac7bb353acba5f76956395995311a9c6f063289",
   "upstream_license": "GPL-2.0-or-later AND LGPL-2.1-or-later",
   "patches": [
     "libtool-lld.patch"

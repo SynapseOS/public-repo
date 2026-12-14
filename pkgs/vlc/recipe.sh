@@ -1,16 +1,18 @@
 # recipe.sh: Собрать медиаплеер VLC с видео и FFmpeg для SynapseOS
 # Автор: Елчинян Арен Артурович, 2026, архитектуры x86_64 и AArch64, ABI musl
 # Подсистема: графические пакеты
-# Первое изменение: 21.11.2026, последнее изменение: 22.11.2026
+# Первое изменение: 21.11.2026, последнее изменение: 14.12.2026
 # Статус доступа: общедоступный
 
 prepare
 fetch "$(jq -er .mpg123_source "$spec")" "$(jq -er .mpg123_sha256 "$spec")" "$work/mpg123.tar.bz2"
 fetch "$(jq -er .faad_source "$spec")" "$(jq -er .faad_sha256 "$spec")" "$work/faad.tar.gz"
+fetch "$(jq -er .freetype_source "$spec")" "$(jq -er .freetype_sha256 "$spec")" "$work/freetype.tar.xz"
 fetch "$(jq -er .ffmpeg_source "$spec")" "$(jq -er .ffmpeg_sha256 "$spec")" "$work/ffmpeg.tar.xz"
 fetch "$(jq -er .zlib_source "$spec")" "$(jq -er .zlib_sha256 "$spec")" "$work/zlib.tar.gz"
 tar xf "$work/mpg123.tar.bz2" -C "$work"
 tar xf "$work/faad.tar.gz" -C "$work"
+tar xf "$work/freetype.tar.xz" -C "$work"
 tar xf "$work/ffmpeg.tar.xz" -C "$work"
 tar xf "$work/zlib.tar.gz" -C "$work"
 launcher_cc=$CC
@@ -50,6 +52,15 @@ cmake -S "$work/faad2-2.11.2" -B "$work/faad-build" -DCMAKE_SYSTEM_NAME=Linux \
     -DCMAKE_C_COMPILER="$CC" -DCMAKE_C_FLAGS="$cflags" -DCMAKE_BUILD_TYPE=Release \
     -DBUILD_SHARED_LIBS=OFF -DFAAD_BUILD_CLI=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON
 cmake --build "$work/faad-build" --target faad -j"$JOBS"
+# FreeType рисует текстовые субтитры, внешние библиотеки шрифтов не нужны
+rm -rf "$work/freetype-build" "$work/freetype-install"
+cmake -S "$work/freetype-2.13.3" -B "$work/freetype-build" -DCMAKE_SYSTEM_NAME=Linux \
+    -DCMAKE_C_COMPILER="$CC" -DCMAKE_C_FLAGS="$cflags" -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX="$work/freetype-install" -DCMAKE_INSTALL_LIBDIR=lib \
+    -DBUILD_SHARED_LIBS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DFT_DISABLE_ZLIB=ON \
+    -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON
+cmake --build "$work/freetype-build" -j"$JOBS"
+cmake --install "$work/freetype-build"
 (
     cd "$work/ffmpeg-build"
     CC="$CC ${cc_flags[*]}" "$work/ffmpeg-4.4.6/configure" --prefix="$work/ffmpeg-install" \
@@ -68,7 +79,7 @@ mkdir -p "$work/zlib-build"
     make -j"$JOBS" libz.so.1.3.2
 )
 copy "$work/zlib-build/libz.so.1.3.2" usr/lib/vlc/libz.so.1
-export PKG_CONFIG_LIBDIR="$work/ffmpeg-install/lib/pkgconfig:$work/empty-pkgconfig"
+export PKG_CONFIG_LIBDIR="$work/ffmpeg-install/lib/pkgconfig:$work/freetype-install/lib/pkgconfig:$work/empty-pkgconfig"
 ffmpeg_cflags="-I$work/ffmpeg-install/include"
 avcodec_libs="-L$work/ffmpeg-install/lib -lavcodec -lavutil -lswresample -lm -lz -pthread"
 avformat_libs="-L$work/ffmpeg-install/lib -lavformat -lavcodec -lavutil -lswresample -lm -lz -pthread"
@@ -85,7 +96,14 @@ swscale_libs="-L$work/ffmpeg-install/lib -lswscale -lavutil -lm -pthread"
         --enable-swscale --disable-postproc --disable-a52 --disable-qt --disable-skins2 --disable-xcb \
         --disable-wayland --disable-vdpau --disable-libgcrypt --disable-update-check --disable-dvdread \
         --disable-dvdnav --disable-bluray --disable-vcd --disable-chromecast --disable-vpx --disable-mad \
-        --disable-libmpeg2 --disable-alsa --disable-pulse --disable-taglib --disable-live555
+        --disable-libmpeg2 --disable-alsa --disable-pulse --disable-taglib --disable-live555 \
+        --enable-freetype --disable-fontconfig --disable-fribidi --disable-harfbuzz
+    if [[ $TARGET_ARCH != aarch64 ]]; then
+        # cxx-shared.sh сам добавляет crti, crtbeginS, crtendS и crtn, libtool не должен повторять их
+        tag='/BEGIN LIBTOOL TAG CONFIG: CXX/,/END LIBTOOL TAG CONFIG: CXX/'
+        sed -i -e "${tag}s/^predep_objects=.*/predep_objects=\"\"/" \
+            -e "${tag}s/^postdep_objects=.*/postdep_objects=\"\"/" libtool
+    fi
     for component in compat src lib bin; do make -C "$component" -j"$JOBS"; done
     copy "bin/.libs/vlc" usr/lib/vlc/vlc-bin
     modules=(filesystem es mp4 wav ps avi mpgv h26x rawvideo rawaud subsdec
@@ -93,7 +111,8 @@ swscale_libs="-L$work/ffmpeg-install/lib -lswscale -lavutil -lm -pthread"
              packetizer_h264 packetizer_hevc packetizer_vc1 packetizer_flac packetizer_copy
              mpg123 faad avcodec avformat swscale araw adummy amem audio_format ugly_resampler
              trivial_channel_mixer simple_channel_mixer integer_mixer float_mixer cache_read skiptags
-             console_logger vmem vdummy dummy hotkeys)
+             console_logger vmem vdummy dummy hotkeys
+             http playlist flacsys subtitle substx3g blend freetype scaletempo equalizer adjust deinterlace)
     targets=()
     for module in "${modules[@]}"; do targets+=("lib${module}_plugin.la"); done
     make -C modules -j"$JOBS" \
@@ -124,9 +143,12 @@ find "$payload/usr/lib/vlc" -type f -exec patchelf --remove-rpath {} \;
 find "$payload/usr/lib" "$payload/usr/libexec" -type f -exec "$strip_tool" --strip-unneeded {} \;
 copy "$port/vlc.desktop" usr/share/applications/vlc.desktop
 copy "$source/share/icons/48x48/vlc.png" usr/share/icons/hicolor/48x48/apps/vlc.png
+copy "$source/share/icons/128x128/vlc.png" usr/share/icons/hicolor/128x128/apps/vlc.png
 copy "$source/COPYING" usr/share/licenses/vlc/COPYING
 copy "$source/COPYING.LIB" usr/share/licenses/vlc/COPYING.LIB
 copy "$work/faad2-2.11.2/COPYING" usr/share/licenses/vlc/FAAD2-COPYING
 copy "$work/mpg123-1.33.7/COPYING" usr/share/licenses/vlc/mpg123-COPYING
+copy "$work/freetype-2.13.3/LICENSE.TXT" usr/share/licenses/vlc/FreeType-LICENSE.TXT
+copy "$work/freetype-2.13.3/docs/FTL.TXT" usr/share/licenses/vlc/FreeType-FTL.TXT
 copy "$work/ffmpeg-4.4.6/COPYING.LGPLv2.1" usr/share/licenses/vlc/FFmpeg-COPYING.LGPLv2.1
 copy "$work/ffmpeg-4.4.6/COPYING.LGPLv3" usr/share/licenses/vlc/FFmpeg-COPYING.LGPLv3

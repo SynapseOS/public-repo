@@ -6,4 +6,4 @@ Exec=/bin/vlc %f
 Icon=vlc
 Terminal=false
 Categories=AudioVideo;Audio;Video;Player;
-MimeType=audio/mpeg;audio/mp4;audio/aac;audio/x-wav;audio/wav;video/mp4;video/x-matroska;video/x-msvideo;video/webm;video/mpeg;
+MimeType=audio/mpeg;audio/mp4;audio/aac;audio/x-wav;audio/wav;audio/flac;audio/x-flac;audio/ogg;audio/opus;audio/x-mpegurl;audio/x-scpls;video/mp4;video/x-matroska;video/x-msvideo;video/webm;video/mpeg;video/ogg;video/quicktime;video/mp2t;
