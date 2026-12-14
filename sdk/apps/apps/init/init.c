@@ -5,7 +5,7 @@
 // Настройка аккаунтов, терминалов, сети и запуск служб
 // Подсистема: init
 // Первое изменение в истории Git: 09.10.2026
-// Последнее изменение: 03.12.2026
+// Последнее изменение: 14.12.2026
 // Доступ: общедоступный
 
 #define _GNU_SOURCE
@@ -1976,7 +1976,12 @@ static void load_firewall_config(void) {
 
 // При завершении графической сессии запускаем консоль на том же терминале
 static pid_t start_desktop_session(const syn_cfg_t *cfg) {
-    const char *program = cfg->desktop_login_manager ? "/bin/synapse-session-manager" :
+    const char *program = cfg->desktop_login_manager ?
+#ifdef SYN_I915_TEST_INIT
+        "/boot/nx-i915/manager" :
+#else
+        "/bin/synapse-session-manager" :
+#endif
         (cfg->desktop_path[0] ? cfg->desktop_path : "/bin/desktop");
     if (!cfg->desktop_enabled || access(program, X_OK) != 0) {
         return 0;
@@ -2323,13 +2328,34 @@ static void load_kernel_modules(bool boot, unsigned added) {
                     continue;
                 }
 
+#ifdef SYN_I915_TEST_INIT
+                const char *guard_path = files.gl_pathv[i];
+                // Хранить отметку незавершённой загрузки тестового модуля отдельно от штатной
+                bool test_intel = !strcmp(path, "/synapse/modules/iwlwifi.skm");
+                if (test_intel) {
+                    guard_path = "/synapse/nx-0104/iwlwifi.guard";
+                }
+                int guard_fd = open(guard_path, O_RDWR | O_CLOEXEC | O_NOFOLLOW);
+#else
                 int guard_fd = open(files.gl_pathv[i], O_RDWR | O_CLOEXEC | O_NOFOLLOW);
+#endif
                 if (guard_fd < 0) {
                     report_necromant("F module boot guard unavailable");
                     continue;
                 }
 
                 off_t guard_offset = line_offset + (off_t)(path - line);
+#ifdef SYN_I915_TEST_INIT
+                if (test_intel) {
+                    char marker[2];
+                    guard_offset = 0;
+                    if (pread(guard_fd, marker, 2, 0) != 2 || memcmp(marker, "/s", 2) != 0) {
+                        report_necromant("F module test iwlwifi.skm quarantined");
+                        close(guard_fd);
+                        continue;
+                    }
+                }
+#endif
                 if (pwrite(guard_fd, "#!", 2, guard_offset) != 2 || fsync(guard_fd) != 0) {
                     report_necromant("F module boot guard write failed");
                     close(guard_fd);
@@ -2339,6 +2365,13 @@ static void load_kernel_modules(bool boot, unsigned added) {
                 // Модуль загружается один раз, супервизор службы ему не нужен
                 pid_t pid = fork();
                 if (!pid) {
+#ifdef SYN_I915_TEST_INIT
+                    if (test_intel) {
+                        execl("/bin/insmod", "insmod", "/boot/nx-i915/iwlwifi.skm", (char *)NULL);
+                        perror("[init] insmod iwlwifi");
+                        _exit(1);
+                    }
+#endif
                     if (syn_module_load_file(path) != 0) {
                         if (errno == ENODEV && !strcmp(path, "/synapse/modules/amd-gpu.skm"))
                             _exit(2);
