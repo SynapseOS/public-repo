@@ -51,6 +51,8 @@ void progress_update(struct download_progress *, uint64_t, int);
 #define PACKAGE_LIMIT (256 * 1024 * 1024)
 struct file {
     char path[512], hash[65], target[512];
+    // Прежний путь конфигурации, пусто без переноса
+    char migrate[160];
     uint64_t size;
     unsigned mode;
     int config, type;

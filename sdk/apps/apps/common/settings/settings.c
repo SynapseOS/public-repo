@@ -171,6 +171,76 @@ static int make_path(struct settings *s, const char *file, char *out, size_t cap
     }
     return 0;
 }
+// Каталог настроек SynapseOS, прежний /etc/settings.ini остаётся ссылкой для старых программ
+#define SYS_DIR "/synapse/s"
+#define SYS_NEW SYS_DIR "/settings.ini"
+
+// Проверить, что путь указывает на обычный файл, а не на ссылку
+static bool regular_file(const char *path) {
+    struct stat st;
+    return lstat(path, &st) == 0 && S_ISREG(st.st_mode);
+}
+
+// Выбрать файл настроек для чтения
+// Новый путь используется, если он уже есть или старого файла нет
+static int current_path(struct settings *s, char *out, size_t cap) {
+    char old[1024];
+
+    if (make_path(s, SYS_NEW, out, cap) || make_path(s, SYS, old, sizeof(old))) {
+        return -1;
+    }
+
+    if (!regular_file(out) && regular_file(old)) {
+        snprintf(out, cap, "%s", old);
+    }
+
+    return 0;
+}
+
+// Перенести настройки в новый каталог перед записью
+// Старый путь становится ссылкой, при неудаче переноса запись идёт в старый файл
+static int migrate_path(struct settings *s, char *out, size_t cap) {
+    char old[1024], dir[1024];
+
+    if (make_path(s, SYS_NEW, out, cap) || make_path(s, SYS, old, sizeof(old)) ||
+        make_path(s, "/synapse", dir, sizeof(dir))) {
+        return -1;
+    }
+
+    if (regular_file(out)) {
+        return 0;
+    }
+
+    bool ready = mkdir(dir, 0755) == 0 || errno == EEXIST;
+
+    if (ready && make_path(s, SYS_DIR, dir, sizeof(dir)) == 0) {
+        ready = mkdir(dir, 0755) == 0 || errno == EEXIST;
+    }
+
+    if (!regular_file(old)) {
+        if (!ready) {
+            snprintf(out, cap, "%s", old);
+        }
+
+        return 0;
+    }
+
+    if (!ready || rename(old, out) != 0) {
+        snprintf(out, cap, "%s", old);
+        return 0;
+    }
+
+    // Относительная ссылка верна и для образа, собранного в отдельном каталоге
+    if (symlink("../synapse/s/settings.ini", old) != 0) {
+        // Без ссылки старые программы не найдут настройки, возвращаем файл на место
+        if (rename(out, old) == 0) {
+            snprintf(out, cap, "%s", old);
+        }
+    }
+
+    return 0;
+}
+
 static char *trim(char *p) {
     while (isspace((unsigned char)*p)) {
         ++p;
@@ -330,7 +400,7 @@ int settings_load(struct settings *s, const char *root) {
     }
     for (int f = 0; f < 1; ++f) {
         char path[1024];
-        if (make_path(s, files[f], path, sizeof(path))) {
+        if (current_path(s, path, sizeof(path))) {
             return -1;
         }
         char *raw = read_file(path, &s->exists[f], &s->hashes[f]);
@@ -562,6 +632,34 @@ static int stage(const char *path, const char *data, mode_t mode, char *tmp,
     errno = saved;
     return result;
 }
+// Открытая копия режима экрана для композитора пользовательского сеанса
+#define DISPLAY_PUBLIC SYS_DIR "/display.ini"
+
+// Записать разрешение экрана в файл, доступный на чтение без прав root
+// Основной INI закрыт режимом 0600, поэтому композитор сеанса его не видит
+static void publish_display(struct settings *s) {
+    int index = settings_find("Display", "Resolution");
+    char path[1024], tmp[1040], text[SETTINGS_VALUE + 32];
+
+    if (index < 0 || make_path(s, DISPLAY_PUBLIC, path, sizeof(path))) {
+        return;
+    }
+
+    int length = snprintf(text, sizeof(text), "[Display]\nResolution= %s\n", s->values[index]);
+
+    if (length <= 0 || (size_t)length >= sizeof(text)) {
+        return;
+    }
+
+    if (stage(path, text, 0644, tmp, sizeof(tmp))) {
+        return;
+    }
+
+    if (rename(tmp, path)) {
+        unlink(tmp);
+    }
+}
+
 int settings_save(struct settings *s) {
     char path[2][1024], tmp[2][1040] = {{0}}, backup[1050];
     char *raw[2] = {0}, *output[2] = {0};
@@ -575,7 +673,7 @@ int settings_save(struct settings *s) {
     }
     for (int f = 0; f < 1; ++f) {
         if (touched[f]) {
-            if (make_path(s, files[f], path[f], sizeof(path[f]))) {
+            if (migrate_path(s, path[f], sizeof(path[f]))) {
                 goto fail;
             }
             struct stat st;
@@ -644,6 +742,7 @@ int settings_save(struct settings *s) {
     }
     memset(s->changed, 0, sizeof(s->changed));
     s->error[0] = 0;
+    publish_display(s);
     return 0;
 fail:
     {

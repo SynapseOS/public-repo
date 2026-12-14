@@ -5,7 +5,7 @@
 // Работа с путями, метаданными, JSON и контрольными суммами
 // Подсистема: пакетный менеджер setup
 // Первое изменение в истории Git: 11.10.2026
-// Последнее изменение: 03.12.2026
+// Последнее изменение: 14.12.2026
 // Доступ: общедоступный
 
 #include "setup.h"
@@ -508,7 +508,7 @@ struct package *parse_manifest(struct json *j, int t, enum package_origin origin
         }
 
         struct file *f = p->files + p->nfile++;
-        object_fields(j, k, "|path||type||size||sha256||mode||config||target|");
+        object_fields(j, k, "|path||type||size||sha256||mode||config||target||migrate_from|");
         jstr(j, k, "path", f->path, sizeof f->path);
         char type[32];
         jstr(j, k, "type", type, sizeof type);
@@ -519,11 +519,13 @@ struct package *parse_manifest(struct json *j, int t, enum package_origin origin
              strncmp(f->path, "lib/", 4) && strncmp(f->path, "synapse/modules/", 16) && strcmp(f->path, "lib64/ld-linux-x86-64.so.2") &&
              strncmp(f->path, "usr/share/", 10) && strncmp(f->path, "usr/lib/", 8) &&
              strncmp(f->path, "usr/include/", 12) &&
-             strncmp(f->path, "usr/libexec/", 12) && strncmp(f->path, "etc/", 4))) {
+             strncmp(f->path, "usr/libexec/", 12) && strncmp(f->path, "etc/", 4) &&
+             strncmp(f->path, "synapse/s/", 10))) {
             fail("forbidden package path %s", f->path);
         }
         if (!strncmp(f->path, "etc/setup/", 10) ||
             !strcmp(f->path, "etc/settings.ini") ||
+            !strcmp(f->path, "synapse/s/settings.ini") || !strcmp(f->path, "synapse/s/display.ini") ||
             !strncmp(f->path, "etc/dropbear/", 13) || !strcmp(f->path, "etc/shadow") ||
             !strcmp(f->path, "etc/passwd") ||
             !strcmp(f->path, "usr/share/setup/catalog.json") ||
@@ -563,9 +565,24 @@ struct package *parse_manifest(struct json *j, int t, enum package_origin origin
         }
         f->config = conf;
         if (!conf && !strcmp(f->path, "etc/sudoers")) fail("sudoers must be a configuration file");
-        if (conf && strncmp(f->path, "etc/", 4)) {
-            fail("config outside etc");
+        // Свои настройки SynapseOS хранятся в synapse/s, остальные в etc
+        if (conf && strncmp(f->path, "etc/", 4) && strncmp(f->path, "synapse/s/", 10)) {
+            fail("config outside etc and synapse/s");
         }
+        // Перенос разрешён только для обычного файла конфигурации из etc или synapse/s
+        if (json_get(j, k, "migrate_from") >= 0) {
+            jstr(j, k, "migrate_from", f->migrate, sizeof f->migrate);
+
+            if (!conf || strcmp(type, "file") || !safe_path(f->migrate) || !strcmp(f->migrate, f->path) ||
+                (strncmp(f->migrate, "etc/", 4) && strncmp(f->migrate, "synapse/s/", 10)) ||
+                !strncmp(f->migrate, "etc/setup/", 10) || !strncmp(f->migrate, "etc/dropbear/", 13) ||
+                !strcmp(f->migrate, "etc/settings.ini") || !strcmp(f->migrate, "etc/shadow") ||
+                !strcmp(f->migrate, "etc/passwd") || !strcmp(f->migrate, "etc/sudoers") ||
+                !strcmp(f->migrate, "synapse/s/settings.ini") || !strcmp(f->migrate, "synapse/s/display.ini")) {
+                fail("invalid migrate_from for %s", f->path);
+            }
+        }
+
         if (!strcmp(type, "file")) {
             f->type = 0;
         } else if (!strcmp(type, "directory")) {

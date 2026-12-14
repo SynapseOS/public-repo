@@ -21,6 +21,8 @@ struct operation {
     char relative[512], stage[4096], backup[4096];
     unsigned old_mode, mode;
     int had_old, remove, directory;
+    // Прежний путь конфигурации, содержимое которого переносится в это место
+    char migrate[160];
 };
 int transaction_started;
 static struct operation *ops;
@@ -1511,6 +1513,28 @@ void transact(void) {
             path(full, relative);
             struct stat st;
             int exists = !lstat(full, &st);
+            // Перенос конфигурации: нового файла нет, старый есть и не принадлежит чужому пакету
+            // Обе операции идут через резервные копии транзакции, откат возвращает старый файл
+            if (!exists && f->config && !f->type && f->migrate[0]) {
+                char old_full[4096];
+                struct stat old_st;
+                int old_package = old_owner(f->migrate);
+                path(old_full, f->migrate);
+
+                if (!lstat(old_full, &old_st) && S_ISREG(old_st.st_mode) &&
+                    (old_package < 0 || !strcmp(installed[old_package]->name, p->name))) {
+                    struct operation *moved = add(relative);
+                    moved->mode = old_st.st_mode & 0777;
+                    snprintf(moved->migrate, sizeof moved->migrate, "%s", f->migrate);
+                    snprintf(moved->stage, sizeof moved->stage, "%s/migrate%d", txn, nops);
+                    struct operation *removed = add(f->migrate);
+                    removed->remove = 1;
+                    required += 2 * (uint64_t)old_st.st_size;
+                    fprintf(stderr, "Migrate config %s -> %s\n", f->migrate, f->path);
+                    continue;
+                }
+            }
+
             if (exists && f->config && sudo_path(relative) && !sudo_metadata(f, &st))
                 fail("review permissions and ownership of existing sudo configuration: %s", relative);
             if (exists && ((f->type && !S_ISDIR(st.st_mode)) ||
@@ -1613,6 +1637,19 @@ void transact(void) {
                 }
                 fail("inspect removal");
             }
+            // Старый путь уже удаляется операцией переноса конфигурации
+            int planned = 0;
+            for (int n = 0; n < nops; n++) {
+                if (!strcmp(ops[n].relative, f->path)) {
+                    planned = 1;
+                    break;
+                }
+            }
+
+            if (planned) {
+                continue;
+            }
+
             if (f->config) {
                 sha_file(full, h);
                 if (strcmp(h, f->hash)) {
@@ -1678,6 +1715,15 @@ void transact(void) {
         char next_config[4096];
         snprintf(next_config, sizeof next_config, "%s/limine.next", txn);
         write_bytes(next_config, boot_config, boot_config_len, 0644);
+    }
+
+    // Содержимое переносимых конфигураций копируется в транзакцию до изменения системы
+    for (int i = 0; i < nops; i++) {
+        if (ops[i].migrate[0]) {
+            char source[4096];
+            path(source, ops[i].migrate);
+            copy_file(source, ops[i].stage, 0600, 1);
+        }
     }
 
     for (int i = 0; i < nchosen; i++) {
