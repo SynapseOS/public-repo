@@ -4,13 +4,17 @@
 // Описание: Показывать меню, работающие окна и часы на нижней панели
 // Подсистема: графическая оболочка
 // Первое изменение: 28.10.2026
-// Последнее изменение: 08.12.2026
+// Последнее изменение: 14.12.2026
 // Доступ: общедоступный
 
 #define _GNU_SOURCE
 #define _DEFAULT_SOURCE
 #define _POSIX_C_SOURCE 200809L
 
+#include <net/if.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <cairo.h>
 #include <dirent.h>
 #include <limits.h>
@@ -28,6 +32,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
@@ -86,6 +91,22 @@ static struct {
     bool keyboard_available;
     pid_t keyboard_pid;
     int last_minute;
+    // Есть ли поднятый сетевой интерфейс с каналом, обновляется раз в секунду
+    bool network_link;
+    // Текущая группа раскладки клавиатуры и их число, 0 групп значит неизвестно
+    int layout_group;
+    int layout_total;
+    // Заряд батареи: процент, зарядка, критический заряд, устройство найдено
+    int battery_percent;
+    bool battery_charging;
+    bool battery_critical;
+    bool battery_known;
+    // Громкость системы и момент, до которого показывать её значение
+    int volume_percent;
+    bool volume_muted;
+    bool volume_known;
+    time_t volume_poll;
+    time_t volume_osd_until;
     int theme;
     int panel_height;
     time_t wallpaper_mtime;
@@ -103,7 +124,7 @@ enum {
     PANEL_MENU_ICON_SIZE = 24,
     PANEL_DESKTOP_WIDTH = 36,
     PANEL_CLOCK_WIDTH = 118,
-    PANEL_TRAY_WIDTH = 104,
+    PANEL_TRAY_WIDTH = 148,
     PANEL_KEYBOARD_WIDTH = 40,
     PANEL_RECORDING_WIDTH = 58,
 };
@@ -875,6 +896,276 @@ static void draw_button(cairo_t *context, int x, int width, const char *label, b
     cairo_restore(context);
 }
 
+// Проверить флаги одного интерфейса: он включён и канал поднят
+static bool interface_has_link(int fd, const char *name) {
+    struct ifreq request = {0};
+
+    if (strlen(name) >= sizeof(request.ifr_name)) {
+        return false;
+    }
+
+    strcpy(request.ifr_name, name);
+
+    if (ioctl(fd, SIOCGIFFLAGS, &request) != 0 || (request.ifr_flags & IFF_LOOPBACK) != 0) {
+        return false;
+    }
+
+    return (request.ifr_flags & IFF_UP) != 0 && (request.ifr_flags & IFF_RUNNING) != 0;
+}
+
+// Узнать, есть ли хотя бы один сетевой интерфейс с поднятым каналом
+// Список с адресами не подходит: интерфейс пропадает из него при обрыве канала
+static bool network_has_link(void) {
+    static const char *fallback[] = {"eth0", "eth1", "wlan0", "usb0"};
+    int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    bool link = false;
+
+    if (fd < 0) {
+        return false;
+    }
+
+    for (unsigned index = 1; index <= 16 && !link; index++) {
+        char name[IF_NAMESIZE];
+
+        if (if_indextoname(index, name) != NULL) {
+            link = interface_has_link(fd, name);
+        }
+    }
+
+    for (size_t index = 0; index < sizeof(fallback) / sizeof(fallback[0]) && !link; index++) {
+        link = interface_has_link(fd, fallback[index]);
+    }
+
+    close(fd);
+    return link;
+}
+
+// Разобрать снимок батареи, который публикует power-модуль ядра
+// Устройство отдаёт текст " State N, ... Capacity N ..." и "Design Capacity N"
+static bool battery_status(int *percent, bool *charging, bool *critical) {
+    DIR *devices = opendir("/dev");
+
+    if (devices == NULL) {
+        return false;
+    }
+
+    char path[PATH_MAX];
+    bool found = false;
+    struct dirent *entry;
+
+    while ((entry = readdir(devices)) != NULL) {
+        if (strncmp(entry->d_name, "power-acpi_battery-", 19) == 0) {
+            snprintf(path, sizeof(path), "/dev/%s", entry->d_name);
+            found = true;
+            break;
+        }
+    }
+
+    closedir(devices);
+
+    if (!found) {
+        return false;
+    }
+
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+
+    if (fd < 0) {
+        return false;
+    }
+
+    char text[1024];
+    ssize_t count = read(fd, text, sizeof(text) - 1);
+    close(fd);
+
+    if (count <= 0) {
+        return false;
+    }
+
+    text[count] = 0;
+
+    unsigned state = 0, capacity = 0, design = 0, last_full = 0;
+    const char *field;
+
+    if ((field = strstr(text, " State ")) != NULL) {
+        sscanf(field, " State %u", &state);
+    }
+    if ((field = strstr(text, " Capacity ")) != NULL) {
+        sscanf(field, " Capacity %u", &capacity);
+    }
+    if ((field = strstr(text, "Design Capacity ")) != NULL) {
+        sscanf(field, "Design Capacity %u", &design);
+    }
+    if ((field = strstr(text, "Last Full Charge ")) != NULL) {
+        sscanf(field, "Last Full Charge %u", &last_full);
+    }
+
+    unsigned denominator = last_full != 0 ? last_full : design;
+
+    if (denominator == 0) {
+        return false;
+    }
+
+    unsigned value = capacity * 100 / denominator;
+
+    if (value > 100) {
+        value = 100;
+    }
+
+    *percent = (int)value;
+    *charging = (state & 2) != 0;
+    *critical = (state & 4) != 0;
+    return true;
+}
+
+// Запустить pactl с аргументами и вернуть первую строку вывода, NULL при ошибке
+static char *pactl_output(const char *arguments) {
+    char command[160];
+
+    if (snprintf(command, sizeof(command), "/bin/pactl %s 2>/dev/null", arguments) >=
+        (int)sizeof(command)) {
+        return NULL;
+    }
+
+    FILE *pipe = popen(command, "r");
+
+    if (pipe == NULL) {
+        return NULL;
+    }
+
+    char *output = malloc(512);
+
+    if (output == NULL) {
+        pclose(pipe);
+        return NULL;
+    }
+
+    if (fgets(output, 512, pipe) == NULL) {
+        free(output);
+        pclose(pipe);
+        return NULL;
+    }
+
+    pclose(pipe);
+    return output;
+}
+
+// Выполнить pactl с аргументами без разбора вывода
+static bool pactl_run(const char *arguments) {
+    char command[160];
+
+    if (snprintf(command, sizeof(command), "/bin/pactl %s >/dev/null 2>&1", arguments) >=
+        (int)sizeof(command)) {
+        return false;
+    }
+
+    FILE *pipe = popen(command, "r");
+
+    if (pipe == NULL) {
+        return false;
+    }
+
+    int status = pclose(pipe);
+    return status != -1 && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
+// Прочитать общую громкость: ядерный /proc/audio-settings или PulseAudio
+static bool volume_status(int *percent, bool *muted) {
+    char device[64];
+    int gain = -1, mute = -1;
+    FILE *settings = fopen("/proc/audio-settings", "r");
+
+    if (settings != NULL) {
+        if (fscanf(settings, "%63s %d %d", device, &gain, &mute) == 3 &&
+            gain >= 0 && gain <= 100) {
+            fclose(settings);
+            *percent = gain;
+            *muted = mute != 0;
+            return true;
+        }
+
+        fclose(settings);
+    }
+
+    char *volume = pactl_output("get-sink-volume @DEFAULT_SINK@");
+
+    if (volume == NULL) {
+        return false;
+    }
+
+    char *percent_mark = strchr(volume, '%');
+    int parsed = -1;
+
+    if (percent_mark != NULL) {
+        char *start = percent_mark;
+
+        while (start > volume && start[-1] >= '0' && start[-1] <= '9') {
+            start--;
+        }
+
+        parsed = atoi(start);
+    }
+
+    free(volume);
+
+    if (parsed < 0 || parsed > 100) {
+        return false;
+    }
+
+    char *mute_text = pactl_output("get-sink-mute @DEFAULT_SINK@");
+    *muted = mute_text != NULL && strstr(mute_text, "yes") != NULL;
+    free(mute_text);
+    *percent = parsed;
+    return true;
+}
+
+// Применить общую громкость и состояние mute
+static bool volume_apply(int percent, bool muted) {
+    FILE *settings = fopen("/proc/audio-settings", "r");
+
+    if (settings != NULL) {
+        char device[64] = "auto";
+        int gain, mute;
+
+        if (fscanf(settings, "%63s %d %d", device, &gain, &mute) != 3) {
+            strcpy(device, "auto");
+        }
+
+        fclose(settings);
+
+        char line[128];
+        int length = snprintf(line, sizeof(line), "%s %d %d\n", device, percent,
+            muted ? 1 : 0);
+        int fd = open("/proc/audio-settings", O_WRONLY | O_CLOEXEC);
+
+        if (fd < 0 || length < 0 || write(fd, line, (size_t)length) != length) {
+            if (fd >= 0) {
+                close(fd);
+            }
+            return false;
+        }
+
+        close(fd);
+        return true;
+    }
+
+    char arguments[128];
+    int length = snprintf(arguments, sizeof(arguments),
+        "set-sink-volume @DEFAULT_SINK@ %d%%", percent);
+
+    if (length < 0 || length >= (int)sizeof(arguments) || !pactl_run(arguments)) {
+        return false;
+    }
+
+    length = snprintf(arguments, sizeof(arguments), "set-sink-mute @DEFAULT_SINK@ %s",
+        muted ? "mute" : "unmute");
+
+    if (length < 0 || length >= (int)sizeof(arguments)) {
+        return false;
+    }
+
+    return pactl_run(arguments);
+}
+
 // Нарисовать состояние сети, звука и раскладки
 static void draw_system_tray(cairo_t *context, int x) {
     const struct panel_palette *colors = &palettes[panel.theme];
@@ -884,12 +1175,24 @@ static void draw_system_tray(cairo_t *context, int x) {
     cairo_set_line_cap(context, CAIRO_LINE_CAP_ROUND);
     cairo_new_path(context);
 
+    // Без канала значок сети бледнеет и перечёркивается
+    if (!panel.network_link) {
+        cairo_set_source_rgba(context, colors->text.red, colors->text.green, colors->text.blue, 0.35);
+    }
+
     cairo_arc(context, x + 18, center + 3, 10, 3.70, 5.72);
     cairo_stroke(context);
     cairo_arc(context, x + 18, center + 3, 6, 3.70, 5.72);
     cairo_stroke(context);
     cairo_arc(context, x + 18, center + 7, 1.7, 0.0, 6.2831853);
     cairo_fill(context);
+
+    if (!panel.network_link) {
+        set_panel_color(context, colors->text);
+        cairo_move_to(context, x + 9, center + 9);
+        cairo_line_to(context, x + 27, center - 9);
+        cairo_stroke(context);
+    }
 
     cairo_move_to(context, x + 40, center - 3);
     cairo_line_to(context, x + 44, center - 3);
@@ -902,11 +1205,111 @@ static void draw_system_tray(cairo_t *context, int x) {
     cairo_arc(context, x + 49, center, 6, -0.85, 0.85);
     cairo_stroke(context);
 
+    static const char *layout_names[] = {"en", "ru"};
     const char *layout = "en/ru";
+    char layout_label[16];
+
+    if (panel.layout_total > 0) {
+        if (panel.layout_group >= 0 &&
+            panel.layout_group < (int)(sizeof(layout_names) / sizeof(layout_names[0]))) {
+            layout = layout_names[panel.layout_group];
+        } else {
+            snprintf(layout_label, sizeof(layout_label), "?%d", panel.layout_group + 1);
+            layout = layout_label;
+        }
+    }
+
     cairo_select_font_face(context, "DejaVu Sans Mono", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
     cairo_set_font_size(context, 13);
     cairo_move_to(context, x + 60, center + 5);
     cairo_show_text(context, layout);
+
+    if (panel.battery_known) {
+        double level = panel.battery_percent / 100.0;
+        bool warn = panel.battery_critical || panel.battery_percent < 20;
+
+        set_panel_color(context, warn || panel.battery_charging ? colors->accent : colors->text);
+        cairo_set_line_width(context, 1.2);
+        cairo_rectangle(context, x + 82, center - 5.5, 18, 11);
+        cairo_stroke(context);
+        cairo_rectangle(context, x + 100, center - 2, 3, 4);
+        cairo_fill(context);
+
+        if (level > 0) {
+            double fill_width = 16.0 * level;
+
+            if (fill_width < 2.0) {
+                fill_width = 2.0;
+            }
+
+            cairo_rectangle(context, x + 83, center - 4, fill_width, 8);
+            cairo_fill(context);
+        }
+
+        if (panel.battery_charging) {
+            cairo_move_to(context, x + 89, center - 6);
+            cairo_line_to(context, x + 85, center + 1);
+            cairo_line_to(context, x + 89, center + 1);
+            cairo_line_to(context, x + 86, center + 6);
+            cairo_line_to(context, x + 94, center - 1);
+            cairo_line_to(context, x + 90, center - 1);
+            cairo_close_path(context);
+            cairo_fill(context);
+        }
+
+        char percent_text[8];
+        snprintf(percent_text, sizeof(percent_text), "%d%%", panel.battery_percent);
+        cairo_select_font_face(context, "DejaVu Sans Mono", CAIRO_FONT_SLANT_NORMAL,
+            CAIRO_FONT_WEIGHT_NORMAL);
+        cairo_set_font_size(context, 10);
+        cairo_move_to(context, x + 106, center + 3);
+        cairo_show_text(context, percent_text);
+    }
+}
+
+// Показать значение громкости поверх правой части трея после изменения колесом
+static void draw_volume_osd(cairo_t *context, int x) {
+    time_t now = time(NULL);
+
+    if (now >= panel.volume_osd_until) {
+        return;
+    }
+
+    const struct panel_palette *colors = &palettes[panel.theme];
+    double center = panel.height / 2.0;
+
+    set_panel_color(context, colors->background);
+    cairo_rectangle(context, x + 54, 1, PANEL_TRAY_WIDTH - 55, panel.height - 2);
+    cairo_fill(context);
+
+    char text[16];
+
+    if (panel.volume_muted) {
+        snprintf(text, sizeof(text), "MUTE");
+    } else {
+        snprintf(text, sizeof(text), "%d%%", panel.volume_percent);
+    }
+
+    cairo_text_extents_t extents;
+    cairo_select_font_face(context, "DejaVu Sans Mono", CAIRO_FONT_SLANT_NORMAL,
+        CAIRO_FONT_WEIGHT_BOLD);
+    cairo_set_font_size(context, 13);
+    cairo_text_extents(context, text, &extents);
+    cairo_move_to(context, x + 100 - extents.width / 2.0, center + 5);
+    set_panel_color(context, colors->text);
+    cairo_show_text(context, text);
+
+    int bar_width = 56;
+    int filled = panel.volume_muted ? 0 : bar_width * panel.volume_percent / 100;
+
+    cairo_set_line_width(context, 1.0);
+    cairo_rectangle(context, x + 100 - bar_width / 2.0, center + 8, bar_width, 3);
+    cairo_stroke(context);
+
+    if (filled > 0) {
+        cairo_rectangle(context, x + 100 - bar_width / 2.0, center + 8, filled, 3);
+        cairo_fill(context);
+    }
 }
 
 // Освободить загруженный значок перед обновлением или выходом
@@ -1117,6 +1520,7 @@ static void panel_draw(void) {
     }
 
     draw_system_tray(context, tray_x);
+    draw_volume_osd(context, tray_x);
     if (panel.keyboard_available) {
         draw_button(context, keyboard_x, PANEL_KEYBOARD_WIDTH, "123", false, NULL, NULL);
     }
@@ -1163,7 +1567,89 @@ static void panel_draw(void) {
     wl_surface_commit(panel.surface);
 }
 
+// Попросить композитор текущее состояние раскладки или переключить её
+// Команда 'g' читает группу, 'n' переключает на следующую и отвечает "группа всего"
+static bool layout_request(char command, int *group, int *total) {
+    const char *runtime = getenv("XDG_RUNTIME_DIR");
+    struct sockaddr_un address = {.sun_family = AF_UNIX};
+
+    if (runtime == NULL) {
+        return false;
+    }
+
+    int length = snprintf(address.sun_path, sizeof(address.sun_path),
+        "%s/synapse-layout.sock", runtime);
+
+    if (length < 0 || (size_t)length >= sizeof(address.sun_path)) {
+        return false;
+    }
+
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+
+    if (fd < 0) {
+        return false;
+    }
+
+    struct timeval timeout = {.tv_sec = 0, .tv_usec = 200000};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
+
+    char reply[32];
+    ssize_t count = -1;
+    bool sent = connect(fd, (const struct sockaddr *)&address, sizeof(address)) == 0 &&
+        send(fd, &command, 1, MSG_NOSIGNAL) == 1;
+
+    if (sent) {
+        count = read(fd, reply, sizeof(reply) - 1);
+    }
+
+    close(fd);
+
+    if (count <= 0) {
+        return false;
+    }
+
+    reply[count] = 0;
+    int parsed_group, parsed_total;
+    if (sscanf(reply, "%d %d", &parsed_group, &parsed_total) != 2 || parsed_total < 1) {
+        return false;
+    }
+
+    *group = parsed_group;
+    *total = parsed_total;
+    return true;
+}
+
 // Запустить приложение из кнопки панели
+// Переключить меню через сокет его службы без запуска отдельной программы
+// При недоступной службе вызывающий запускает synapse-menuctl как раньше
+static bool panel_toggle_menu(void) {
+    const char *runtime = getenv("XDG_RUNTIME_DIR");
+    struct sockaddr_un address = {.sun_family = AF_UNIX};
+
+    if (runtime == NULL) {
+        return false;
+    }
+
+    int length = snprintf(address.sun_path, sizeof(address.sun_path), "%s/synapse-desktop-menu", runtime);
+
+    if (length < 0 || (size_t)length >= sizeof(address.sun_path)) {
+        return false;
+    }
+
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+
+    if (fd < 0) {
+        return false;
+    }
+
+    const char command = 'T';
+    bool sent = connect(fd, (const struct sockaddr *)&address, sizeof(address)) == 0 &&
+        send(fd, &command, sizeof(command), MSG_NOSIGNAL) == 1;
+    close(fd);
+    return sent;
+}
+
 static void panel_launch(const char *path, const char *argument) {
     char *const args[] = {(char *)path, (char *)argument, NULL};
     pid_t child;
@@ -1187,6 +1673,10 @@ static void toggle_keyboard(void) {
     }
 }
 
+static void volume_scroll(int delta);
+static void volume_toggle_mute(void);
+static bool pointer_over_sound(void);
+
 // Обработать кнопку мыши на панели
 static void pointer_button(void *data, struct wl_pointer *pointer, uint32_t serial,
     uint32_t time, uint32_t button, uint32_t state) {
@@ -1194,6 +1684,11 @@ static void pointer_button(void *data, struct wl_pointer *pointer, uint32_t seri
     (void)pointer;
     (void)serial;
     (void)time;
+
+    if (button == 0x112 && state == WL_POINTER_BUTTON_STATE_PRESSED && pointer_over_sound()) {
+        volume_toggle_mute();
+        return;
+    }
 
     if (button != 0x110 || state != WL_POINTER_BUTTON_STATE_PRESSED) {
         return;
@@ -1230,6 +1725,7 @@ static void pointer_button(void *data, struct wl_pointer *pointer, uint32_t seri
         return;
     }
     if (panel.pointer_surface != panel.surface) return;
+    int tray_left = panel.width - PANEL_DESKTOP_WIDTH - PANEL_CLOCK_WIDTH - PANEL_TRAY_WIDTH;
     if (panel.pointer_x >= panel.width - PANEL_DESKTOP_WIDTH) {
         bool restore = false;
         struct panel_window *previous_focus = NULL;
@@ -1249,13 +1745,34 @@ static void pointer_button(void *data, struct wl_pointer *pointer, uint32_t seri
             zwlr_foreign_toplevel_handle_v1_activate(previous_focus->handle, panel.seat);
         }
         panel.dirty = true;
+    } else if (panel.pointer_x >= panel.width - PANEL_DESKTOP_WIDTH - PANEL_CLOCK_WIDTH &&
+        panel.pointer_x < panel.width - PANEL_DESKTOP_WIDTH) {
+        panel_launch("/bin/synapse-desktop", "--subsystem=Дата и время");
+    } else if (panel.pointer_x >= tray_left && panel.pointer_x < tray_left + PANEL_TRAY_WIDTH) {
+        int icon = panel.pointer_x - tray_left;
+        if (icon < 34) {
+            panel_launch("/bin/synapse-desktop", "--subsystem=wifi");
+        } else if (icon < 56) {
+            panel_launch("/bin/synapse-desktop", "--subsystem=Звук");
+        } else if (icon < 82) {
+            int group, total;
+            if (layout_request('n', &group, &total)) {
+                panel.layout_group = group;
+                panel.layout_total = total;
+                panel.dirty = true;
+            }
+        } else if (panel.battery_known) {
+            panel_launch("/bin/synapse-desktop", "--subsystem=Электропитание");
+        }
     } else if (panel.keyboard_available &&
         panel.pointer_x >= panel.width - PANEL_DESKTOP_WIDTH - PANEL_CLOCK_WIDTH -
         PANEL_TRAY_WIDTH - PANEL_KEYBOARD_WIDTH &&
         panel.pointer_x < panel.width - PANEL_DESKTOP_WIDTH - PANEL_CLOCK_WIDTH - PANEL_TRAY_WIDTH) {
         toggle_keyboard();
     } else if (panel.pointer_x < PANEL_MENU_WIDTH) {
-        panel_launch("/bin/synapse-menuctl", NULL);
+        if (!panel_toggle_menu()) {
+            panel_launch("/bin/synapse-menuctl", NULL);
+        }
     } else if (panel.pointer_x < PANEL_LAUNCHERS_WIDTH) {
         static const char *pinned_commands[PANEL_PIN_COUNT] = {
             "/bin/synapse-files", "/bin/synapse-store", "/bin/weston-terminal", "/bin/synapse-desktop"
@@ -1321,13 +1838,76 @@ static void pointer_leave(void *data, struct wl_pointer *pointer, uint32_t seria
 }
 
 // Игнорировать прокрутку над кнопками панели
+// Сдвинуть общую громкость на delta процентов и показать результат
+static void volume_scroll(int delta) {
+    if (!panel.volume_known || delta == 0) {
+        return;
+    }
+
+    int percent = panel.volume_percent + delta;
+
+    if (percent < 0) {
+        percent = 0;
+    } else if (percent > 100) {
+        percent = 100;
+    }
+
+    if (percent == panel.volume_percent) {
+        return;
+    }
+
+    if (!volume_apply(percent, panel.volume_muted)) {
+        return;
+    }
+
+    panel.volume_percent = percent;
+    panel.volume_osd_until = time(NULL) + 2;
+    panel.dirty = true;
+}
+
+// Переключить mute и показать результат на панели
+static void volume_toggle_mute(void) {
+    if (!panel.volume_known) {
+        return;
+    }
+
+    if (!volume_apply(panel.volume_percent, !panel.volume_muted)) {
+        return;
+    }
+
+    panel.volume_muted = !panel.volume_muted;
+    panel.volume_osd_until = time(NULL) + 2;
+    panel.dirty = true;
+}
+
+// Проверить, что указатель находится над значком звука в трее
+static bool pointer_over_sound(void) {
+    int tray_left = panel.width - PANEL_DESKTOP_WIDTH - PANEL_CLOCK_WIDTH - PANEL_TRAY_WIDTH;
+    int icon = panel.pointer_x - tray_left;
+
+    return panel.pointer_surface == panel.surface && icon >= 34 && icon < 56;
+}
+
 static void pointer_axis(void *data, struct wl_pointer *pointer, uint32_t time,
     uint32_t axis, wl_fixed_t value) {
     (void)data;
     (void)pointer;
     (void)time;
-    (void)axis;
-    (void)value;
+
+    if (axis != 0 || value == 0 || !pointer_over_sound()) {
+        return;
+    }
+
+    // Прокрутка вверх увеличивает громкость, один щелчок колеса около 5%
+    int delta = -wl_fixed_to_int(value) / 2;
+
+    if (delta > 10) {
+        delta = 10;
+    } else if (delta < -10) {
+        delta = -10;
+    }
+
+    volume_scroll(delta);
 }
 
 static const struct wl_pointer_listener pointer_listener = {
@@ -1682,6 +2262,52 @@ int main(void) {
             continue;
         }
         last_inspection = now;
+        bool link = network_has_link();
+
+        if (link != panel.network_link) {
+            panel.network_link = link;
+            panel.dirty = true;
+        }
+
+        int layout_group, layout_total;
+        if (layout_request('g', &layout_group, &layout_total) &&
+            (layout_group != panel.layout_group || layout_total != panel.layout_total)) {
+            panel.layout_group = layout_group;
+            panel.layout_total = layout_total;
+            panel.dirty = true;
+        }
+
+        int battery_percent;
+        bool battery_charging, battery_critical;
+
+        if (battery_status(&battery_percent, &battery_charging, &battery_critical)) {
+            if (!panel.battery_known || battery_percent != panel.battery_percent ||
+                battery_charging != panel.battery_charging ||
+                battery_critical != panel.battery_critical) {
+                panel.battery_percent = battery_percent;
+                panel.battery_charging = battery_charging;
+                panel.battery_critical = battery_critical;
+                panel.battery_known = true;
+                panel.dirty = true;
+            }
+        }
+
+        // Через pactl опрашиваем не чаще раза в 5 секунд, /proc/audio-settings дешевле
+        if (access("/proc/audio-settings", R_OK) == 0 || now - panel.volume_poll >= 5) {
+            int volume_percent;
+            bool volume_muted;
+
+            if (volume_status(&volume_percent, &volume_muted) &&
+                (volume_percent != panel.volume_percent || volume_muted != panel.volume_muted)) {
+                panel.volume_percent = volume_percent;
+                panel.volume_muted = volume_muted;
+                panel.volume_known = true;
+                panel.dirty = true;
+            }
+
+            panel.volume_poll = now;
+        }
+
         bool desktop_changed = scan_desktop();
         int theme = read_theme();
         if (theme != panel.theme) {

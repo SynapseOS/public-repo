@@ -202,6 +202,255 @@ if ! grep -q 'wlr_scene_node_set_enabled(&view->scene_tree->node, false);' "$sou
 PATCH
 fi
 
+if ! grep -q 'synapse-layout.sock' "$source/src/server.c"; then
+	patch --batch --fuzz=0 -d "$source" -p1 <<'PATCH'
+--- a/src/server.c	2026-12-14 16:19:28.384152225 +0300
++++ b/src/server.c	2026-12-14 17:12:57.832815008 +0300
+@@ -4,6 +4,14 @@
+ #include <signal.h>
+ #include <string.h>
+ #include <sys/wait.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <stdlib.h>
++#include <sys/socket.h>
++#include <sys/un.h>
++#include <unistd.h>
++#include <wlr/types/wlr_keyboard.h>
++#include <wlr/types/wlr_keyboard_group.h>
+ #include <wlr/backend/headless.h>
+ #include <wlr/backend/multi.h>
+ #include <wlr/render/allocator.h>
+@@ -142,6 +150,210 @@
+ 	return 0;
+ }
+ 
++// Сокет состояния раскладки для synapse-panel: 'g' читает группу, 'n' переключает
++struct layout_client {
++	int fd;
++	struct server *server;
++	struct wl_event_source *source;
++};
++
++static int layout_socket = -1;
++static struct wl_event_source *layout_accept_source;
++
++static void
++layout_client_destroy(struct layout_client *client)
++{
++	if (client->source != NULL) {
++		wl_event_source_remove(client->source);
++	}
++	if (client->fd >= 0) {
++		close(client->fd);
++	}
++	free(client);
++}
++
++// Ответить панели текущей группой и числом раскладок
++static void
++layout_client_respond(struct layout_client *client, char command)
++{
++	struct server *server = client->server;
++	struct wlr_keyboard_group *group = server->seat.keyboard_group;
++	uint32_t layouts = 1;
++	xkb_layout_index_t current = 0;
++
++	if (group != NULL && group->keyboard.keymap != NULL) {
++		layouts = xkb_keymap_num_layouts(group->keyboard.keymap);
++		if (layouts == 0) {
++			layouts = 1;
++		}
++		current = group->keyboard.modifiers.group;
++	}
++
++	if (command == 'n' && layouts > 1 && group != NULL) {
++		keyboard_update_layout(&server->seat, (current + 1) % layouts);
++		current = group->keyboard.modifiers.group;
++	}
++
++	char reply[32];
++	int length = snprintf(reply, sizeof(reply), "%u %u\n",
++		(unsigned)current, layouts);
++	if (length > 0) {
++		ssize_t written = write(client->fd, reply, (size_t)length);
++		(void)written;
++	}
++
++	layout_client_destroy(client);
++}
++
++// Прочитать команду панели и ответить на неё
++static int
++handle_layout_client(int fd, uint32_t mask, void *data)
++{
++	struct layout_client *client = data;
++	(void)fd;
++	(void)mask;
++
++	char command[8];
++	ssize_t count = read(client->fd, command, sizeof(command));
++	if (count < 0) {
++		if (errno == EAGAIN || errno == EINTR) {
++			return 0;
++		}
++		layout_client_destroy(client);
++		return 0;
++	}
++	if (count == 0) {
++		layout_client_destroy(client);
++		return 0;
++	}
++
++	for (ssize_t index = 0; index < count; index++) {
++		if (command[index] == 'g' || command[index] == 'n') {
++			layout_client_respond(client, command[index]);
++			return 0;
++		}
++	}
++	return 0;
++}
++
++// Принять подключение панели к сокету раскладки
++static int
++handle_layout_accept(int fd, uint32_t mask, void *data)
++{
++	struct server *server = data;
++	(void)fd;
++	(void)mask;
++
++	for (;;) {
++		int conn = accept(fd, NULL, NULL);
++		if (conn < 0) {
++			break;
++		}
++
++		int flags = fcntl(conn, F_GETFL, 0);
++		if (flags < 0 || fcntl(conn, F_SETFL, flags | O_NONBLOCK) != 0 ||
++				fcntl(conn, F_SETFD, FD_CLOEXEC) != 0) {
++			close(conn);
++			continue;
++		}
++
++		struct layout_client *client = calloc(1, sizeof(*client));
++		if (client == NULL) {
++			close(conn);
++			break;
++		}
++		client->fd = conn;
++		client->server = server;
++		client->source = wl_event_loop_add_fd(server->wl_event_loop,
++			conn, WL_EVENT_READABLE, handle_layout_client, client);
++		if (client->source == NULL) {
++			layout_client_destroy(client);
++		}
++	}
++	return 0;
++}
++
++// Открыть сокет раскладки в каталоге сеанса пользователя
++static void
++layout_socket_listen(struct server *server)
++{
++	const char *runtime = getenv("XDG_RUNTIME_DIR");
++	union {
++		struct sockaddr_un unix;
++		struct sockaddr generic;
++	} address = {.unix = {.sun_family = AF_UNIX}};
++	size_t runtime_length = runtime == NULL ? 0 : strlen(runtime);
++
++	if (runtime == NULL ||
++			runtime_length + sizeof("/synapse-layout.sock") - 1 >=
++			sizeof(address.unix.sun_path)) {
++		return;
++	}
++
++	memcpy(address.unix.sun_path, runtime, runtime_length);
++	memcpy(address.unix.sun_path + runtime_length, "/synapse-layout.sock",
++		sizeof("/synapse-layout.sock"));
++
++	layout_socket = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
++	if (layout_socket < 0) {
++		return;
++	}
++
++	int flags = fcntl(layout_socket, F_GETFL, 0);
++	if (flags < 0 || fcntl(layout_socket, F_SETFL, flags | O_NONBLOCK) != 0) {
++		close(layout_socket);
++		layout_socket = -1;
++		return;
++	}
++
++	unlink(address.unix.sun_path);
++	if (bind(layout_socket, &address.generic, sizeof(address.unix)) != 0 ||
++			chmod(address.unix.sun_path, 0600) != 0 ||
++			listen(layout_socket, 4) != 0) {
++		close(layout_socket);
++		layout_socket = -1;
++		unlink(address.unix.sun_path);
++		return;
++	}
++
++	layout_accept_source = wl_event_loop_add_fd(server->wl_event_loop,
++		layout_socket, WL_EVENT_READABLE, handle_layout_accept, server);
++	if (layout_accept_source == NULL) {
++		close(layout_socket);
++		layout_socket = -1;
++		unlink(address.unix.sun_path);
++	}
++}
++
++// Закрыть сокет раскладки при завершении композитора
++static void
++layout_socket_finish(void)
++{
++	if (layout_accept_source != NULL) {
++		wl_event_source_remove(layout_accept_source);
++		layout_accept_source = NULL;
++	}
++	if (layout_socket >= 0) {
++		close(layout_socket);
++		layout_socket = -1;
++	}
++	const char *runtime = getenv("XDG_RUNTIME_DIR");
++	union {
++		struct sockaddr_un unix;
++		struct sockaddr generic;
++	} address = {.unix = {.sun_family = AF_UNIX}};
++	size_t runtime_length = runtime == NULL ? 0 : strlen(runtime);
++
++	if (runtime != NULL &&
++			runtime_length + sizeof("/synapse-layout.sock") - 1 <
++			sizeof(address.unix.sun_path)) {
++		memcpy(address.unix.sun_path, runtime, runtime_length);
++		memcpy(address.unix.sun_path + runtime_length, "/synapse-layout.sock",
++			sizeof("/synapse-layout.sock"));
++		unlink(address.unix.sun_path);
++	}
++}
++
+ static int
+ handle_sigterm(int signal, void *data)
+ {
+@@ -476,6 +688,7 @@
+ 		server->wl_event_loop, SIGTERM, handle_sigterm, server->wl_display);
+ 	server->sigchld_source = wl_event_loop_add_signal(
+ 		server->wl_event_loop, SIGCHLD, handle_sigchld, server);
++	layout_socket_listen(server);
+ 
+ 	/*
+ 	 * Prevent wayland clients that request the X11 clipboard but closing
+@@ -808,6 +1021,7 @@
+ 	wl_event_source_remove(server->sigint_source);
+ 	wl_event_source_remove(server->sigterm_source);
+ 	wl_event_source_remove(server->sigchld_source);
++	layout_socket_finish();
+ 
+ 	wl_display_destroy_clients(server->wl_display);
+ 
+PATCH
+fi
+
 cp "$port/window-capture.inc" "$source/src/"
 wayland-scanner server-header "$port/synapse-window-capture.xml" "$source/src/synapse-window-server.h"
 wayland-scanner private-code "$port/synapse-window-capture.xml" "$source/src/synapse-window-wire.inc"
