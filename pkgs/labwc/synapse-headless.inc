@@ -4,7 +4,7 @@
 // Описание: Подключить headless output к устройству /dev/fb0
 // Подсистема: графическая оболочка
 // Первое изменение: 28.10.2026
-// Последнее изменение: 21.11.2026
+// Последнее изменение: 14.12.2026
 // Доступ: общедоступный
 
 #include <errno.h>
@@ -369,8 +369,17 @@ static void synapse_fb_close(void) {
 }
 
 // Прочитать запрошенное разрешение из общих настроек системы
+// Основной файл закрыт для сеанса без прав root, тогда читаем открытую копию от settings
 static bool synapse_fb_read_mode(uint32_t *width, uint32_t *height) {
-    FILE *file = fopen("/etc/settings.ini", "r");
+    FILE *file = fopen("/synapse/s/settings.ini", "r");
+    if (file == NULL) {
+        file = fopen("/etc/settings.ini", "r");
+    }
+
+    if (file == NULL) {
+        file = fopen("/synapse/s/display.ini", "r");
+    }
+
     if (file == NULL) {
         return false;
     }
