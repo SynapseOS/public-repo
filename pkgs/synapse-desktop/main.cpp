@@ -748,9 +748,12 @@ protected:
 	// Подхватить установленные программы перед показом уже работающего меню
 	void showEvent(QShowEvent *event) override {
 		QMainWindow::showEvent(event);
-		if (updateFlatpakEntries()) {
-			refresh();
-		}
+		// Окно показывается сразу, список Flatpak сверяется уже после отрисовки
+		QTimer::singleShot(0, this, [this]() {
+			if (isVisible() && updateFlatpakEntries()) {
+				refresh();
+			}
+		});
 	}
 
 private:
@@ -1948,6 +1951,15 @@ public:
 		addOnDemand(tabs, QStringLiteral("Звук"), &SettingsWindow::buildSoundPage);
 		addOnDemand(tabs, QStringLiteral("Отчёт"), &SettingsWindow::buildReportPage);
 		addOnDemand(tabs, QStringLiteral("О системе"), &SettingsWindow::buildAboutPage);
+		if (!subsystem.isEmpty()) {
+			for (int index = 0; index < tabs_->count(); ++index) {
+				if (tabs_->widget(index)->objectName() == subsystem ||
+				    tabs_->tabText(index) == subsystem) {
+					tabs_->setCurrentIndex(index);
+					break;
+				}
+			}
+		}
 		settingsStartupMark("before-sidebar");
 		QString currentGroup;
 		for (int index = 0; index < tabs->count(); ++index) {
@@ -3385,6 +3397,12 @@ private:
 		fps->setToolTip(QStringLiteral("Ограничение отрисовки виртуального видеоадаптера, применяется сразу"));
 		form->addRow(QStringLiteral("Частота кадров"), fps);
 
+		// Заглушка до поддержки второго выхода в ядре и видеодрайверах
+		auto *mirror = new QCheckBox(QStringLiteral("Дублировать изображение на второй монитор"), page);
+		mirror->setEnabled(false);
+		mirror->setToolTip(QStringLiteral("Вывод на второй монитор пока не поддерживается"));
+		form->addRow(QStringLiteral("Второй монитор"), mirror);
+
 		auto *desktopEnabled = new QCheckBox(QStringLiteral("Запускать графическую сессию при входе"), page);
 		desktopEnabled->setChecked(readSetting(QStringLiteral("Desktop.Enabled")) == QStringLiteral("1"));
 		form->addRow(QStringLiteral("Рабочий стол"), desktopEnabled);
@@ -3897,6 +3915,7 @@ private:
 	// Показать вкладку управления беспроводными сетями напрямую через /dev/wifi
 	void addWifiPage(QTabWidget *tabs) {
 		QWidget *page = new QWidget(tabs);
+		page->setObjectName(QStringLiteral("wifi"));
 		QVBoxLayout *layout = new QVBoxLayout(page);
 
 		auto *adapter = new QComboBox(page);
@@ -4516,6 +4535,11 @@ int main(int argc, char **argv) {
 	const auto built = startupMicros(timing);
 	if (!serviceMode) {
 		window->show();
+	} else {
+		// Первый показ иначе тратит секунды на шрифты, значки и раскладку
+		// Скрытая отрисовка в память выполняет эту работу при запуске службы
+		window->ensurePolished();
+		window->grab();
 	}
 	const auto shown = startupMicros(timing);
 	if (persistent) {
