@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "synapse-desktop",
-  "version": "0.1.0-r49",
+  "version": "0.1.0-r50",
   "description": "SynapseOS application menu and graphical control center",
   "kind": "application",
   "arch": "x86_64",
@@ -12,7 +12,9 @@
     "qt6-wayland",
     "weston",
     "synapse-files",
-    "synapse-store"
+    "synapse-store >= 0.1.0-r18",
+    "sudo",
+    "wifi >= 0.1.0-r6"
   ],
   "conflicts": [],
   "files": []

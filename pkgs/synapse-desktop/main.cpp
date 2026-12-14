@@ -6,7 +6,7 @@
     Описание: Запуск установленных программ и изменение общих настроек системы
     Подсистема: рабочий стол
     Первое изменение: 25.10.2026
-    Последнее изменение: 11.12.2026
+    Последнее изменение: 14.12.2026
     Доступ: общедоступный
 */
 
@@ -363,6 +363,20 @@ struct PrivilegedCommand {
 // Подготовить одну операцию root-службы без shell и без сохранения пароля в файлы
 static bool preparePrivileged(QWidget *, const QString &program, const QStringList &arguments,
                               const QByteArray &input, PrivilegedCommand &command) {
+	// Утилита сама проверяет запрос и атомарно сохраняет профиль при принятии команды
+	if (program == QStringLiteral("/bin/wifi") && arguments.size() == 2 &&
+	    arguments[0] == QStringLiteral("--connect-stdin") &&
+	    (arguments[1] == QStringLiteral("usb") || arguments[1] == QStringLiteral("onboard") ||
+	     arguments[1] == QStringLiteral("auto")) && input.size() == sizeof(syn_wifi_connect)) {
+		command = {program, arguments, input};
+		if (geteuid() != 0) {
+			command.arguments.prepend(program);
+			command.arguments.prepend(QStringLiteral("--"));
+			command.arguments.prepend(QStringLiteral("-n"));
+			command.program = QStringLiteral("/bin/sudo");
+		}
+		return true;
+	}
 	if (program == QStringLiteral("/bin/clock-settime") && arguments.size() == 1) {
 		command.program = QStringLiteral("/bin/synapse-store-control");
 		command.arguments = {QStringLiteral("--set-time"), arguments[0]};
@@ -4002,19 +4016,28 @@ private:
 		});
 
 		connect(connectBtn, &QPushButton::clicked, this, [this, adapter, ssidEdit, passEdit, statusLabel, refreshStatus]() {
-			const QByteArray ssidBytes = ssidEdit->text().trimmed().toUtf8();
-			const QByteArray passBytes = passEdit->text().toUtf8();
+			const QByteArray ssidBytes = ssidEdit->text().toUtf8();
 			if (ssidBytes.isEmpty() || ssidBytes.size() > static_cast<int>(SYN_WIFI_SSID_LIMIT)) {
 				QMessageBox::warning(this, QStringLiteral("Wi-Fi"), QStringLiteral("Некорректное имя сети (SSID)"));
 				return;
 			}
-			if (passBytes.size() > static_cast<int>(SYN_WIFI_PASSWORD_LIMIT)) {
-				QMessageBox::warning(this, QStringLiteral("Wi-Fi"), QStringLiteral("Пароль слишком длинный"));
+			const QByteArray path = adapter->currentData().toByteArray();
+			QString device;
+			if (path == "/dev/wifi-usb") {
+				device = QStringLiteral("usb");
+			} else if (path == "/dev/wifi-onboard") {
+				device = QStringLiteral("onboard");
+			} else if (path == "/dev/wifi") {
+				device = QStringLiteral("auto");
+			} else {
+				QMessageBox::warning(this, QStringLiteral("Wi-Fi"), QStringLiteral("Выбранный адаптер недоступен"));
 				return;
 			}
-			int fd = ::open(adapter->currentData().toByteArray().constData(), O_RDWR);
-			if (fd < 0) {
-				QMessageBox::warning(this, QStringLiteral("Wi-Fi"), QStringLiteral("Выбранный адаптер недоступен"));
+			QByteArray passBytes = passEdit->text().toUtf8();
+			if ((!passBytes.isEmpty() && passBytes.size() < 8) ||
+			    passBytes.size() > static_cast<int>(SYN_WIFI_PASSWORD_LIMIT)) {
+				passBytes.fill(0);
+				QMessageBox::warning(this, QStringLiteral("Wi-Fi"), QStringLiteral("Для WPA2 требуется от 8 до 63 байт"));
 				return;
 			}
 			struct syn_wifi_connect conn{};
@@ -4022,58 +4045,25 @@ private:
 			conn.ssid_length = static_cast<uint8_t>(ssidBytes.size());
 			std::memcpy(conn.ssid, ssidBytes.constData(), conn.ssid_length);
 			conn.password_length = static_cast<uint8_t>(passBytes.size());
-			if (conn.password_length > 0) {
-				std::memcpy(conn.password, passBytes.constData(), conn.password_length);
+			std::memcpy(conn.password, passBytes.constData(), conn.password_length);
+			passBytes.fill(0);
+			passEdit->clear();
+			QByteArray input(reinterpret_cast<const char *>(&conn), sizeof(conn));
+			for (volatile auto &byte : conn.password) {
+				byte = 0;
 			}
-			int rc = ::ioctl(fd, SYN_WIFI_IOCTL_CONNECT, &conn);
-			::close(fd);
-			if (rc < 0) {
-				QMessageBox::warning(this, QStringLiteral("Wi-Fi"), QStringLiteral("Ошибка отправки команды подключения"));
-				return;
-			}
-			// Атомарно сохранить профиль в /etc/network/wifi.conf с правами 0600
-			if (!QDir().mkpath(QStringLiteral("/etc/network"))) {
+			QString output;
+			const bool accepted = runPrivileged(this, QStringLiteral("/bin/wifi"),
+			    {QStringLiteral("--connect-stdin"), device}, input, output);
+			input.fill(0);
+			if (!accepted) {
+				if (output != QStringLiteral("WIFI_PROFILE_FAILED")) {
+					QMessageBox::warning(this, QStringLiteral("Wi-Fi"),
+					                     QStringLiteral("Запрос подключения отклонён. Проверьте права администратора и адаптер"));
+					return;
+				}
 				QMessageBox::warning(this, QStringLiteral("Wi-Fi"),
-				                     QStringLiteral("Не удалось создать каталог /etc/network"));
-				return;
-			}
-			const QByteArray hexConf = "ssid=" + ssidBytes.toHex() + "\npassword=" + passBytes.toHex() + "\n";
-			const QByteArray profilePath = "/etc/network/" + adapter->currentData().toByteArray().mid(5) + ".conf";
-			const QByteArray tmpPath = profilePath + ".tmp." + QByteArray::number(::getpid());
-			::unlink(tmpPath.constData());
-			int pfd = ::open(tmpPath.constData(), O_WRONLY | O_CREAT | O_EXCL, 0600);
-			bool saved = false;
-			if (pfd >= 0) {
-				size_t written = 0;
-				const size_t total = static_cast<size_t>(hexConf.size());
-				bool writeOk = true;
-				while (written < total) {
-					ssize_t n = ::write(pfd, hexConf.constData() + written, total - written);
-					if (n <= 0) {
-						writeOk = false;
-						break;
-					}
-					written += static_cast<size_t>(n);
-				}
-				if (writeOk && ::fchmod(pfd, 0600) == 0 && ::fsync(pfd) == 0 && ::close(pfd) == 0) {
-					if (::rename(tmpPath.constData(), profilePath.constData()) == 0) {
-						int dfd = ::open("/etc/network", O_RDONLY);
-						if (dfd >= 0) {
-							::fsync(dfd);
-							::close(dfd);
-						}
-						saved = true;
-					}
-				} else {
-					::close(pfd);
-				}
-				if (!saved) {
-					::unlink(tmpPath.constData());
-				}
-			}
-			if (!saved) {
-				QMessageBox::warning(this, QStringLiteral("Wi-Fi"),
-				                     QStringLiteral("Не удалось сохранить профиль выбранного адаптера"));
+				                     QStringLiteral("Запрос отправлен, но не удалось сохранить профиль выбранного адаптера"));
 			}
 			statusLabel->setText(QStringLiteral("Подключение к %1...").arg(QString::fromUtf8(ssidBytes)));
 			QTimer::singleShot(2500, this, refreshStatus);

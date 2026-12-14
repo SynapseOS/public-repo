@@ -6,7 +6,7 @@
     Описание: Сканирование, подключение и сохранение профиля через /dev/wifi
     Подсистема: пользовательские сетевые программы
     Первое изменение: 16.11.2026
-    Последнее изменение: 27.11.2026
+    Последнее изменение: 14.12.2026
     Доступ: общедоступный
 */
 
@@ -355,6 +355,51 @@ static bool wifi_ask_password(struct syn_wifi_connect *request) {
     return complete && !overflow && n >= 8;
 }
 
+// Принимать от графических настроек ровно одну заявку ABI Wi-Fi через stdin
+static int wifi_connect_stdin(const char *name) {
+    if (geteuid() != 0) {
+        return 1;
+    }
+
+    for (size_t i = 0; i < sizeof(adapters) / sizeof(adapters[0]); ++i) {
+        if (strcmp(name, adapters[i].name) == 0) {
+            adapter = &adapters[i];
+            break;
+        }
+    }
+
+    if (!adapter) {
+        return 2;
+    }
+
+    struct syn_wifi_connect request = {0};
+    int result = 2;
+
+    if (fread(&request, 1, sizeof(request), stdin) == sizeof(request) &&
+        fgetc(stdin) == EOF && !ferror(stdin) && request.version == SYN_WIFI_ABI_VERSION &&
+        request.ssid_length > 0 && request.ssid_length <= SYN_WIFI_SSID_LIMIT &&
+        request.password_length <= SYN_WIFI_PASSWORD_LIMIT &&
+        (request.password_length == 0 || request.password_length >= 8)) {
+        result = 1;
+        int fd = wifi_open();
+        if (fd >= 0) {
+            int submitted = ioctl(fd, SYN_WIFI_IOCTL_CONNECT, &request);
+            close(fd);
+            if (submitted >= 0) {
+                if (wifi_save_profile(&request)) {
+                    result = 0;
+                } else {
+                    fputs("WIFI_PROFILE_FAILED\n", stderr);
+                    result = 3;
+                }
+            }
+        }
+    }
+
+    wifi_wipe(&request, sizeof(request));
+    return result;
+}
+
 static int wifi_connect(int fd, int argc, char **argv, bool automatic) {
     struct syn_wifi_connect request = {.version = SYN_WIFI_ABI_VERSION};
 
@@ -554,6 +599,13 @@ static void wifi_usage(void) {
 }
 
 int main(int argc, char **argv) {
+    if (argc >= 2 && !strcmp(argv[1], "--connect-stdin")) {
+        if (argc != 3) {
+            return 2;
+        }
+        return wifi_connect_stdin(argv[2]);
+    }
+
     bool explicit_option = argc >= 2 && !strcmp(argv[1], "--interface");
     if (explicit_option) {
         --argc;
