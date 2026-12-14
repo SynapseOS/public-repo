@@ -5,7 +5,7 @@
 // Проверяем известные ключи и сохраняем остальные строки INI без изменений
 // Подсистема: общая конфигурация пользовательских программ
 // Первое изменение в истории Git: 12.10.2026
-// Последнее изменение: 02.12.2026
+// Последнее изменение: 14.12.2026
 // Доступ: общедоступный
 
 #define _GNU_SOURCE
@@ -80,6 +80,8 @@ const struct setting_spec setting_specs[] = {
           "Отправлять данные для улучшения SynapseOS", "0", NULL, SET_BOOL, 0, 1, "reboot"),
     FIELD(SYS, "stats", "statsDelay", "Telemetry interval (sec)",
           "Интервал телеметрии (сек)", "600", NULL, SET_INT, 60, 86400, "reboot"),
+    FIELD(SYS, "Display", "FPS", "Virtual display frame limit", "Предел кадров виртуального экрана",
+          "30", NULL, SET_INT, 1, 240, "reboot"),
     FIELD(SYS, "Display", "Resolution", "Display resolution", "Разрешение экрана", "auto",
           "auto|800x600|1024x768|1280x720|1280x800|1600x900|1920x1080|2560x1440|3840x2160",
           SET_CHOICE, 0, 0, "live"),

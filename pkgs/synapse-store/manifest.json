@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "synapse-store",
-  "version": "0.1.0-r17",
+  "version": "0.1.0-r18",
   "description": "Graphical software manager for SynapseOS, Flathub and Debian",
   "kind": "application",
   "arch": "x86_64",
@@ -9,7 +9,8 @@
   "depends": [
     "qt6-base",
     "qt6-wayland",
-    "setup"
+    "setup",
+    "settings >= 1.0.0-r7"
   ],
   "conflicts": [],
   "files": []

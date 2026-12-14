@@ -6,7 +6,7 @@
     Описание: Проверяет клиента и запускает только установку подписанного пакета через setup
     Подсистема: графический магазин программ
     Первое изменение: 01.11.2026
-    Последнее изменение: 24.11.2026
+    Последнее изменение: 14.12.2026
     Доступ: общедоступный
 */
 
@@ -236,6 +236,7 @@ static bool valid_time(const struct store_request *request) {
 static bool valid_read_setting(const struct store_request *request) {
     static const char *const names[] = {
         "Boot.DefaultShell", "Terminal.Font", "Terminal.SerialConsoles", "System.Timezone",
+        "PlatformMagic.Enabled", "PlatformMagic.CacheMiB",
         "Setup.CheckUpdates", "stats.stats", "stats.statsDelay", "Power.Profile",
         "Display.Resolution", "Display.FPS", "Desktop.Enabled", "Desktop.LoginManager",
         "System.Hostname", "System.Language", "SSH.Enabled", "SSH.Port", "FTP.Enabled",
