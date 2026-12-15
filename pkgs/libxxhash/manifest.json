@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "libxxhash",
-  "version": "0.8.3-r1",
+  "version": "0.8.4-r0",
   "description": "xxHash static library for APT",
   "kind": "library",
   "arch": "x86_64",
