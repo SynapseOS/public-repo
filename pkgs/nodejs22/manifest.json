@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "nodejs22",
-  "version": "22.23.5-r1",
+  "version": "22.24.0-r0",
   "description": "Node.js 22 LTS for musl (command node22)",
   "kind": "application",
   "arch": "x86_64",
