@@ -11,6 +11,10 @@
 
 #include <stddef.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /** Constant-time buffer comparison without branches.
  *
  * This is equivalent to the standard memcmp function, but is likely to be
@@ -29,6 +33,12 @@
  * \return      Zero if the contents of the two buffers are the same,
  *              otherwise non-zero.
  */
-int mbedtls_ct_memcmp(const void *a, const void *b, size_t n);
+int mbedtls_ct_memcmp(const void *a,
+                      const void *b,
+                      size_t n);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* MBEDTLS_CONSTANT_TIME_H */

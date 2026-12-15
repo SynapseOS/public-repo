@@ -19,9 +19,10 @@
 
 #include "mbedtls/aes.h"
 
-#if defined(MBEDTLS_AESCE_C) && defined(MBEDTLS_ARCH_IS_ARMV8_A) &&                                \
-    defined(MBEDTLS_HAVE_NEON_INTRINSICS) &&                                                       \
-    (defined(MBEDTLS_COMPILER_IS_GCC) || defined(__clang__) || defined(MSC_VER))
+
+#if defined(MBEDTLS_AESCE_C) \
+    && defined(MBEDTLS_ARCH_IS_ARMV8_A) && defined(MBEDTLS_HAVE_NEON_INTRINSICS) \
+    && (defined(MBEDTLS_COMPILER_IS_GCC) || defined(__clang__) || defined(MSC_VER))
 
 /* MBEDTLS_AESCE_HAVE_CODE is defined if we have a suitable target platform, and a
  * potentially suitable compiler (compiler version & flags are not checked when defining
@@ -43,18 +44,25 @@ extern signed char mbedtls_aesce_has_support_result;
  */
 int mbedtls_aesce_has_support_impl(void);
 
-#define MBEDTLS_AESCE_HAS_SUPPORT( )                                                               \
-	(mbedtls_aesce_has_support_result == -1 ? mbedtls_aesce_has_support_impl( )                    \
-	                                        : mbedtls_aesce_has_support_result)
+#define MBEDTLS_AESCE_HAS_SUPPORT() (mbedtls_aesce_has_support_result == -1 ? \
+                                     mbedtls_aesce_has_support_impl() : \
+                                     mbedtls_aesce_has_support_result)
+/* Access the variable directly. This means fewer branches and
+ * therefore fewer concerns about wrong speculation here. */
+#define MBEDTLS_AESCE_HAS_SUPPORT_RECHECK mbedtls_aesce_has_support_result
 
 #else /* defined(__linux__) && !defined(MBEDTLS_AES_USE_HARDWARE_ONLY) */
 
 /* If we are not on Linux, we can't detect support so assume that it's supported.
  * Similarly, assume support if MBEDTLS_AES_USE_HARDWARE_ONLY is set.
  */
-#define MBEDTLS_AESCE_HAS_SUPPORT( ) 1
+#define MBEDTLS_AESCE_HAS_SUPPORT() 1
 
 #endif /* defined(__linux__) && !defined(MBEDTLS_AES_USE_HARDWARE_ONLY) */
+
+#if !defined(MBEDTLS_AESCE_HAS_SUPPORT_RECHECK)
+#define MBEDTLS_AESCE_HAS_SUPPORT_RECHECK MBEDTLS_AESCE_HAS_SUPPORT()
+#endif
 
 /**
  * \brief          Internal AES-ECB block encryption and decryption
@@ -69,7 +77,9 @@ int mbedtls_aesce_has_support_impl(void);
  *
  * \return         0 on success (cannot fail)
  */
-int mbedtls_aesce_crypt_ecb(mbedtls_aes_context *ctx, int mode, const unsigned char input[16],
+int mbedtls_aesce_crypt_ecb(mbedtls_aes_context *ctx,
+                            int mode,
+                            const unsigned char input[16],
                             unsigned char output[16]);
 
 /**
@@ -85,8 +95,10 @@ int mbedtls_aesce_crypt_ecb(mbedtls_aes_context *ctx, int mode, const unsigned c
  * \note           Both operands and result are bit strings interpreted as
  *                 elements of GF(2^128) as per the GCM spec.
  */
-void mbedtls_aesce_gcm_mult(unsigned char c[16], const unsigned char a[16],
+void mbedtls_aesce_gcm_mult(unsigned char c[16],
+                            const unsigned char a[16],
                             const unsigned char b[16]);
+
 
 #if !defined(MBEDTLS_BLOCK_CIPHER_NO_DECRYPT)
 /**
@@ -97,7 +109,9 @@ void mbedtls_aesce_gcm_mult(unsigned char c[16], const unsigned char a[16],
  * \param fwdkey    Original round keys (for encryption)
  * \param nr        Number of rounds (that is, number of round keys minus one)
  */
-void mbedtls_aesce_inverse_key(unsigned char *invkey, const unsigned char *fwdkey, int nr);
+void mbedtls_aesce_inverse_key(unsigned char *invkey,
+                               const unsigned char *fwdkey,
+                               int nr);
 #endif /* !MBEDTLS_BLOCK_CIPHER_NO_DECRYPT */
 
 /**
@@ -109,7 +123,9 @@ void mbedtls_aesce_inverse_key(unsigned char *invkey, const unsigned char *fwdke
  *
  * \return          0 if successful, or MBEDTLS_ERR_AES_INVALID_KEY_LENGTH
  */
-int mbedtls_aesce_setkey_enc(unsigned char *rk, const unsigned char *key, size_t bits);
+int mbedtls_aesce_setkey_enc(unsigned char *rk,
+                             const unsigned char *key,
+                             size_t bits);
 
 #ifdef __cplusplus
 }

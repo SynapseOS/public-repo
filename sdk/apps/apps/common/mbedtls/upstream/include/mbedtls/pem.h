@@ -22,23 +22,23 @@
  * \{
  */
 /** No PEM header or footer found. */
-#define MBEDTLS_ERR_PEM_NO_HEADER_FOOTER_PRESENT -0x1080
+#define MBEDTLS_ERR_PEM_NO_HEADER_FOOTER_PRESENT          -0x1080
 /** PEM string is not as expected. */
-#define MBEDTLS_ERR_PEM_INVALID_DATA -0x1100
+#define MBEDTLS_ERR_PEM_INVALID_DATA                      -0x1100
 /** Failed to allocate memory. */
-#define MBEDTLS_ERR_PEM_ALLOC_FAILED -0x1180
+#define MBEDTLS_ERR_PEM_ALLOC_FAILED                      -0x1180
 /** RSA IV is not in hex-format. */
-#define MBEDTLS_ERR_PEM_INVALID_ENC_IV -0x1200
+#define MBEDTLS_ERR_PEM_INVALID_ENC_IV                    -0x1200
 /** Unsupported key encryption algorithm. */
-#define MBEDTLS_ERR_PEM_UNKNOWN_ENC_ALG -0x1280
+#define MBEDTLS_ERR_PEM_UNKNOWN_ENC_ALG                   -0x1280
 /** Private key password can't be empty. */
-#define MBEDTLS_ERR_PEM_PASSWORD_REQUIRED -0x1300
+#define MBEDTLS_ERR_PEM_PASSWORD_REQUIRED                 -0x1300
 /** Given private key password does not allow for correct decryption. */
-#define MBEDTLS_ERR_PEM_PASSWORD_MISMATCH -0x1380
+#define MBEDTLS_ERR_PEM_PASSWORD_MISMATCH                 -0x1380
 /** Unavailable feature, e.g. hashing/encryption combination. */
-#define MBEDTLS_ERR_PEM_FEATURE_UNAVAILABLE -0x1400
+#define MBEDTLS_ERR_PEM_FEATURE_UNAVAILABLE               -0x1400
 /** Bad input parameters to function. */
-#define MBEDTLS_ERR_PEM_BAD_INPUT_DATA -0x1480
+#define MBEDTLS_ERR_PEM_BAD_INPUT_DATA                    -0x1480
 /** \} name PEM Error codes */
 
 #ifdef __cplusplus
@@ -50,10 +50,11 @@ extern "C" {
  * \brief       PEM context structure
  */
 typedef struct mbedtls_pem_context {
-	unsigned char *MBEDTLS_PRIVATE(buf); /*!< buffer for decoded data             */
-	size_t MBEDTLS_PRIVATE(buflen); /*!< length of the buffer                */
-	unsigned char *MBEDTLS_PRIVATE(info); /*!< buffer for extra header information */
-} mbedtls_pem_context;
+    unsigned char *MBEDTLS_PRIVATE(buf);     /*!< buffer for decoded data             */
+    size_t MBEDTLS_PRIVATE(buflen);          /*!< length of the buffer                */
+    unsigned char *MBEDTLS_PRIVATE(info);    /*!< buffer for extra header information */
+}
+mbedtls_pem_context;
 
 /**
  * \brief       PEM context setup
@@ -65,6 +66,34 @@ void mbedtls_pem_init(mbedtls_pem_context *ctx);
 /**
  * \brief       Read a buffer for PEM information and store the resulting
  *              data into the specified context buffers.
+ *
+ * \warning     PEM decryption is inherently prone to oracle attacks.
+ *              If an adversary can submit arbitrary ciphertexts and
+ *              can observe whether they are accepted or rejected,
+ *              the adversary may be able to decrypt ciphertexts without
+ *              knowing the password. Furthermore, this function is
+ *              not constant-time, which improves the adversary's
+ *              efficiency. (Note also that subsequent processing after
+ *              decryption is likely to improve the adversary's efficiency
+ *              as well.)
+ *              Therefore, PEM decryption should only be used in
+ *              environments where the ciphertext comes from a trusted
+ *              source (for example, a storage medium that may be stolen
+ *              but is not at risk of silent modifications by an attacker).
+ *
+ * \warning     PEM encryption uses an obsolete password protection
+ *              mechanism that makes brute force attack fast.
+ *              Therefore, the password used for encryption should be
+ *              a sufficiently long, randomly generated string.
+ *
+ * \note        To encrypt private keys, we recommend PKCS8 encryption, which
+ *              is supported by TF-PSA-Crypto's PK module, is a
+ *              significant improvement on the weaknesses of PEM encryption,
+ *              and works equally well with PEM and binary (DER) encoding.
+ *
+ * \deprecated  Encrypted PEM (with a non-null password) is deprecated, and
+ *              should only be used to access legacy data in environemnts
+ *              where it is safe.
  *
  * \param ctx       context to use
  * \param header    header string to seek and expect
@@ -78,10 +107,6 @@ void mbedtls_pem_init(mbedtls_pem_context *ctx);
  *                  MBEDTLS_ERR_PEM_NO_HEADER_FOOTER_PRESENT, use_len is
  *                  the length to skip.
  *
- * \note            Attempts to check password correctness by verifying if
- *                  the decrypted text starts with an ASN.1 sequence of
- *                  appropriate length
- *
  * \note            \c mbedtls_pem_free must be called on PEM context before
  *                  the PEM context can be reused in another call to
  *                  \c mbedtls_pem_read_buffer
@@ -89,8 +114,9 @@ void mbedtls_pem_init(mbedtls_pem_context *ctx);
  * \return          0 on success, or a specific PEM error code
  */
 int mbedtls_pem_read_buffer(mbedtls_pem_context *ctx, const char *header, const char *footer,
-                            const unsigned char *data, const unsigned char *pwd, size_t pwdlen,
-                            size_t *use_len);
+                            const unsigned char *data,
+                            const unsigned char *pwd,
+                            size_t pwdlen, size_t *use_len);
 
 /**
  * \brief       Get the pointer to the decoded binary data in a PEM context.
@@ -104,11 +130,12 @@ int mbedtls_pem_read_buffer(mbedtls_pem_context *ctx, const char *header, const 
  * \note            The returned pointer remains valid only until \p ctx is
                     modified or freed.
  */
-static inline const unsigned char *mbedtls_pem_get_buffer(mbedtls_pem_context *ctx,
-                                                          size_t *buflen) {
-	*buflen = ctx->MBEDTLS_PRIVATE(buflen);
-	return ctx->MBEDTLS_PRIVATE(buf);
+static inline const unsigned char *mbedtls_pem_get_buffer(mbedtls_pem_context *ctx, size_t *buflen)
+{
+    *buflen = ctx->MBEDTLS_PRIVATE(buflen);
+    return ctx->MBEDTLS_PRIVATE(buf);
 }
+
 
 /**
  * \brief       PEM context memory freeing
@@ -145,8 +172,9 @@ void mbedtls_pem_free(mbedtls_pem_context *ctx);
  *                  the required minimum size of \p buf.
  * \return          Another PEM or BASE64 error code on other kinds of failure.
  */
-int mbedtls_pem_write_buffer(const char *header, const char *footer, const unsigned char *der_data,
-                             size_t der_len, unsigned char *buf, size_t buf_len, size_t *olen);
+int mbedtls_pem_write_buffer(const char *header, const char *footer,
+                             const unsigned char *der_data, size_t der_len,
+                             unsigned char *buf, size_t buf_len, size_t *olen);
 #endif /* MBEDTLS_PEM_WRITE_C */
 
 #ifdef __cplusplus

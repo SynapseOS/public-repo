@@ -39,73 +39,63 @@ extern "C" {
  * those fields or the data that those fields points to is unspecified.
  */
 typedef struct mbedtls_x509_crt {
-	int MBEDTLS_PRIVATE(own_buffer); /**< Indicates if \c raw is owned
+    int MBEDTLS_PRIVATE(own_buffer);                     /**< Indicates if \c raw is owned
                                                           *   by the structure or not.        */
-	mbedtls_x509_buf raw; /**< The raw certificate data (DER). */
-	mbedtls_x509_buf tbs; /**< The raw certificate body (DER). The part that is To Be Signed. */
+    mbedtls_x509_buf raw;               /**< The raw certificate data (DER). */
+    mbedtls_x509_buf tbs;               /**< The raw certificate body (DER). The part that is To Be Signed. */
 
-	int version; /**< The X.509 version. (1=v1, 2=v2, 3=v3) */
-	mbedtls_x509_buf serial; /**< Unique id for certificate issued by a specific CA. */
-	mbedtls_x509_buf sig_oid; /**< Signature algorithm, e.g. sha1RSA */
+    int version;                /**< The X.509 version. (1=v1, 2=v2, 3=v3) */
+    mbedtls_x509_buf serial;            /**< Unique id for certificate issued by a specific CA. */
+    mbedtls_x509_buf sig_oid;           /**< Signature algorithm, e.g. sha1RSA */
 
-	mbedtls_x509_buf issuer_raw; /**< The raw issuer data (DER). Used for quick comparison. */
-	mbedtls_x509_buf subject_raw; /**< The raw subject data (DER). Used for quick comparison. */
+    mbedtls_x509_buf issuer_raw;        /**< The raw issuer data (DER). Used for quick comparison. */
+    mbedtls_x509_buf subject_raw;       /**< The raw subject data (DER). Used for quick comparison. */
 
-	mbedtls_x509_name issuer; /**< The parsed issuer data (named information object). */
-	mbedtls_x509_name subject; /**< The parsed subject data (named information object). */
+    mbedtls_x509_name issuer;           /**< The parsed issuer data (named information object). */
+    mbedtls_x509_name subject;          /**< The parsed subject data (named information object). */
 
-	mbedtls_x509_time valid_from; /**< Start time of certificate validity. */
-	mbedtls_x509_time valid_to; /**< End time of certificate validity. */
+    mbedtls_x509_time valid_from;       /**< Start time of certificate validity. */
+    mbedtls_x509_time valid_to;         /**< End time of certificate validity. */
 
-	mbedtls_x509_buf pk_raw;
-	mbedtls_pk_context pk; /**< Container for the public key context. */
+    mbedtls_x509_buf pk_raw;
+    mbedtls_pk_context pk;              /**< Container for the public key context. */
 
-	mbedtls_x509_buf issuer_id; /**< Optional X.509 v2/v3 issuer unique identifier. */
-	mbedtls_x509_buf subject_id; /**< Optional X.509 v2/v3 subject unique identifier. */
-	mbedtls_x509_buf v3_ext; /**< Optional X.509 v3 extensions.  */
-	mbedtls_x509_sequence
-	    subject_alt_names; /**< Optional list of raw entries of Subject Alternative Names extension. These can be later parsed by mbedtls_x509_parse_subject_alt_name. */
-	mbedtls_x509_buf subject_key_id; /**< Optional X.509 v3 extension subject key identifier. */
-	mbedtls_x509_authority
-	    authority_key_id; /**< Optional X.509 v3 extension authority key identifier. */
+    mbedtls_x509_buf issuer_id;         /**< Optional X.509 v2/v3 issuer unique identifier. */
+    mbedtls_x509_buf subject_id;        /**< Optional X.509 v2/v3 subject unique identifier. */
+    mbedtls_x509_buf v3_ext;            /**< Optional X.509 v3 extensions.  */
+    mbedtls_x509_sequence subject_alt_names; /**< Optional list of raw entries of Subject Alternative Names extension. These can be later parsed by mbedtls_x509_parse_subject_alt_name. */
+    mbedtls_x509_buf subject_key_id;    /**< Optional X.509 v3 extension subject key identifier. */
+    mbedtls_x509_authority authority_key_id;    /**< Optional X.509 v3 extension authority key identifier. */
 
-	mbedtls_x509_sequence
-	    certificate_policies; /**< Optional list of certificate policies (Only anyPolicy is printed and enforced, however the rest of the policies are still listed). */
+    mbedtls_x509_sequence certificate_policies; /**< Optional list of certificate policies (Only anyPolicy is printed and enforced, however the rest of the policies are still listed). */
 
-	int MBEDTLS_PRIVATE(ext_types); /**< Bit string containing detected and parsed extensions */
-	int MBEDTLS_PRIVATE(
-	    ca_istrue); /**< Optional Basic Constraint extension value: 1 if this certificate belongs to a CA, 0 otherwise. */
-	int MBEDTLS_PRIVATE(
-	    max_pathlen); /**< Optional Basic Constraint extension value: The maximum path length to the root certificate. Path length is 1 higher than RFC 5280 'meaning', so 1+ */
+    int MBEDTLS_PRIVATE(ext_types);              /**< Bit string containing detected and parsed extensions */
+    int MBEDTLS_PRIVATE(ca_istrue);              /**< Optional Basic Constraint extension value: 1 if this certificate belongs to a CA, 0 otherwise. */
+    int MBEDTLS_PRIVATE(max_pathlen);            /**< Optional Basic Constraint extension value: The maximum path length to the root certificate. Path length is 1 higher than RFC 5280 'meaning', so 1+ */
 
-	unsigned int MBEDTLS_PRIVATE(
-	    key_usage); /**< Optional key usage extension value: See the values in x509.h */
+    unsigned int MBEDTLS_PRIVATE(key_usage);     /**< Optional key usage extension value: See the values in x509.h */
 
-	mbedtls_x509_sequence ext_key_usage; /**< Optional list of extended key usage OIDs. */
+    mbedtls_x509_sequence ext_key_usage; /**< Optional list of extended key usage OIDs. */
 
-	unsigned char MBEDTLS_PRIVATE(
-	    ns_cert_type); /**< Optional Netscape certificate type extension value: See the values in x509.h */
+    unsigned char MBEDTLS_PRIVATE(ns_cert_type); /**< Optional Netscape certificate type extension value: See the values in x509.h */
 
-	mbedtls_x509_buf
-	    MBEDTLS_PRIVATE(sig); /**< Signature: hash of the tbs part signed with the private key. */
-	mbedtls_md_type_t MBEDTLS_PRIVATE(
-	    sig_md); /**< Internal representation of the MD algorithm of the signature algorithm, e.g. MBEDTLS_MD_SHA256 */
-	mbedtls_pk_type_t MBEDTLS_PRIVATE(
-	    sig_pk); /**< Internal representation of the Public Key algorithm of the signature algorithm, e.g. MBEDTLS_PK_RSA */
-	void *MBEDTLS_PRIVATE(
-	    sig_opts); /**< Signature options to be passed to mbedtls_pk_verify_ext(), e.g. for RSASSA-PSS */
+    mbedtls_x509_buf MBEDTLS_PRIVATE(sig);               /**< Signature: hash of the tbs part signed with the private key. */
+    mbedtls_md_type_t MBEDTLS_PRIVATE(sig_md);           /**< Internal representation of the MD algorithm of the signature algorithm, e.g. MBEDTLS_MD_SHA256 */
+    mbedtls_pk_type_t MBEDTLS_PRIVATE(sig_pk);           /**< Internal representation of the Public Key algorithm of the signature algorithm, e.g. MBEDTLS_PK_RSA */
+    void *MBEDTLS_PRIVATE(sig_opts);             /**< Signature options to be passed to mbedtls_pk_verify_ext(), e.g. for RSASSA-PSS */
 
-	/** Next certificate in the linked list that constitutes the CA chain.
+    /** Next certificate in the linked list that constitutes the CA chain.
      * \p NULL indicates the end of the list.
      * Do not modify this field directly. */
-	struct mbedtls_x509_crt *next;
-} mbedtls_x509_crt;
+    struct mbedtls_x509_crt *next;
+}
+mbedtls_x509_crt;
 
 /**
  * Build flag from an algorithm/curve identifier (pk, md, ecp)
  * Since 0 is always XXX_NONE, ignore it.
  */
-#define MBEDTLS_X509_ID_FLAG(id) (1 << ((id) - 1))
+#define MBEDTLS_X509_ID_FLAG(id)   (1 << ((id) - 1))
 
 /**
  * Security profile for certificate verification.
@@ -133,20 +123,21 @@ typedef struct mbedtls_x509_crt {
  *  my_profile.rsa_min_bitlen = 3072;
  */
 typedef struct mbedtls_x509_crt_profile {
-	uint32_t allowed_mds; /**< MDs for signatures         */
-	uint32_t allowed_pks; /**< PK algs for public keys;
+    uint32_t allowed_mds;       /**< MDs for signatures         */
+    uint32_t allowed_pks;       /**< PK algs for public keys;
                                  *   this applies to all certificates
                                  *   in the provided chain.     */
-	uint32_t allowed_curves; /**< Elliptic curves for ECDSA  */
-	uint32_t rsa_min_bitlen; /**< Minimum size for RSA keys  */
-} mbedtls_x509_crt_profile;
+    uint32_t allowed_curves;    /**< Elliptic curves for ECDSA  */
+    uint32_t rsa_min_bitlen;    /**< Minimum size for RSA keys  */
+}
+mbedtls_x509_crt_profile;
 
-#define MBEDTLS_X509_CRT_VERSION_1 0
-#define MBEDTLS_X509_CRT_VERSION_2 1
-#define MBEDTLS_X509_CRT_VERSION_3 2
+#define MBEDTLS_X509_CRT_VERSION_1              0
+#define MBEDTLS_X509_CRT_VERSION_2              1
+#define MBEDTLS_X509_CRT_VERSION_3              2
 
 #define MBEDTLS_X509_RFC5280_MAX_SERIAL_LEN 20
-#define MBEDTLS_X509_RFC5280_UTC_TIME_LEN 15
+#define MBEDTLS_X509_RFC5280_UTC_TIME_LEN   15
 
 #if !defined(MBEDTLS_X509_MAX_FILE_PATH_LEN)
 #define MBEDTLS_X509_MAX_FILE_PATH_LEN 512
@@ -158,67 +149,85 @@ typedef struct mbedtls_x509_crt_profile {
  *                             human readable description )
  * where X509_CRT_ERROR_INFO is defined by the user.
  * See x509_crt.c for an example of how to use this. */
-#define MBEDTLS_X509_CRT_ERROR_INFO_LIST                                                           \
-	X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCERT_EXPIRED, "MBEDTLS_X509_BADCERT_EXPIRED",              \
-	                    "The certificate validity has expired")                                    \
-	X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCERT_REVOKED, "MBEDTLS_X509_BADCERT_REVOKED",              \
-	                    "The certificate has been revoked (is on a CRL)")                          \
-	X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCERT_CN_MISMATCH, "MBEDTLS_X509_BADCERT_CN_MISMATCH",      \
-	                    "The certificate Common Name (CN) does not match with the expected CN")    \
-	X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCERT_NOT_TRUSTED, "MBEDTLS_X509_BADCERT_NOT_TRUSTED",      \
-	                    "The certificate is not correctly signed by the trusted CA")               \
-	X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCRL_NOT_TRUSTED, "MBEDTLS_X509_BADCRL_NOT_TRUSTED",        \
-	                    "The CRL is not correctly signed by the trusted CA")                       \
-	X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCRL_EXPIRED, "MBEDTLS_X509_BADCRL_EXPIRED",                \
-	                    "The CRL is expired")                                                      \
-	X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCERT_MISSING, "MBEDTLS_X509_BADCERT_MISSING",              \
-	                    "Certificate was missing")                                                 \
-	X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCERT_SKIP_VERIFY, "MBEDTLS_X509_BADCERT_SKIP_VERIFY",      \
-	                    "Certificate verification was skipped")                                    \
-	X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCERT_OTHER, "MBEDTLS_X509_BADCERT_OTHER",                  \
-	                    "Other reason (can be used by verify callback)")                           \
-	X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCERT_FUTURE, "MBEDTLS_X509_BADCERT_FUTURE",                \
-	                    "The certificate validity starts in the future")                           \
-	X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCRL_FUTURE, "MBEDTLS_X509_BADCRL_FUTURE",                  \
-	                    "The CRL is from the future")                                              \
-	X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCERT_KEY_USAGE, "MBEDTLS_X509_BADCERT_KEY_USAGE",          \
-	                    "Usage does not match the keyUsage extension")                             \
-	X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCERT_EXT_KEY_USAGE, "MBEDTLS_X509_BADCERT_EXT_KEY_USAGE",  \
-	                    "Usage does not match the extendedKeyUsage extension")                     \
-	X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCERT_NS_CERT_TYPE, "MBEDTLS_X509_BADCERT_NS_CERT_TYPE",    \
-	                    "Usage does not match the nsCertType extension")                           \
-	X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCERT_BAD_MD, "MBEDTLS_X509_BADCERT_BAD_MD",                \
-	                    "The certificate is signed with an unacceptable hash.")                    \
-	X509_CRT_ERROR_INFO(                                                                           \
-	    MBEDTLS_X509_BADCERT_BAD_PK, "MBEDTLS_X509_BADCERT_BAD_PK",                                \
-	    "The certificate is signed with an unacceptable PK alg (eg RSA vs ECDSA).")                \
-	X509_CRT_ERROR_INFO(                                                                           \
-	    MBEDTLS_X509_BADCERT_BAD_KEY, "MBEDTLS_X509_BADCERT_BAD_KEY",                              \
-	    "The certificate is signed with an unacceptable key (eg bad curve, RSA too short).")       \
-	X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCRL_BAD_MD, "MBEDTLS_X509_BADCRL_BAD_MD",                  \
-	                    "The CRL is signed with an unacceptable hash.")                            \
-	X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCRL_BAD_PK, "MBEDTLS_X509_BADCRL_BAD_PK",                  \
-	                    "The CRL is signed with an unacceptable PK alg (eg RSA vs ECDSA).")        \
-	X509_CRT_ERROR_INFO(                                                                           \
-	    MBEDTLS_X509_BADCRL_BAD_KEY, "MBEDTLS_X509_BADCRL_BAD_KEY",                                \
-	    "The CRL is signed with an unacceptable key (eg bad curve, RSA too short).")
+#define MBEDTLS_X509_CRT_ERROR_INFO_LIST                                  \
+    X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCERT_EXPIRED,            \
+                        "MBEDTLS_X509_BADCERT_EXPIRED",          \
+                        "The certificate validity has expired") \
+    X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCERT_REVOKED,            \
+                        "MBEDTLS_X509_BADCERT_REVOKED",          \
+                        "The certificate has been revoked (is on a CRL)") \
+    X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCERT_CN_MISMATCH,                  \
+                        "MBEDTLS_X509_BADCERT_CN_MISMATCH",                \
+                        "The certificate Common Name (CN) does not match with the expected CN") \
+    X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCERT_NOT_TRUSTED,                             \
+                        "MBEDTLS_X509_BADCERT_NOT_TRUSTED",                           \
+                        "The certificate is not correctly signed by the trusted CA") \
+    X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCRL_NOT_TRUSTED,                      \
+                        "MBEDTLS_X509_BADCRL_NOT_TRUSTED",                    \
+                        "The CRL is not correctly signed by the trusted CA") \
+    X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCRL_EXPIRED,    \
+                        "MBEDTLS_X509_BADCRL_EXPIRED",  \
+                        "The CRL is expired")          \
+    X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCERT_MISSING,   \
+                        "MBEDTLS_X509_BADCERT_MISSING", \
+                        "Certificate was missing")     \
+    X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCERT_SKIP_VERIFY,         \
+                        "MBEDTLS_X509_BADCERT_SKIP_VERIFY",       \
+                        "Certificate verification was skipped")  \
+    X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCERT_OTHER,                          \
+                        "MBEDTLS_X509_BADCERT_OTHER",                        \
+                        "Other reason (can be used by verify callback)")    \
+    X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCERT_FUTURE,                         \
+                        "MBEDTLS_X509_BADCERT_FUTURE",                       \
+                        "The certificate validity starts in the future")    \
+    X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCRL_FUTURE,     \
+                        "MBEDTLS_X509_BADCRL_FUTURE",   \
+                        "The CRL is from the future")  \
+    X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCERT_KEY_USAGE,                      \
+                        "MBEDTLS_X509_BADCERT_KEY_USAGE",                    \
+                        "Usage does not match the keyUsage extension")      \
+    X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCERT_EXT_KEY_USAGE,                       \
+                        "MBEDTLS_X509_BADCERT_EXT_KEY_USAGE",                     \
+                        "Usage does not match the extendedKeyUsage extension")   \
+    X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCERT_NS_CERT_TYPE,                        \
+                        "MBEDTLS_X509_BADCERT_NS_CERT_TYPE",                      \
+                        "Usage does not match the nsCertType extension")         \
+    X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCERT_BAD_MD,                              \
+                        "MBEDTLS_X509_BADCERT_BAD_MD",                            \
+                        "The certificate is signed with an unacceptable hash.")  \
+    X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCERT_BAD_PK,                                                  \
+                        "MBEDTLS_X509_BADCERT_BAD_PK",                                                \
+                        "The certificate is signed with an unacceptable PK alg (eg RSA vs ECDSA).")  \
+    X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCERT_BAD_KEY,                                                            \
+                        "MBEDTLS_X509_BADCERT_BAD_KEY",                                                          \
+                        "The certificate is signed with an unacceptable key (eg bad curve, RSA too short).")    \
+    X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCRL_BAD_MD,                          \
+                        "MBEDTLS_X509_BADCRL_BAD_MD",                        \
+                        "The CRL is signed with an unacceptable hash.")     \
+    X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCRL_BAD_PK,                                            \
+                        "MBEDTLS_X509_BADCRL_BAD_PK",                                          \
+                        "The CRL is signed with an unacceptable PK alg (eg RSA vs ECDSA).")   \
+    X509_CRT_ERROR_INFO(MBEDTLS_X509_BADCRL_BAD_KEY,                                                    \
+                        "MBEDTLS_X509_BADCRL_BAD_KEY",                                                  \
+                        "The CRL is signed with an unacceptable key (eg bad curve, RSA too short).")
 
 /**
  * Container for writing a certificate (CRT)
  */
 typedef struct mbedtls_x509write_cert {
-	int MBEDTLS_PRIVATE(version);
-	unsigned char MBEDTLS_PRIVATE(serial)[MBEDTLS_X509_RFC5280_MAX_SERIAL_LEN];
-	size_t MBEDTLS_PRIVATE(serial_len);
-	mbedtls_pk_context *MBEDTLS_PRIVATE(subject_key);
-	mbedtls_pk_context *MBEDTLS_PRIVATE(issuer_key);
-	mbedtls_asn1_named_data *MBEDTLS_PRIVATE(subject);
-	mbedtls_asn1_named_data *MBEDTLS_PRIVATE(issuer);
-	mbedtls_md_type_t MBEDTLS_PRIVATE(md_alg);
-	char MBEDTLS_PRIVATE(not_before)[MBEDTLS_X509_RFC5280_UTC_TIME_LEN + 1];
-	char MBEDTLS_PRIVATE(not_after)[MBEDTLS_X509_RFC5280_UTC_TIME_LEN + 1];
-	mbedtls_asn1_named_data *MBEDTLS_PRIVATE(extensions);
-} mbedtls_x509write_cert;
+    int MBEDTLS_PRIVATE(version);
+    unsigned char MBEDTLS_PRIVATE(serial)[MBEDTLS_X509_RFC5280_MAX_SERIAL_LEN];
+    size_t MBEDTLS_PRIVATE(serial_len);
+    mbedtls_pk_context *MBEDTLS_PRIVATE(subject_key);
+    mbedtls_pk_context *MBEDTLS_PRIVATE(issuer_key);
+    mbedtls_asn1_named_data *MBEDTLS_PRIVATE(subject);
+    mbedtls_asn1_named_data *MBEDTLS_PRIVATE(issuer);
+    mbedtls_md_type_t MBEDTLS_PRIVATE(md_alg);
+    char MBEDTLS_PRIVATE(not_before)[MBEDTLS_X509_RFC5280_UTC_TIME_LEN + 1];
+    char MBEDTLS_PRIVATE(not_after)[MBEDTLS_X509_RFC5280_UTC_TIME_LEN + 1];
+    mbedtls_asn1_named_data *MBEDTLS_PRIVATE(extensions);
+}
+mbedtls_x509write_cert;
 
 /**
  * \brief           Set Subject Alternative Name
@@ -239,28 +248,28 @@ int mbedtls_x509write_crt_set_subject_alternative_name(mbedtls_x509write_cert *c
  * Item in a verification chain: cert and flags for it
  */
 typedef struct {
-	mbedtls_x509_crt *MBEDTLS_PRIVATE(crt);
-	uint32_t MBEDTLS_PRIVATE(flags);
+    mbedtls_x509_crt *MBEDTLS_PRIVATE(crt);
+    uint32_t MBEDTLS_PRIVATE(flags);
 } mbedtls_x509_crt_verify_chain_item;
 
 /**
  * Max size of verification chain: end-entity + intermediates + trusted root
  */
-#define MBEDTLS_X509_MAX_VERIFY_CHAIN_SIZE (MBEDTLS_X509_MAX_INTERMEDIATE_CA + 2)
+#define MBEDTLS_X509_MAX_VERIFY_CHAIN_SIZE  (MBEDTLS_X509_MAX_INTERMEDIATE_CA + 2)
 
 /**
- * Verification chain as built by \c mbedtls_crt_verify_chain()
+ * Verification chain as built by \c mbedtls_x509_crt_verify_chain()
  */
 typedef struct {
-	mbedtls_x509_crt_verify_chain_item MBEDTLS_PRIVATE(items)[MBEDTLS_X509_MAX_VERIFY_CHAIN_SIZE];
-	unsigned MBEDTLS_PRIVATE(len);
+    mbedtls_x509_crt_verify_chain_item MBEDTLS_PRIVATE(items)[MBEDTLS_X509_MAX_VERIFY_CHAIN_SIZE];
+    unsigned MBEDTLS_PRIVATE(len);
 
 #if defined(MBEDTLS_X509_TRUSTED_CERTIFICATE_CALLBACK)
-	/* This stores the list of potential trusted signers obtained from
+    /* This stores the list of potential trusted signers obtained from
      * the CA callback used for the CRT verification, if configured.
      * We must track it somewhere because the callback passes its
      * ownership to the caller. */
-	mbedtls_x509_crt *MBEDTLS_PRIVATE(trust_ca_cb_result);
+    mbedtls_x509_crt *MBEDTLS_PRIVATE(trust_ca_cb_result);
 #endif /* MBEDTLS_X509_TRUSTED_CERTIFICATE_CALLBACK */
 } mbedtls_x509_crt_verify_chain;
 
@@ -270,25 +279,24 @@ typedef struct {
  * \brief       Context for resuming X.509 verify operations
  */
 typedef struct {
-	/* for check_signature() */
-	mbedtls_pk_restart_ctx MBEDTLS_PRIVATE(pk);
+    /* for check_signature() */
+    mbedtls_pk_restart_ctx MBEDTLS_PRIVATE(pk);
 
-	/* for find_parent_in() */
-	mbedtls_x509_crt *MBEDTLS_PRIVATE(parent); /* non-null iff parent_in in progress */
-	mbedtls_x509_crt *MBEDTLS_PRIVATE(fallback_parent);
-	int MBEDTLS_PRIVATE(fallback_signature_is_good);
+    /* for find_parent_in() */
+    mbedtls_x509_crt *MBEDTLS_PRIVATE(parent); /* non-null iff parent_in in progress */
+    mbedtls_x509_crt *MBEDTLS_PRIVATE(fallback_parent);
+    int MBEDTLS_PRIVATE(fallback_signature_is_good);
 
-	/* for find_parent() */
-	int MBEDTLS_PRIVATE(parent_is_trusted); /* -1 if find_parent is not in progress */
+    /* for find_parent() */
+    int MBEDTLS_PRIVATE(parent_is_trusted); /* -1 if find_parent is not in progress */
 
-	/* for verify_chain() */
-	enum {
-		x509_crt_rs_none,
-		x509_crt_rs_find_parent,
-	} MBEDTLS_PRIVATE(in_progress); /* none if no operation is in progress */
-
-	int MBEDTLS_PRIVATE(self_cnt);
-	mbedtls_x509_crt_verify_chain MBEDTLS_PRIVATE(ver_chain);
+    /* for verify_chain() */
+    enum {
+        x509_crt_rs_none,
+        x509_crt_rs_find_parent,
+    } MBEDTLS_PRIVATE(in_progress);  /* none if no operation is in progress */
+    int MBEDTLS_PRIVATE(self_cnt);
+    mbedtls_x509_crt_verify_chain MBEDTLS_PRIVATE(ver_chain);
 
 } mbedtls_x509_crt_restart_ctx;
 
@@ -357,7 +365,9 @@ extern const mbedtls_x509_crt_profile mbedtls_x509_crt_profile_none;
  * \return         \c 0 if successful.
  * \return         A negative error code on failure.
  */
-int mbedtls_x509_crt_parse_der(mbedtls_x509_crt *chain, const unsigned char *buf, size_t buflen);
+int mbedtls_x509_crt_parse_der(mbedtls_x509_crt *chain,
+                               const unsigned char *buf,
+                               size_t buflen);
 
 /**
  * \brief          The type of certificate extension callbacks.
@@ -389,9 +399,12 @@ int mbedtls_x509_crt_parse_der(mbedtls_x509_crt *chain, const unsigned char *buf
  * \return         \c 0 on success.
  * \return         A negative error code on failure.
  */
-typedef int (*mbedtls_x509_crt_ext_cb_t)(void *p_ctx, mbedtls_x509_crt const *crt,
-                                         mbedtls_x509_buf const *oid, int critical,
-                                         const unsigned char *p, const unsigned char *end);
+typedef int (*mbedtls_x509_crt_ext_cb_t)(void *p_ctx,
+                                         mbedtls_x509_crt const *crt,
+                                         mbedtls_x509_buf const *oid,
+                                         int critical,
+                                         const unsigned char *p,
+                                         const unsigned char *end);
 
 /**
  * \brief            Parse a single DER formatted certificate and add it
@@ -437,9 +450,12 @@ typedef int (*mbedtls_x509_crt_ext_cb_t)(void *p_ctx, mbedtls_x509_crt const *cr
  * \return           \c 0 if successful.
  * \return           A negative error code on failure.
  */
-int mbedtls_x509_crt_parse_der_with_ext_cb(mbedtls_x509_crt *chain, const unsigned char *buf,
-                                           size_t buflen, int make_copy,
-                                           mbedtls_x509_crt_ext_cb_t cb, void *p_ctx);
+int mbedtls_x509_crt_parse_der_with_ext_cb(mbedtls_x509_crt *chain,
+                                           const unsigned char *buf,
+                                           size_t buflen,
+                                           int make_copy,
+                                           mbedtls_x509_crt_ext_cb_t cb,
+                                           void *p_ctx);
 
 /**
  * \brief          Parse a single DER formatted certificate and add it
@@ -472,7 +488,8 @@ int mbedtls_x509_crt_parse_der_with_ext_cb(mbedtls_x509_crt *chain, const unsign
  * \return         \c 0 if successful.
  * \return         A negative error code on failure.
  */
-int mbedtls_x509_crt_parse_der_nocopy(mbedtls_x509_crt *chain, const unsigned char *buf,
+int mbedtls_x509_crt_parse_der_nocopy(mbedtls_x509_crt *chain,
+                                      const unsigned char *buf,
                                       size_t buflen);
 
 /**
@@ -561,7 +578,8 @@ int mbedtls_x509_crt_parse_path(mbedtls_x509_crt *chain, const char *path);
  * \return         The length of the string written (not including the
  *                 terminated nul byte), or a negative error code.
  */
-int mbedtls_x509_crt_info(char *buf, size_t size, const char *prefix, const mbedtls_x509_crt *crt);
+int mbedtls_x509_crt_info(char *buf, size_t size, const char *prefix,
+                          const mbedtls_x509_crt *crt);
 
 /**
  * \brief          Returns an informational string about the
@@ -575,13 +593,54 @@ int mbedtls_x509_crt_info(char *buf, size_t size, const char *prefix, const mbed
  * \return         The length of the string written (not including the
  *                 terminated nul byte), or a negative error code.
  */
-int mbedtls_x509_crt_verify_info(char *buf, size_t size, const char *prefix, uint32_t flags);
+int mbedtls_x509_crt_verify_info(char *buf, size_t size, const char *prefix,
+                                 uint32_t flags);
 #endif /* !MBEDTLS_X509_REMOVE_INFO */
 
 /**
  * \brief          Verify a chain of certificates.
  *
- *                 The verify callback is a user-supplied callback that
+ * \note           The \p cn represents the reference identifier (historically,
+ *                 the Common Name component of the certificate's Subject). It
+ *                 should be either a DNS name, a URI or an IP address. (If the
+ *                 string can be interpreted either as a URI or an IP address,
+ *                 it will be considered an IP address.)
+ *
+ *                 DNS names must be provided in the "preferred name syntax", as
+ *                 specified by Section 3.5 of RFC 1034 and as modified by
+ *                 Section 2.1 of RFC 1123. Internationalized domain names must
+ *                 be in ASCII Compatible Encoding (ACE) format as specified in
+ *                 Section 4 of RFC 3490 (also known as Punycode).
+ *
+ *                 The provided DNS name will be matched against Subject
+ *                 Alternative Name (SAN) entries of type dNSName if the SAN
+ *                 extension is present; otherwise against CN components of the
+ *                 Subject. (This behaviour was present in RFC 6125, removed in
+ *                 RFC 9525, but we preserve it for improved compatibility.)
+ *
+ *                 DNS name matching is case-insensitive. If the certificate
+ *                 contains a wildcard, it is matched according to RFC 9525:
+ *                 a single wildcard is allowed and it must be the entire
+ *                 content of the leftmost label.
+ *
+ *                 IP addresses must be provided in dotted-quad format for IPv4,
+ *                 and for IPv6 in the textual representation defined by RFC
+ *                 4291 section 2.2. They will be converted to binary and
+ *                 matched against iPAddress entries in the SAN extension. The
+ *                 match must be exact (RFC 9525).
+ *
+ *                 URIs must not be relative and must follow RFC 3986. They will
+ *                 be matched against uniformResourceIdentifier entries in the
+ *                 SAN extension. Support for this type is limited: no kind of
+ *                 parsing or normalization is performed, and only exact
+ *                 byte-for-byte matches will yield a positive result.
+ *
+ *                 As a compatibility measure, if the name passed does not look
+ *                 like a valid IP, URI or DNS, it is treated as a free string
+ *                 intended to match one of the CN components of the Subject.
+ *                 The match must then be byte-for-byte.
+ *
+ * \note           The \p f_vrfy callback is a user-supplied callback that
  *                 can clear / modify / add flags for a certificate. If set,
  *                 the verification callback is called for each
  *                 certificate in the chain (from the trust-ca down to the
@@ -622,20 +681,19 @@ int mbedtls_x509_crt_verify_info(char *buf, size_t size, const char *prefix, uin
  * \param crt      The certificate chain to be verified.
  * \param trust_ca The list of trusted CAs.
  * \param ca_crl   The list of CRLs for trusted CAs.
- * \param cn       The expected Common Name. This will be checked to be
- *                 present in the certificate's subjectAltNames extension or,
- *                 if this extension is absent, as a CN component in its
- *                 Subject name. DNS names and IP addresses are fully
- *                 supported, while the URI subtype is partially supported:
- *                 only exact matching, without any normalization procedures
- *                 described in 7.4 of RFC5280, will result in a positive
- *                 URI verification.
+ *                 See the warning on mbedtls_x509_crt_is_revoked() regarding
+ *                 CA name matching in CRL.
+ * \param cn       The expected Common Name or reference identifier.
  *                 This may be \c NULL if the CN need not be verified.
+ *                 Otherwise, must be a DNS hostname, an IP address, or a URI.
+ *                 See note above for expected formats and matching rules.
+ *                 If this input is not in the expected format or not one of the
+ *                 supported types, the behaviour is unspecified.
  * \param flags    The address at which to store the result of the verification.
  *                 If the verification couldn't be completed, the flag value is
  *                 set to (uint32_t) -1.
- * \param f_vrfy   The verification callback to use. See the documentation
- *                 of mbedtls_x509_crt_verify() for more information.
+ * \param f_vrfy   The verification callback to use. See note above
+ *                 for more information.
  * \param p_vrfy   The context to be passed to \p f_vrfy.
  *
  * \return         \c 0 if the chain is valid with respect to the
@@ -648,8 +706,10 @@ int mbedtls_x509_crt_verify_info(char *buf, size_t size, const char *prefix, uin
  * \return         Another negative error code in case of a fatal error
  *                 encountered during the verification process.
  */
-int mbedtls_x509_crt_verify(mbedtls_x509_crt *crt, mbedtls_x509_crt *trust_ca,
-                            mbedtls_x509_crl *ca_crl, const char *cn, uint32_t *flags,
+int mbedtls_x509_crt_verify(mbedtls_x509_crt *crt,
+                            mbedtls_x509_crt *trust_ca,
+                            mbedtls_x509_crl *ca_crl,
+                            const char *cn, uint32_t *flags,
                             int (*f_vrfy)(void *, mbedtls_x509_crt *, int, uint32_t *),
                             void *p_vrfy);
 
@@ -667,9 +727,16 @@ int mbedtls_x509_crt_verify(mbedtls_x509_crt *crt, mbedtls_x509_crt *trust_ca,
  * \param crt      The certificate chain to be verified.
  * \param trust_ca The list of trusted CAs.
  * \param ca_crl   The list of CRLs for trusted CAs.
+ *                 See the warning on mbedtls_x509_crt_is_revoked() regarding
+ *                 CA name matching in CRL.
  * \param profile  The security profile to use for the verification.
- * \param cn       The expected Common Name. This may be \c NULL if the
- *                 CN need not be verified.
+ * \param cn       The expected Common Name or reference identifier.
+ *                 This may be \c NULL if the CN need not be verified.
+ *                 Otherwise, must be a DNS hostname, an IP address, or a URI.
+ *                 See note on mbedtls_x509_crt_verify() for expected formats
+ *                 and matching rules.
+ *                 If this input is not in the expected format or not one of the
+ *                 supported types, the behaviour is unspecified.
  * \param flags    The address at which to store the result of the verification.
  *                 If the verification couldn't be completed, the flag value is
  *                 set to (uint32_t) -1.
@@ -687,26 +754,34 @@ int mbedtls_x509_crt_verify(mbedtls_x509_crt *crt, mbedtls_x509_crt *trust_ca,
  * \return         Another negative error code in case of a fatal error
  *                 encountered during the verification process.
  */
-int mbedtls_x509_crt_verify_with_profile(mbedtls_x509_crt *crt, mbedtls_x509_crt *trust_ca,
+int mbedtls_x509_crt_verify_with_profile(mbedtls_x509_crt *crt,
+                                         mbedtls_x509_crt *trust_ca,
                                          mbedtls_x509_crl *ca_crl,
-                                         const mbedtls_x509_crt_profile *profile, const char *cn,
-                                         uint32_t *flags,
+                                         const mbedtls_x509_crt_profile *profile,
+                                         const char *cn, uint32_t *flags,
                                          int (*f_vrfy)(void *, mbedtls_x509_crt *, int, uint32_t *),
                                          void *p_vrfy);
 
 /**
- * \brief          Restartable version of \c mbedtls_crt_verify_with_profile()
+ * \brief          Restartable version of \c mbedtls_x509_crt_verify_with_profile()
  *
- * \note           Performs the same job as \c mbedtls_crt_verify_with_profile()
+ * \note           Performs the same job as \c mbedtls_x509_crt_verify_with_profile()
  *                 but can return early and restart according to the limit
  *                 set with \c mbedtls_ecp_set_max_ops() to reduce blocking.
  *
  * \param crt      The certificate chain to be verified.
  * \param trust_ca The list of trusted CAs.
  * \param ca_crl   The list of CRLs for trusted CAs.
+ *                 See the warning on mbedtls_x509_crt_is_revoked() regarding
+ *                 CA name matching in CRL.
  * \param profile  The security profile to use for the verification.
- * \param cn       The expected Common Name. This may be \c NULL if the
- *                 CN need not be verified.
+ * \param cn       The expected Common Name or reference identifier.
+ *                 This may be \c NULL if the CN need not be verified.
+ *                 Otherwise, must be a DNS hostname, an IP address, or a URI.
+ *                 See note on mbedtls_x509_crt_verify() for expected formats
+ *                 and matching rules.
+ *                 If this input is not in the expected format or not one of the
+ *                 supported types, the behaviour is unspecified.
  * \param flags    The address at which to store the result of the verification.
  *                 If the verification couldn't be completed, the flag value is
  *                 set to (uint32_t) -1.
@@ -716,16 +791,18 @@ int mbedtls_x509_crt_verify_with_profile(mbedtls_x509_crt *crt, mbedtls_x509_crt
  * \param rs_ctx   The restart context to use. This may be set to \c NULL
  *                 to disable restartable ECC.
  *
- * \return         See \c mbedtls_crt_verify_with_profile(), or
+ * \return         See \c mbedtls_x509_crt_verify_with_profile(), or
  * \return         #MBEDTLS_ERR_ECP_IN_PROGRESS if maximum number of
  *                 operations was reached: see \c mbedtls_ecp_set_max_ops().
  */
-int mbedtls_x509_crt_verify_restartable(mbedtls_x509_crt *crt, mbedtls_x509_crt *trust_ca,
+int mbedtls_x509_crt_verify_restartable(mbedtls_x509_crt *crt,
+                                        mbedtls_x509_crt *trust_ca,
                                         mbedtls_x509_crl *ca_crl,
-                                        const mbedtls_x509_crt_profile *profile, const char *cn,
-                                        uint32_t *flags,
+                                        const mbedtls_x509_crt_profile *profile,
+                                        const char *cn, uint32_t *flags,
                                         int (*f_vrfy)(void *, mbedtls_x509_crt *, int, uint32_t *),
-                                        void *p_vrfy, mbedtls_x509_crt_restart_ctx *rs_ctx);
+                                        void *p_vrfy,
+                                        mbedtls_x509_crt_restart_ctx *rs_ctx);
 
 /**
  * \brief               The type of trusted certificate callbacks.
@@ -757,7 +834,8 @@ int mbedtls_x509_crt_verify_restartable(mbedtls_x509_crt *crt, mbedtls_x509_crt 
  *                      to the caller.
  * \return              A negative error code on failure.
  */
-typedef int (*mbedtls_x509_crt_ca_cb_t)(void *p_ctx, mbedtls_x509_crt const *child,
+typedef int (*mbedtls_x509_crt_ca_cb_t)(void *p_ctx,
+                                        mbedtls_x509_crt const *child,
                                         mbedtls_x509_crt **candidate_cas);
 
 #if defined(MBEDTLS_X509_TRUSTED_CERTIFICATE_CALLBACK)
@@ -772,8 +850,13 @@ typedef int (*mbedtls_x509_crt_ca_cb_t)(void *p_ctx, mbedtls_x509_crt const *chi
  *                 ::mbedtls_x509_crt_ca_cb_t for more information.
  * \param p_ca_cb  The opaque context to be passed to \p f_ca_cb.
  * \param profile  The security profile for the verification.
- * \param cn       The expected Common Name. This may be \c NULL if the
- *                 CN need not be verified.
+ * \param cn       The expected Common Name or reference identifier.
+ *                 This may be \c NULL if the CN need not be verified.
+ *                 Otherwise, must be a DNS hostname, an IP address, or a URI.
+ *                 See note on mbedtls_x509_crt_verify() for expected formats
+ *                 and matching rules.
+ *                 If this input is not in the expected format or not one of the
+ *                 supported types, the behaviour is unspecified.
  * \param flags    The address at which to store the result of the verification.
  *                 If the verification couldn't be completed, the flag value is
  *                 set to (uint32_t) -1.
@@ -781,10 +864,12 @@ typedef int (*mbedtls_x509_crt_ca_cb_t)(void *p_ctx, mbedtls_x509_crt const *chi
  *                 of mbedtls_x509_crt_verify() for more information.
  * \param p_vrfy   The context to be passed to \p f_vrfy.
  *
- * \return         See \c mbedtls_crt_verify_with_profile().
+ * \return         See \c mbedtls_x509_crt_verify_with_profile().
  */
-int mbedtls_x509_crt_verify_with_ca_cb(mbedtls_x509_crt *crt, mbedtls_x509_crt_ca_cb_t f_ca_cb,
-                                       void *p_ca_cb, const mbedtls_x509_crt_profile *profile,
+int mbedtls_x509_crt_verify_with_ca_cb(mbedtls_x509_crt *crt,
+                                       mbedtls_x509_crt_ca_cb_t f_ca_cb,
+                                       void *p_ca_cb,
+                                       const mbedtls_x509_crt_profile *profile,
                                        const char *cn, uint32_t *flags,
                                        int (*f_vrfy)(void *, mbedtls_x509_crt *, int, uint32_t *),
                                        void *p_vrfy);
@@ -812,7 +897,8 @@ int mbedtls_x509_crt_verify_with_ca_cb(mbedtls_x509_crt *crt, mbedtls_x509_crt_c
  *                 (intermediate) CAs the keyUsage extension is automatically
  *                 checked by \c mbedtls_x509_crt_verify().
  */
-int mbedtls_x509_crt_check_key_usage(const mbedtls_x509_crt *crt, unsigned int usage);
+int mbedtls_x509_crt_check_key_usage(const mbedtls_x509_crt *crt,
+                                     unsigned int usage);
 
 /**
  * \brief           Check usage of certificate against extendedKeyUsage.
@@ -827,12 +913,27 @@ int mbedtls_x509_crt_check_key_usage(const mbedtls_x509_crt *crt, unsigned int u
  *
  * \note            Usually only makes sense on leaf certificates.
  */
-int mbedtls_x509_crt_check_extended_key_usage(const mbedtls_x509_crt *crt, const char *usage_oid,
+int mbedtls_x509_crt_check_extended_key_usage(const mbedtls_x509_crt *crt,
+                                              const char *usage_oid,
                                               size_t usage_len);
 
 #if defined(MBEDTLS_X509_CRL_PARSE_C)
 /**
  * \brief          Verify the certificate revocation status
+ *
+ * \warning        A certificate is only considerd to be revoked if its
+ *                 issuer name matches an entry in the CRL. Mbed TLS
+ *                 does not fully normalize the names before comparing
+ *                 them. It ignores the ASN.1 type (e.g. a PrintableString
+ *                 can match an UTF8String), and it compares ASCII characters
+ *                 case-insensitively, but no other normalization is done.
+ *                 Thus, for example, the following do not match:
+ *                 - `AUTORITÉ` vs `autorité`
+ *                   (case insensitivity is restricted to ASCII letters);
+ *                 - `"autorite\u0301"` vs `"autorit\u00e9"`
+ *                   (no Unicode canonicalization);
+ *                 - `two__words` vs `two_words` where `_` is a space
+ *                   (no space folding).
  *
  * \param crt      a certificate to be verified
  * \param crl      the CRL to verify against
@@ -881,8 +982,10 @@ void mbedtls_x509_crt_restart_free(mbedtls_x509_crt_restart_ctx *ctx);
  * \return              0 if the given extension type is not present,
  *                      non-zero otherwise
  */
-static inline int mbedtls_x509_crt_has_ext_type(const mbedtls_x509_crt *ctx, int ext_type) {
-	return ctx->MBEDTLS_PRIVATE(ext_types) & ext_type;
+static inline int mbedtls_x509_crt_has_ext_type(const mbedtls_x509_crt *ctx,
+                                                int ext_type)
+{
+    return ctx->MBEDTLS_PRIVATE(ext_types) & ext_type;
 }
 
 /**
@@ -935,8 +1038,8 @@ void mbedtls_x509write_crt_set_version(mbedtls_x509write_cert *ctx, int version)
  *
  * \return          0 if successful
  */
-int MBEDTLS_DEPRECATED mbedtls_x509write_crt_set_serial(mbedtls_x509write_cert *ctx,
-                                                        const mbedtls_mpi *serial);
+int MBEDTLS_DEPRECATED mbedtls_x509write_crt_set_serial(
+    mbedtls_x509write_cert *ctx, const mbedtls_mpi *serial);
 #endif // MBEDTLS_BIGNUM_C && !MBEDTLS_DEPRECATED_REMOVED
 
 /**
@@ -952,8 +1055,8 @@ int MBEDTLS_DEPRECATED mbedtls_x509write_crt_set_serial(mbedtls_x509write_cert *
  *                  MBEDTLS_ERR_X509_BAD_INPUT_DATA if the provided input buffer
  *                  is too big (longer than MBEDTLS_X509_RFC5280_MAX_SERIAL_LEN)
  */
-int mbedtls_x509write_crt_set_serial_raw(mbedtls_x509write_cert *ctx, unsigned char *serial,
-                                         size_t serial_len);
+int mbedtls_x509write_crt_set_serial_raw(mbedtls_x509write_cert *ctx,
+                                         unsigned char *serial, size_t serial_len);
 
 /**
  * \brief           Set the validity period for a Certificate
@@ -984,7 +1087,8 @@ int mbedtls_x509write_crt_set_validity(mbedtls_x509write_cert *ctx, const char *
  * \return          0 if issuer name was parsed successfully, or
  *                  a specific error code
  */
-int mbedtls_x509write_crt_set_issuer_name(mbedtls_x509write_cert *ctx, const char *issuer_name);
+int mbedtls_x509write_crt_set_issuer_name(mbedtls_x509write_cert *ctx,
+                                          const char *issuer_name);
 
 /**
  * \brief           Set the subject name for a Certificate
@@ -998,7 +1102,8 @@ int mbedtls_x509write_crt_set_issuer_name(mbedtls_x509write_cert *ctx, const cha
  * \return          0 if subject name was parsed successfully, or
  *                  a specific error code
  */
-int mbedtls_x509write_crt_set_subject_name(mbedtls_x509write_cert *ctx, const char *subject_name);
+int mbedtls_x509write_crt_set_subject_name(mbedtls_x509write_cert *ctx,
+                                           const char *subject_name);
 
 /**
  * \brief           Set the subject public key for the certificate
@@ -1038,9 +1143,10 @@ void mbedtls_x509write_crt_set_md_alg(mbedtls_x509write_cert *ctx, mbedtls_md_ty
  *
  * \return          0 if successful, or a MBEDTLS_ERR_X509_ALLOC_FAILED
  */
-int mbedtls_x509write_crt_set_extension(mbedtls_x509write_cert *ctx, const char *oid,
-                                        size_t oid_len, int critical, const unsigned char *val,
-                                        size_t val_len);
+int mbedtls_x509write_crt_set_extension(mbedtls_x509write_cert *ctx,
+                                        const char *oid, size_t oid_len,
+                                        int critical,
+                                        const unsigned char *val, size_t val_len);
 
 /**
  * \brief           Set the basicConstraints extension for a CRT
@@ -1053,8 +1159,8 @@ int mbedtls_x509write_crt_set_extension(mbedtls_x509write_cert *ctx, const char 
  *
  * \return          0 if successful, or a MBEDTLS_ERR_X509_ALLOC_FAILED
  */
-int mbedtls_x509write_crt_set_basic_constraints(mbedtls_x509write_cert *ctx, int is_ca,
-                                                int max_pathlen);
+int mbedtls_x509write_crt_set_basic_constraints(mbedtls_x509write_cert *ctx,
+                                                int is_ca, int max_pathlen);
 
 #if defined(MBEDTLS_MD_CAN_SHA1)
 /**
@@ -1089,7 +1195,8 @@ int mbedtls_x509write_crt_set_authority_key_identifier(mbedtls_x509write_cert *c
  *
  * \return          0 if successful, or MBEDTLS_ERR_X509_ALLOC_FAILED
  */
-int mbedtls_x509write_crt_set_key_usage(mbedtls_x509write_cert *ctx, unsigned int key_usage);
+int mbedtls_x509write_crt_set_key_usage(mbedtls_x509write_cert *ctx,
+                                        unsigned int key_usage);
 
 /**
  * \brief           Set the Extended Key Usage Extension
@@ -1113,7 +1220,8 @@ int mbedtls_x509write_crt_set_ext_key_usage(mbedtls_x509write_cert *ctx,
  *
  * \return          0 if successful, or MBEDTLS_ERR_X509_ALLOC_FAILED
  */
-int mbedtls_x509write_crt_set_ns_cert_type(mbedtls_x509write_cert *ctx, unsigned char ns_cert_type);
+int mbedtls_x509write_crt_set_ns_cert_type(mbedtls_x509write_cert *ctx,
+                                           unsigned char ns_cert_type);
 
 /**
  * \brief           Free the contents of a CRT write context
@@ -1140,7 +1248,8 @@ void mbedtls_x509write_crt_free(mbedtls_x509write_cert *ctx);
  * \note            \p f_rng is used for the signature operation.
  */
 int mbedtls_x509write_crt_der(mbedtls_x509write_cert *ctx, unsigned char *buf, size_t size,
-                              mbedtls_f_rng_t *f_rng, void *p_rng);
+                              mbedtls_f_rng_t *f_rng,
+                              void *p_rng);
 
 #if defined(MBEDTLS_PEM_WRITE_C)
 /**
@@ -1157,7 +1266,8 @@ int mbedtls_x509write_crt_der(mbedtls_x509write_cert *ctx, unsigned char *buf, s
  * \note            \p f_rng is used for the signature operation.
  */
 int mbedtls_x509write_crt_pem(mbedtls_x509write_cert *ctx, unsigned char *buf, size_t size,
-                              mbedtls_f_rng_t *f_rng, void *p_rng);
+                              mbedtls_f_rng_t *f_rng,
+                              void *p_rng);
 #endif /* MBEDTLS_PEM_WRITE_C */
 #endif /* MBEDTLS_X509_CRT_WRITE_C */
 

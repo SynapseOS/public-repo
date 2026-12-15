@@ -26,7 +26,7 @@ extern "C" {
 #endif
 
 /** SHA-3 input data was malformed. */
-#define MBEDTLS_ERR_SHA3_BAD_INPUT_DATA -0x0076
+#define MBEDTLS_ERR_SHA3_BAD_INPUT_DATA                 -0x0076
 
 /**
  * SHA-3 family id.
@@ -35,11 +35,11 @@ extern "C" {
  */
 
 typedef enum {
-	MBEDTLS_SHA3_NONE = 0, /*!< Operation not defined. */
-	MBEDTLS_SHA3_224, /*!< SHA3-224 */
-	MBEDTLS_SHA3_256, /*!< SHA3-256 */
-	MBEDTLS_SHA3_384, /*!< SHA3-384 */
-	MBEDTLS_SHA3_512, /*!< SHA3-512 */
+    MBEDTLS_SHA3_NONE = 0, /*!< Operation not defined. */
+    MBEDTLS_SHA3_224, /*!< SHA3-224 */
+    MBEDTLS_SHA3_256, /*!< SHA3-256 */
+    MBEDTLS_SHA3_384, /*!< SHA3-384 */
+    MBEDTLS_SHA3_512, /*!< SHA3-512 */
 } mbedtls_sha3_id;
 
 /**
@@ -48,11 +48,12 @@ typedef enum {
  *                 The structure is used SHA-3 checksum calculations.
  */
 typedef struct {
-	uint64_t MBEDTLS_PRIVATE(state[25]);
-	uint32_t MBEDTLS_PRIVATE(index);
-	uint16_t MBEDTLS_PRIVATE(olen);
-	uint16_t MBEDTLS_PRIVATE(max_block_size);
-} mbedtls_sha3_context;
+    uint64_t MBEDTLS_PRIVATE(state[25]);
+    uint32_t MBEDTLS_PRIVATE(index);
+    uint16_t MBEDTLS_PRIVATE(olen);
+    uint16_t MBEDTLS_PRIVATE(max_block_size);
+}
+mbedtls_sha3_context;
 
 /**
  * \brief          This function initializes a SHA-3 context.
@@ -76,7 +77,8 @@ void mbedtls_sha3_free(mbedtls_sha3_context *ctx);
  * \param dst      The destination context. This must be initialized.
  * \param src      The context to clone. This must be initialized.
  */
-void mbedtls_sha3_clone(mbedtls_sha3_context *dst, const mbedtls_sha3_context *src);
+void mbedtls_sha3_clone(mbedtls_sha3_context *dst,
+                        const mbedtls_sha3_context *src);
 
 /**
  * \brief          This function starts a SHA-3 checksum
@@ -103,7 +105,9 @@ int mbedtls_sha3_starts(mbedtls_sha3_context *ctx, mbedtls_sha3_id id);
  * \return         \c 0 on success.
  * \return         A negative error code on failure.
  */
-int mbedtls_sha3_update(mbedtls_sha3_context *ctx, const uint8_t *input, size_t ilen);
+int mbedtls_sha3_update(mbedtls_sha3_context *ctx,
+                        const uint8_t *input,
+                        size_t ilen);
 
 /**
  * \brief          This function finishes the SHA-3 operation, and writes
@@ -114,13 +118,14 @@ int mbedtls_sha3_update(mbedtls_sha3_context *ctx, const uint8_t *input, size_t 
  * \param output   The SHA-3 checksum result.
  *                 This must be a writable buffer of length \c olen bytes.
  * \param olen     Defines the length of output buffer (in bytes). For SHA-3 224, SHA-3 256,
- *                 SHA-3 384 and SHA-3 512 \c olen must equal to 28, 32, 48 and 64,
+ *                 SHA-3 384 and SHA-3 512 \c olen must be at least 28, 32, 48 and 64,
  *                 respectively.
  *
  * \return         \c 0 on success.
  * \return         A negative error code on failure.
  */
-int mbedtls_sha3_finish(mbedtls_sha3_context *ctx, uint8_t *output, size_t olen);
+int mbedtls_sha3_finish(mbedtls_sha3_context *ctx,
+                        uint8_t *output, size_t olen);
 
 /**
  * \brief          This function calculates the SHA-3
@@ -139,13 +144,15 @@ int mbedtls_sha3_finish(mbedtls_sha3_context *ctx, uint8_t *output, size_t olen)
  * \param output   The SHA-3 checksum result.
  *                 This must be a writable buffer of length \c olen bytes.
  * \param olen     Defines the length of output buffer (in bytes). For SHA-3 224, SHA-3 256,
- *                 SHA-3 384 and SHA-3 512 \c olen must equal to 28, 32, 48 and 64,
+ *                 SHA-3 384 and SHA-3 512 \c olen must be at least 28, 32, 48 and 64,
  *                 respectively.
  *
  * \return         \c 0 on success.
  * \return         A negative error code on failure.
  */
-int mbedtls_sha3(mbedtls_sha3_id id, const uint8_t *input, size_t ilen, uint8_t *output,
+int mbedtls_sha3(mbedtls_sha3_id id, const uint8_t *input,
+                 size_t ilen,
+                 uint8_t *output,
                  size_t olen);
 
 #if defined(MBEDTLS_SELF_TEST)

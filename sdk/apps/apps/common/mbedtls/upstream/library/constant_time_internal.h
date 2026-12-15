@@ -64,26 +64,26 @@
 
 #if (SIZE_MAX > 0xffffffffffffffffULL)
 /* Pointer size > 64-bit */
-typedef size_t mbedtls_ct_condition_t;
-typedef size_t mbedtls_ct_uint_t;
+typedef size_t    mbedtls_ct_condition_t;
+typedef size_t    mbedtls_ct_uint_t;
 typedef ptrdiff_t mbedtls_ct_int_t;
-#define MBEDTLS_CT_TRUE ((mbedtls_ct_condition_t)mbedtls_ct_compiler_opaque(SIZE_MAX))
+#define MBEDTLS_CT_TRUE  ((mbedtls_ct_condition_t) mbedtls_ct_compiler_opaque(SIZE_MAX))
 #elif (SIZE_MAX > 0xffffffff) || defined(MBEDTLS_HAVE_INT64)
 /* 32-bit < pointer size <= 64-bit, or 64-bit MPI */
-typedef uint64_t mbedtls_ct_condition_t;
-typedef uint64_t mbedtls_ct_uint_t;
-typedef int64_t mbedtls_ct_int_t;
+typedef uint64_t  mbedtls_ct_condition_t;
+typedef uint64_t  mbedtls_ct_uint_t;
+typedef int64_t   mbedtls_ct_int_t;
 #define MBEDTLS_CT_SIZE_64
-#define MBEDTLS_CT_TRUE ((mbedtls_ct_condition_t)mbedtls_ct_compiler_opaque(UINT64_MAX))
+#define MBEDTLS_CT_TRUE  ((mbedtls_ct_condition_t) mbedtls_ct_compiler_opaque(UINT64_MAX))
 #else
 /* Pointer size <= 32-bit, and no 64-bit MPIs */
-typedef uint32_t mbedtls_ct_condition_t;
-typedef uint32_t mbedtls_ct_uint_t;
-typedef int32_t mbedtls_ct_int_t;
+typedef uint32_t  mbedtls_ct_condition_t;
+typedef uint32_t  mbedtls_ct_uint_t;
+typedef int32_t   mbedtls_ct_int_t;
 #define MBEDTLS_CT_SIZE_32
-#define MBEDTLS_CT_TRUE ((mbedtls_ct_condition_t)mbedtls_ct_compiler_opaque(UINT32_MAX))
+#define MBEDTLS_CT_TRUE  ((mbedtls_ct_condition_t) mbedtls_ct_compiler_opaque(UINT32_MAX))
 #endif
-#define MBEDTLS_CT_FALSE ((mbedtls_ct_condition_t)mbedtls_ct_compiler_opaque(0))
+#define MBEDTLS_CT_FALSE ((mbedtls_ct_condition_t) mbedtls_ct_compiler_opaque(0))
 
 /* ============================================================================
  * Boolean operations
@@ -122,7 +122,8 @@ static inline mbedtls_ct_condition_t mbedtls_ct_uint_ne(mbedtls_ct_uint_t x, mbe
  *
  * \return      MBEDTLS_CT_TRUE if \p x == \p y, otherwise MBEDTLS_CT_FALSE.
  */
-static inline mbedtls_ct_condition_t mbedtls_ct_uint_eq(mbedtls_ct_uint_t x, mbedtls_ct_uint_t y);
+static inline mbedtls_ct_condition_t mbedtls_ct_uint_eq(mbedtls_ct_uint_t x,
+                                                        mbedtls_ct_uint_t y);
 
 /** Boolean "less than" operation.
  *
@@ -148,7 +149,8 @@ static inline mbedtls_ct_condition_t mbedtls_ct_uint_lt(mbedtls_ct_uint_t x, mbe
  *
  * \return      MBEDTLS_CT_TRUE if \p x > \p y, otherwise MBEDTLS_CT_FALSE.
  */
-static inline mbedtls_ct_condition_t mbedtls_ct_uint_gt(mbedtls_ct_uint_t x, mbedtls_ct_uint_t y);
+static inline mbedtls_ct_condition_t mbedtls_ct_uint_gt(mbedtls_ct_uint_t x,
+                                                        mbedtls_ct_uint_t y);
 
 /** Boolean "greater or equal" operation.
  *
@@ -162,7 +164,8 @@ static inline mbedtls_ct_condition_t mbedtls_ct_uint_gt(mbedtls_ct_uint_t x, mbe
  * \return      MBEDTLS_CT_TRUE if \p x >= \p y,
  *              otherwise MBEDTLS_CT_FALSE.
  */
-static inline mbedtls_ct_condition_t mbedtls_ct_uint_ge(mbedtls_ct_uint_t x, mbedtls_ct_uint_t y);
+static inline mbedtls_ct_condition_t mbedtls_ct_uint_ge(mbedtls_ct_uint_t x,
+                                                        mbedtls_ct_uint_t y);
 
 /** Boolean "less than or equal" operation.
  *
@@ -176,7 +179,8 @@ static inline mbedtls_ct_condition_t mbedtls_ct_uint_ge(mbedtls_ct_uint_t x, mbe
  * \return      MBEDTLS_CT_TRUE if \p x <= \p y,
  *              otherwise MBEDTLS_CT_FALSE.
  */
-static inline mbedtls_ct_condition_t mbedtls_ct_uint_le(mbedtls_ct_uint_t x, mbedtls_ct_uint_t y);
+static inline mbedtls_ct_condition_t mbedtls_ct_uint_le(mbedtls_ct_uint_t x,
+                                                        mbedtls_ct_uint_t y);
 
 /** Boolean not-equals operation.
  *
@@ -238,6 +242,7 @@ static inline mbedtls_ct_condition_t mbedtls_ct_bool_or(mbedtls_ct_condition_t x
  */
 static inline mbedtls_ct_condition_t mbedtls_ct_bool_not(mbedtls_ct_condition_t x);
 
+
 /* ============================================================================
  * Data selection operations
  */
@@ -254,7 +259,9 @@ static inline mbedtls_ct_condition_t mbedtls_ct_bool_not(mbedtls_ct_condition_t 
  *
  * \return  \c if1 if \p condition == MBEDTLS_CT_TRUE, otherwise \c if0.
  */
-static inline size_t mbedtls_ct_size_if(mbedtls_ct_condition_t condition, size_t if1, size_t if0);
+static inline size_t mbedtls_ct_size_if(mbedtls_ct_condition_t condition,
+                                        size_t if1,
+                                        size_t if0);
 
 /** Choose between two unsigned values.
  *
@@ -268,7 +275,8 @@ static inline size_t mbedtls_ct_size_if(mbedtls_ct_condition_t condition, size_t
  *
  * \return  \c if1 if \p condition == MBEDTLS_CT_TRUE, otherwise \c if0.
  */
-static inline unsigned mbedtls_ct_uint_if(mbedtls_ct_condition_t condition, unsigned if1,
+static inline unsigned mbedtls_ct_uint_if(mbedtls_ct_condition_t condition,
+                                          unsigned if1,
                                           unsigned if0);
 
 /** Choose between two mbedtls_ct_condition_t values.
@@ -301,8 +309,9 @@ static inline mbedtls_ct_condition_t mbedtls_ct_bool_if(mbedtls_ct_condition_t c
  *
  * \return  \c if1 if \p condition == MBEDTLS_CT_TRUE, otherwise \c if0.
  */
-static inline mbedtls_mpi_uint mbedtls_ct_mpi_uint_if(mbedtls_ct_condition_t condition,
-                                                      mbedtls_mpi_uint if1, mbedtls_mpi_uint if0);
+static inline mbedtls_mpi_uint mbedtls_ct_mpi_uint_if(mbedtls_ct_condition_t condition, \
+                                                      mbedtls_mpi_uint if1, \
+                                                      mbedtls_mpi_uint if0);
 
 #endif
 
@@ -385,8 +394,10 @@ static inline mbedtls_mpi_uint mbedtls_ct_mpi_uint_if_else_0(mbedtls_ct_conditio
  *
  * \return      \p t if \p low <= \p c <= \p high, 0 otherwise.
  */
-static inline unsigned char mbedtls_ct_uchar_in_range_if(unsigned char low, unsigned char high,
-                                                         unsigned char c, unsigned char t);
+static inline unsigned char mbedtls_ct_uchar_in_range_if(unsigned char low,
+                                                         unsigned char high,
+                                                         unsigned char c,
+                                                         unsigned char t);
 
 /** Choose between two error values. The values must be in the range [-32767..0].
  *
@@ -451,7 +462,9 @@ void mbedtls_ct_zeroize_if(mbedtls_ct_condition_t condition, void *buf, size_t l
  * \param total     Total size of the buffer.
  * \param offset    Secret. Offset from which to copy \p total - \p offset bytes.
  */
-void mbedtls_ct_memmove_left(void *start, size_t total, size_t offset);
+void mbedtls_ct_memmove_left(void *start,
+                             size_t total,
+                             size_t offset);
 
 #endif /* defined(MBEDTLS_PKCS1_V15) && defined(MBEDTLS_RSA_C) && !defined(MBEDTLS_RSA_ALT) */
 
@@ -479,8 +492,12 @@ void mbedtls_ct_memmove_left(void *start, size_t total, size_t offset);
  *                  This may be equal to \p dest, but may not overlap it in other ways. It may overlap with \p src1.
  * \param len       Number of bytes to copy.
  */
-void mbedtls_ct_memcpy_if(mbedtls_ct_condition_t condition, unsigned char *dest,
-                          const unsigned char *src1, const unsigned char *src2, size_t len);
+void mbedtls_ct_memcpy_if(mbedtls_ct_condition_t condition,
+                          unsigned char *dest,
+                          const unsigned char *src1,
+                          const unsigned char *src2,
+                          size_t len
+                          );
 
 /** Copy data from a secret position.
  *
@@ -511,8 +528,12 @@ void mbedtls_ct_memcpy_if(mbedtls_ct_condition_t condition, unsigned char *dest,
  * \param offset_max    The maximal value of \p offset.
  * \param len           The number of bytes to copy.
  */
-void mbedtls_ct_memcpy_offset(unsigned char *dest, const unsigned char *src, size_t offset,
-                              size_t offset_min, size_t offset_max, size_t len);
+void mbedtls_ct_memcpy_offset(unsigned char *dest,
+                              const unsigned char *src,
+                              size_t offset,
+                              size_t offset_min,
+                              size_t offset_max,
+                              size_t len);
 
 /* Documented in include/mbedtls/constant_time.h. a and b are secret.
 
@@ -544,10 +565,146 @@ void mbedtls_ct_memcpy_offset(unsigned char *dest, const unsigned char *src, siz
  *
  * \return          Zero if the contents of the two buffers are the same, otherwise non-zero.
  */
-int mbedtls_ct_memcmp_partial(const void *a, const void *b, size_t n, size_t skip_head,
+int mbedtls_ct_memcmp_partial(const void *a,
+                              const void *b,
+                              size_t n,
+                              size_t skip_head,
                               size_t skip_tail);
 
 #endif
+
+/* The code below provides countermeasures for Spectre v1 countermeasures,
+ * i.e. defenses against timing-based side channels in speculatively
+ * executed code. It is currently possible to disable these countermeasures
+ * by configuring the library with -DMBEDTLS_SPECTRE_V1_COUNTERMEASURES=0,
+ * however this is not officially supported and may be removed without
+ * notice.
+ * */
+#if defined(MBEDTLS_SPECTRE_V1_COUNTERMEASURES)
+#  if !(MBEDTLS_SPECTRE_V1_COUNTERMEASURES)
+#  undef MBEDTLS_SPECTRE_V1_COUNTERMEASURES
+#  endif
+#else
+#  define MBEDTLS_SPECTRE_V1_COUNTERMEASURES
+#endif
+
+#if defined(MBEDTLS_SPECTRE_V1_COUNTERMEASURES)
+
+/** Use this macro on the condition of if statements where wrongly executing
+ * one of the branches speculatively may leak sensitive data.
+ *
+ * \note            This macro alone has no useful effect. It is a
+ *                  complement for e.g. #MBEDTLS_CT_NULLIFY_IF_SPECULATING.
+ *
+ * This is part of a countermeasure against Spectre v1 attacks.
+ *
+ * \param value     An integral-valued expression.
+ *                  It will be executed exactly once.
+ * \return          The value of \p value.
+ */
+#define MBEDTLS_CT_SPEC_RISKY_BOOL(value) \
+    mbedtls_ct_compiler_opaque(value)
+
+static inline uintptr_t mbedtls_ct_nullify_if_speculating(uintptr_t value,
+                                                          mbedtls_ct_uint_t cond);
+
+/** Mask under speculative execution.
+ *
+ * Use this macro in a branch whose condition is \p cond.
+ * If the branch is being executed speculatively, set \p ptr to \c NULL.
+ * (Note: this sets the pointer variable. The pointer is not dereferenced.)
+ * If the branch is being executed normally, leave \p ptr unchanged.
+ *
+ * On processors that do not perform speculative execution, this is always
+ * a no-op (except for possible side effects of the given expressions).
+ *
+ * The behavior is unspecified when not in a branch whose condition is \p cond.
+ *
+ * This macro is intended to prevent potential Spectre v1 (Spectre-PHT)
+ * side channels, where the speculative execution of a branch can leak
+ * sensitive data through the address of a memory access.
+ *
+ * \note        Compilers may optimize \p cond in a way that makes
+ *              this countermeasure ineffective on its own. To prevent
+ *              this, use #MBEDTLS_CT_SPEC_RISKY_BOOL on the if condition.
+ *
+ * Usage example:
+ * ```
+ * if (MBEDTLS_CT_SPEC_RISKY_BOOL(key.is_public)) {
+ *     MBEDTLS_CT_NULLIFY_IF_SPECULATING(key_buffer, key.is_public);
+ *     parse_public_key_in_variable_time(key_buffer, key_buffer_length);
+ * } else {
+ *     parse_private_key_in_constant_time(key_buffer, key_buffer_length);
+ * }
+ * ```
+ *
+ * \param ptr   A pointer lvalue.
+ *              It may be evaluated zero, one or multiple times, hence
+ *              this expression should not have any side effects.
+ * \param cond  An expression with integral value.
+ *              It may be evaluated zero, one or multiple times, hence
+ *              this expression should not have any side effects.
+ *              This expression should be compiled to code that does
+ *              not use branches or other conditional instructions,
+ *              otherwise the calculation of \p cond here may
+ *              reintroduce a Spectre v1 gadget. To avoid this,
+ *              use another macro such as
+ *              #MBEDTLS_CT_NULLIFY_IF_SPECULATING_EQ or
+ *              #MBEDTLS_CT_NULLIFY_IF_SPECULATING_NE if applicable.
+ */
+#define MBEDTLS_CT_NULLIFY_IF_SPECULATING(ptr, cond)    \
+    ((ptr) = (void *) mbedtls_ct_nullify_if_speculating((uintptr_t) (ptr), cond))
+
+#else /* MBEDTLS_SPECTRE_V1_COUNTERMEASURES */
+
+#define MBEDTLS_CT_SPEC_RISKY_BOOL(value) (value)
+
+#define MBEDTLS_CT_NULLIFY_IF_SPECULATING(ptr, cond) \
+    (void) (ptr)
+
+#endif /* MBEDTLS_SPECTRE_V1_COUNTERMEASURES */
+
+/** Mask under speculative execution of an equality condition.
+ *
+ * This is functionally equivalent to
+ * #MBEDTLS_CT_NULLIFY_IF_SPECULATING(\p ptr, (\p lhs) == (\p rhs))
+ * but it protects against the equality being compiled to code using
+ * a conditional instruction that may introduce a further Spectre v1
+ * gadget.
+ *
+ * \param ptr   A pointer lvalue.
+ *              It may be evaluated zero, one or multiple times, hence
+ *              this expression should not have any side effects.
+ * \param lhs   An expression with an integral value.
+ *              It may be evaluated zero, one or multiple times, hence
+ *              this expression should not have any side effects.
+ * \param rhs   An expression with an integral value.
+ *              It may be evaluated zero, one or multiple times, hence
+ *              this expression should not have any side effects.
+ */
+#define MBEDTLS_CT_NULLIFY_IF_SPECULATING_EQ(ptr, lhs, rhs) \
+    MBEDTLS_CT_NULLIFY_IF_SPECULATING(ptr, mbedtls_ct_uint_eq(lhs, rhs))
+
+/** Mask under speculative execution of a negated equality condition.
+ *
+ * This is functionally equivalent to
+ * #MBEDTLS_CT_NULLIFY_IF_SPECULATING(\p ptr, (\p lhs) != (\p rhs))
+ * but it protects against the equality being compiled to code using
+ * a conditional instruction that may introduce a further Spectre v1
+ * gadget.
+ *
+ * \param ptr   A pointer lvalue.
+ *              It may be evaluated zero, one or multiple times, hence
+ *              this expression should not have any side effects.
+ * \param lhs   An expression with an integral value.
+ *              It may be evaluated zero, one or multiple times, hence
+ *              this expression should not have any side effects.
+ * \param rhs   An expression with an integral value.
+ *              It may be evaluated zero, one or multiple times, hence
+ *              this expression should not have any side effects.
+ */
+#define MBEDTLS_CT_NULLIFY_IF_SPECULATING_NE(ptr, lhs, rhs) \
+    MBEDTLS_CT_NULLIFY_IF_SPECULATING(ptr, mbedtls_ct_uint_ne(lhs, rhs))
 
 /* Include the implementation of static inline functions above. */
 #include "constant_time_impl.h"

@@ -81,55 +81,54 @@
  * what their contents are (see #mbedtls_mpi_mod_modulus).
  */
 typedef enum {
-	/** Representation not chosen (makes the modulus structure invalid). */
-	MBEDTLS_MPI_MOD_REP_INVALID = 0,
-	/* Skip 1 as it is slightly easier to accidentally pass to functions. */
-	/** Montgomery representation. */
-	MBEDTLS_MPI_MOD_REP_MONTGOMERY = 2,
-	/* Optimised reduction available. This indicates a coordinate modulus (P)
+    /** Representation not chosen (makes the modulus structure invalid). */
+    MBEDTLS_MPI_MOD_REP_INVALID    = 0,
+    /* Skip 1 as it is slightly easier to accidentally pass to functions. */
+    /** Montgomery representation. */
+    MBEDTLS_MPI_MOD_REP_MONTGOMERY = 2,
+    /* Optimised reduction available. This indicates a coordinate modulus (P)
      * and one or more of the following have been configured:
      * - A nist curve (MBEDTLS_ECP_DP_SECPXXXR1_ENABLED) & MBEDTLS_ECP_NIST_OPTIM.
      * - A Kobliz Curve.
      * - A Fast Reduction Curve CURVE25519 or CURVE448. */
-	MBEDTLS_MPI_MOD_REP_OPT_RED,
+    MBEDTLS_MPI_MOD_REP_OPT_RED,
 } mbedtls_mpi_mod_rep_selector;
 
 /* Make mbedtls_mpi_mod_rep_selector and mbedtls_mpi_mod_ext_rep disjoint to
  * make it easier to catch when they are accidentally swapped. */
 typedef enum {
-	MBEDTLS_MPI_MOD_EXT_REP_INVALID = 0,
-	MBEDTLS_MPI_MOD_EXT_REP_LE = 8,
-	MBEDTLS_MPI_MOD_EXT_REP_BE
+    MBEDTLS_MPI_MOD_EXT_REP_INVALID = 0,
+    MBEDTLS_MPI_MOD_EXT_REP_LE      = 8,
+    MBEDTLS_MPI_MOD_EXT_REP_BE
 } mbedtls_mpi_mod_ext_rep;
 
 typedef struct {
-	mbedtls_mpi_uint *p;
-	size_t limbs;
+    mbedtls_mpi_uint *p;
+    size_t limbs;
 } mbedtls_mpi_mod_residue;
 
 typedef struct {
-	mbedtls_mpi_uint const *rr; /* The residue for 2^{2*n*biL} mod N */
-	mbedtls_mpi_uint mm; /* Montgomery const for -N^{-1} mod 2^{ciL} */
+    mbedtls_mpi_uint const *rr;  /* The residue for 2^{2*n*biL} mod N */
+    mbedtls_mpi_uint mm;         /* Montgomery const for -N^{-1} mod 2^{ciL} */
 } mbedtls_mpi_mont_struct;
 
 typedef int (*mbedtls_mpi_modp_fn)(mbedtls_mpi_uint *X, size_t X_limbs);
 
 typedef struct {
-	mbedtls_mpi_modp_fn modp; /* The optimised reduction function pointer */
+    mbedtls_mpi_modp_fn modp;    /* The optimised reduction function pointer */
 } mbedtls_mpi_opt_red_struct;
 
 typedef struct {
-	const mbedtls_mpi_uint *p;
-	size_t limbs; // number of limbs
-	size_t bits; // bitlen of p
-	mbedtls_mpi_mod_rep_selector int_rep; // selector to signal the active member of the union
-
-	union rep {
-		/* if int_rep == #MBEDTLS_MPI_MOD_REP_MONTGOMERY */
-		mbedtls_mpi_mont_struct mont;
-		/* if int_rep == #MBEDTLS_MPI_MOD_REP_OPT_RED */
-		mbedtls_mpi_opt_red_struct ored;
-	} rep;
+    const mbedtls_mpi_uint *p;
+    size_t limbs;                            // number of limbs
+    size_t bits;                             // bitlen of p
+    mbedtls_mpi_mod_rep_selector int_rep;    // selector to signal the active member of the union
+    union rep {
+        /* if int_rep == #MBEDTLS_MPI_MOD_REP_MONTGOMERY */
+        mbedtls_mpi_mont_struct mont;
+        /* if int_rep == #MBEDTLS_MPI_MOD_REP_OPT_RED */
+        mbedtls_mpi_opt_red_struct ored;
+    } rep;
 } mbedtls_mpi_mod_modulus;
 
 /** Setup a residue structure.
@@ -160,8 +159,10 @@ typedef struct {
  * \return      #MBEDTLS_ERR_MPI_BAD_INPUT_DATA if \p p_limbs is less than the
  *              limbs in \p N or if \p p is not less than \p N.
  */
-int mbedtls_mpi_mod_residue_setup(mbedtls_mpi_mod_residue *r, const mbedtls_mpi_mod_modulus *N,
-                                  mbedtls_mpi_uint *p, size_t p_limbs);
+int mbedtls_mpi_mod_residue_setup(mbedtls_mpi_mod_residue *r,
+                                  const mbedtls_mpi_mod_modulus *N,
+                                  mbedtls_mpi_uint *p,
+                                  size_t p_limbs);
 
 /** Unbind elements of a residue structure.
  *
@@ -185,6 +186,7 @@ void mbedtls_mpi_mod_modulus_init(mbedtls_mpi_mod_modulus *N);
  *
  * \param[out] N    The address of the modulus structure to populate.
  * \param[in] p     The address of the limb array storing the value of \p N.
+ *                  The most significant limb must be nonzero.
  *                  The memory pointed to by \p p will be used by \p N and must
  *                  not be modified in any way until after
  *                  mbedtls_mpi_mod_modulus_free() is called.
@@ -192,13 +194,15 @@ void mbedtls_mpi_mod_modulus_init(mbedtls_mpi_mod_modulus *N);
  *
  * \return      \c 0 if successful.
  */
-int mbedtls_mpi_mod_modulus_setup(mbedtls_mpi_mod_modulus *N, const mbedtls_mpi_uint *p,
+int mbedtls_mpi_mod_modulus_setup(mbedtls_mpi_mod_modulus *N,
+                                  const mbedtls_mpi_uint *p,
                                   size_t p_limbs);
 
 /** Setup an optimised-reduction compatible modulus structure.
  *
  * \param[out] N    The address of the modulus structure to populate.
  * \param[in] p     The address of the limb array storing the value of \p N.
+ *                  The most significant limb must be nonzero.
  *                  The memory pointed to by \p p will be used by \p N and must
  *                  not be modified in any way until after
  *                  mbedtls_mpi_mod_modulus_free() is called.
@@ -207,8 +211,10 @@ int mbedtls_mpi_mod_modulus_setup(mbedtls_mpi_mod_modulus *N, const mbedtls_mpi_
  *
  * \return      \c 0 if successful.
  */
-int mbedtls_mpi_mod_optred_modulus_setup(mbedtls_mpi_mod_modulus *N, const mbedtls_mpi_uint *p,
-                                         size_t p_limbs, mbedtls_mpi_modp_fn modp);
+int mbedtls_mpi_mod_optred_modulus_setup(mbedtls_mpi_mod_modulus *N,
+                                         const mbedtls_mpi_uint *p,
+                                         size_t p_limbs,
+                                         mbedtls_mpi_modp_fn modp);
 
 /** Free elements of a modulus structure.
  *
@@ -251,8 +257,10 @@ void mbedtls_mpi_mod_modulus_free(mbedtls_mpi_mod_modulus *N);
  *              have the same number of limbs or \p N is invalid.
  * \return      #MBEDTLS_ERR_MPI_ALLOC_FAILED on memory-allocation failure.
  */
-int mbedtls_mpi_mod_mul(mbedtls_mpi_mod_residue *X, const mbedtls_mpi_mod_residue *A,
-                        const mbedtls_mpi_mod_residue *B, const mbedtls_mpi_mod_modulus *N);
+int mbedtls_mpi_mod_mul(mbedtls_mpi_mod_residue *X,
+                        const mbedtls_mpi_mod_residue *A,
+                        const mbedtls_mpi_mod_residue *B,
+                        const mbedtls_mpi_mod_modulus *N);
 
 /**
  * \brief Perform a fixed-size modular subtraction.
@@ -279,8 +287,10 @@ int mbedtls_mpi_mod_mul(mbedtls_mpi_mod_residue *X, const mbedtls_mpi_mod_residu
  * \return          #MBEDTLS_ERR_MPI_BAD_INPUT_DATA if the given MPIs do not
  *                  have the correct number of limbs.
  */
-int mbedtls_mpi_mod_sub(mbedtls_mpi_mod_residue *X, const mbedtls_mpi_mod_residue *A,
-                        const mbedtls_mpi_mod_residue *B, const mbedtls_mpi_mod_modulus *N);
+int mbedtls_mpi_mod_sub(mbedtls_mpi_mod_residue *X,
+                        const mbedtls_mpi_mod_residue *A,
+                        const mbedtls_mpi_mod_residue *B,
+                        const mbedtls_mpi_mod_modulus *N);
 
 /**
  * \brief Perform modular inversion of an MPI with respect to a modulus \p N.
@@ -307,7 +317,8 @@ int mbedtls_mpi_mod_sub(mbedtls_mpi_mod_residue *X, const mbedtls_mpi_mod_residu
  *                 by the inversion calculation itself).
  */
 
-int mbedtls_mpi_mod_inv(mbedtls_mpi_mod_residue *X, const mbedtls_mpi_mod_residue *A,
+int mbedtls_mpi_mod_inv(mbedtls_mpi_mod_residue *X,
+                        const mbedtls_mpi_mod_residue *A,
                         const mbedtls_mpi_mod_modulus *N);
 /**
  * \brief Perform a fixed-size modular addition.
@@ -335,8 +346,10 @@ int mbedtls_mpi_mod_inv(mbedtls_mpi_mod_residue *X, const mbedtls_mpi_mod_residu
  * \return          #MBEDTLS_ERR_MPI_BAD_INPUT_DATA if the given MPIs do not
  *                  have the correct number of limbs.
  */
-int mbedtls_mpi_mod_add(mbedtls_mpi_mod_residue *X, const mbedtls_mpi_mod_residue *A,
-                        const mbedtls_mpi_mod_residue *B, const mbedtls_mpi_mod_modulus *N);
+int mbedtls_mpi_mod_add(mbedtls_mpi_mod_residue *X,
+                        const mbedtls_mpi_mod_residue *A,
+                        const mbedtls_mpi_mod_residue *B,
+                        const mbedtls_mpi_mod_modulus *N);
 
 /** Generate a random number uniformly in a range.
  *
@@ -365,9 +378,11 @@ int mbedtls_mpi_mod_add(mbedtls_mpi_mod_residue *X, const mbedtls_mpi_mod_residu
  *                 is significantly larger than \p min, which is the case
  *                 for all usual cryptographic applications.
  */
-int mbedtls_mpi_mod_random(mbedtls_mpi_mod_residue *X, mbedtls_mpi_uint min,
+int mbedtls_mpi_mod_random(mbedtls_mpi_mod_residue *X,
+                           mbedtls_mpi_uint min,
                            const mbedtls_mpi_mod_modulus *N,
-                           int (*f_rng)(void *, unsigned char *, size_t), void *p_rng);
+                           int (*f_rng)(void *, unsigned char *, size_t),
+                           void *p_rng);
 
 /** Read a residue from a byte buffer.
  *
@@ -392,8 +407,11 @@ int mbedtls_mpi_mod_random(mbedtls_mpi_mod_residue *X, mbedtls_mpi_uint min,
  * \return       #MBEDTLS_ERR_MPI_BAD_INPUT_DATA if \p ext_rep
  *               is invalid or the value in the buffer is not less than \p N.
  */
-int mbedtls_mpi_mod_read(mbedtls_mpi_mod_residue *r, const mbedtls_mpi_mod_modulus *N,
-                         const unsigned char *buf, size_t buflen, mbedtls_mpi_mod_ext_rep ext_rep);
+int mbedtls_mpi_mod_read(mbedtls_mpi_mod_residue *r,
+                         const mbedtls_mpi_mod_modulus *N,
+                         const unsigned char *buf,
+                         size_t buflen,
+                         mbedtls_mpi_mod_ext_rep ext_rep);
 
 /** Write a residue into a byte buffer.
  *
@@ -427,7 +445,10 @@ int mbedtls_mpi_mod_read(mbedtls_mpi_mod_residue *r, const mbedtls_mpi_mod_modul
  *               memory for conversion. Can occur only for moduli with
  *               MBEDTLS_MPI_MOD_REP_MONTGOMERY.
  */
-int mbedtls_mpi_mod_write(const mbedtls_mpi_mod_residue *r, const mbedtls_mpi_mod_modulus *N,
-                          unsigned char *buf, size_t buflen, mbedtls_mpi_mod_ext_rep ext_rep);
+int mbedtls_mpi_mod_write(const mbedtls_mpi_mod_residue *r,
+                          const mbedtls_mpi_mod_modulus *N,
+                          unsigned char *buf,
+                          size_t buflen,
+                          mbedtls_mpi_mod_ext_rep ext_rep);
 
 #endif /* MBEDTLS_BIGNUM_MOD_H */

@@ -22,25 +22,27 @@
 
 #include "psa_util_internal.h"
 #define PSA_PK_TO_MBEDTLS_ERR(status) psa_pk_status_to_mbedtls(status)
-#define PSA_PK_RSA_TO_MBEDTLS_ERR(status)                                                          \
-	PSA_TO_MBEDTLS_ERR_LIST(status, psa_to_pk_rsa_errors, psa_pk_status_to_mbedtls)
-#define PSA_PK_ECDSA_TO_MBEDTLS_ERR(status)                                                        \
-	PSA_TO_MBEDTLS_ERR_LIST(status, psa_to_pk_ecdsa_errors, psa_pk_status_to_mbedtls)
+#define PSA_PK_RSA_TO_MBEDTLS_ERR(status) PSA_TO_MBEDTLS_ERR_LIST(status,     \
+                                                                  psa_to_pk_rsa_errors,            \
+                                                                  psa_pk_status_to_mbedtls)
+#define PSA_PK_ECDSA_TO_MBEDTLS_ERR(status) PSA_TO_MBEDTLS_ERR_LIST(status,   \
+                                                                    psa_to_pk_ecdsa_errors,        \
+                                                                    psa_pk_status_to_mbedtls)
 #endif /* MBEDTLS_PSA_CRYPTO_CLIENT */
 
 /* Headers/footers for PEM files */
-#define PEM_BEGIN_PUBLIC_KEY "-----BEGIN PUBLIC KEY-----"
-#define PEM_END_PUBLIC_KEY "-----END PUBLIC KEY-----"
-#define PEM_BEGIN_PRIVATE_KEY_RSA "-----BEGIN RSA PRIVATE KEY-----"
-#define PEM_END_PRIVATE_KEY_RSA "-----END RSA PRIVATE KEY-----"
-#define PEM_BEGIN_PUBLIC_KEY_RSA "-----BEGIN RSA PUBLIC KEY-----"
-#define PEM_END_PUBLIC_KEY_RSA "-----END RSA PUBLIC KEY-----"
-#define PEM_BEGIN_PRIVATE_KEY_EC "-----BEGIN EC PRIVATE KEY-----"
-#define PEM_END_PRIVATE_KEY_EC "-----END EC PRIVATE KEY-----"
+#define PEM_BEGIN_PUBLIC_KEY    "-----BEGIN PUBLIC KEY-----"
+#define PEM_END_PUBLIC_KEY      "-----END PUBLIC KEY-----"
+#define PEM_BEGIN_PRIVATE_KEY_RSA   "-----BEGIN RSA PRIVATE KEY-----"
+#define PEM_END_PRIVATE_KEY_RSA     "-----END RSA PRIVATE KEY-----"
+#define PEM_BEGIN_PUBLIC_KEY_RSA     "-----BEGIN RSA PUBLIC KEY-----"
+#define PEM_END_PUBLIC_KEY_RSA     "-----END RSA PUBLIC KEY-----"
+#define PEM_BEGIN_PRIVATE_KEY_EC    "-----BEGIN EC PRIVATE KEY-----"
+#define PEM_END_PRIVATE_KEY_EC      "-----END EC PRIVATE KEY-----"
 #define PEM_BEGIN_PRIVATE_KEY_PKCS8 "-----BEGIN PRIVATE KEY-----"
-#define PEM_END_PRIVATE_KEY_PKCS8 "-----END PRIVATE KEY-----"
+#define PEM_END_PRIVATE_KEY_PKCS8   "-----END PRIVATE KEY-----"
 #define PEM_BEGIN_ENCRYPTED_PRIVATE_KEY_PKCS8 "-----BEGIN ENCRYPTED PRIVATE KEY-----"
-#define PEM_END_ENCRYPTED_PRIVATE_KEY_PKCS8 "-----END ENCRYPTED PRIVATE KEY-----"
+#define PEM_END_ENCRYPTED_PRIVATE_KEY_PKCS8   "-----END ENCRYPTED PRIVATE KEY-----"
 
 /*
  * We're trying to statisfy two kinds of users:
@@ -53,7 +55,7 @@
  * RSA can either be used directly or indirectly via opaque keys if enabled.
  * (RSA_ALT is not relevant here as we can't export from such contexts.)
  */
-#if !defined(MBEDTLS_RSA_C) &&                                                                     \
+#if !defined(MBEDTLS_RSA_C) && \
     !(defined(MBEDTLS_USE_PSA_CRYPTO) && defined(PSA_WANT_KEY_TYPE_RSA_PUBLIC_KEY))
 #define PK_EXPORT_KEYS_ON_THE_STACK
 #endif
@@ -61,18 +63,18 @@
 #if defined(PK_EXPORT_KEYS_ON_THE_STACK)
 /* We know for ECC, pubkey are longer than privkeys, but double check.
  * Also, take the maximum size of legacy and PSA, as PSA might be disabled. */
-#define PK_EXPORT_KEY_STACK_BUFFER_SIZE MBEDTLS_PSA_MAX_EC_PUBKEY_LENGTH
+#define PK_EXPORT_KEY_STACK_BUFFER_SIZE  MBEDTLS_PSA_MAX_EC_PUBKEY_LENGTH
 #if PK_EXPORT_KEY_STACK_BUFFER_SIZE < MBEDTLS_PSA_MAX_EC_KEY_PAIR_LENGTH
 #undef PK_EXPORT_KEY_STACK_BUFFER_SIZE
-#define PK_EXPORT_KEY_STACK_BUFFER_SIZE MBEDTLS_PSA_MAX_EC_KEY_PAIR_LENGTH
+#define PK_EXPORT_KEY_STACK_BUFFER_SIZE  MBEDTLS_PSA_MAX_EC_KEY_PAIR_LENGTH
 #endif
 #if PK_EXPORT_KEY_STACK_BUFFER_SIZE < MBEDTLS_ECP_MAX_BYTES
 #undef PK_EXPORT_KEY_STACK_BUFFER_SIZE
-#define PK_EXPORT_KEY_STACK_BUFFER_SIZE MBEDTLS_ECP_MAX_BYTES
+#define PK_EXPORT_KEY_STACK_BUFFER_SIZE  MBEDTLS_ECP_MAX_BYTES
 #endif
 #if PK_EXPORT_KEY_STACK_BUFFER_SIZE < MBEDTLS_ECP_MAX_PT_LEN
 #undef PK_EXPORT_KEY_STACK_BUFFER_SIZE
-#define PK_EXPORT_KEY_STACK_BUFFER_SIZE MBEDTLS_ECP_MAX_PT_LEN
+#define PK_EXPORT_KEY_STACK_BUFFER_SIZE  MBEDTLS_ECP_MAX_PT_LEN
 #endif
 #endif
 
@@ -89,58 +91,60 @@
  * usage of the returned pointer explicit. Of course the returned value is
  * const or non-const accordingly.
  */
-static inline const mbedtls_ecp_keypair *mbedtls_pk_ec_ro(const mbedtls_pk_context pk) {
-	switch (mbedtls_pk_get_type(&pk)) {
-		case MBEDTLS_PK_ECKEY:
-		case MBEDTLS_PK_ECKEY_DH:
-		case MBEDTLS_PK_ECDSA:
-			return (const mbedtls_ecp_keypair *)(pk).MBEDTLS_PRIVATE(pk_ctx);
-		default:
-			return NULL;
-	}
+static inline const mbedtls_ecp_keypair *mbedtls_pk_ec_ro(const mbedtls_pk_context pk)
+{
+    switch (mbedtls_pk_get_type(&pk)) {
+        case MBEDTLS_PK_ECKEY:
+        case MBEDTLS_PK_ECKEY_DH:
+        case MBEDTLS_PK_ECDSA:
+            return (const mbedtls_ecp_keypair *) (pk).MBEDTLS_PRIVATE(pk_ctx);
+        default:
+            return NULL;
+    }
 }
 
-static inline mbedtls_ecp_keypair *mbedtls_pk_ec_rw(const mbedtls_pk_context pk) {
-	switch (mbedtls_pk_get_type(&pk)) {
-		case MBEDTLS_PK_ECKEY:
-		case MBEDTLS_PK_ECKEY_DH:
-		case MBEDTLS_PK_ECDSA:
-			return (mbedtls_ecp_keypair *)(pk).MBEDTLS_PRIVATE(pk_ctx);
-		default:
-			return NULL;
-	}
+static inline mbedtls_ecp_keypair *mbedtls_pk_ec_rw(const mbedtls_pk_context pk)
+{
+    switch (mbedtls_pk_get_type(&pk)) {
+        case MBEDTLS_PK_ECKEY:
+        case MBEDTLS_PK_ECKEY_DH:
+        case MBEDTLS_PK_ECDSA:
+            return (mbedtls_ecp_keypair *) (pk).MBEDTLS_PRIVATE(pk_ctx);
+        default:
+            return NULL;
+    }
 }
 #endif /* MBEDTLS_PK_HAVE_ECC_KEYS && !MBEDTLS_PK_USE_PSA_EC_DATA */
 
 #if defined(MBEDTLS_PK_HAVE_ECC_KEYS)
-static inline mbedtls_ecp_group_id mbedtls_pk_get_ec_group_id(const mbedtls_pk_context *pk) {
-	mbedtls_ecp_group_id id;
+static inline mbedtls_ecp_group_id mbedtls_pk_get_ec_group_id(const mbedtls_pk_context *pk)
+{
+    mbedtls_ecp_group_id id;
 
 #if defined(MBEDTLS_USE_PSA_CRYPTO)
-	if (mbedtls_pk_get_type(pk) == MBEDTLS_PK_OPAQUE) {
-		psa_key_attributes_t opaque_attrs = PSA_KEY_ATTRIBUTES_INIT;
-		psa_key_type_t opaque_key_type;
-		psa_ecc_family_t curve;
+    if (mbedtls_pk_get_type(pk) == MBEDTLS_PK_OPAQUE) {
+        psa_key_attributes_t opaque_attrs = PSA_KEY_ATTRIBUTES_INIT;
+        psa_key_type_t opaque_key_type;
+        psa_ecc_family_t curve;
 
-		if (psa_get_key_attributes(pk->priv_id, &opaque_attrs) != PSA_SUCCESS) {
-			return MBEDTLS_ECP_DP_NONE;
-		}
-
-		opaque_key_type = psa_get_key_type(&opaque_attrs);
-		curve = PSA_KEY_TYPE_ECC_GET_FAMILY(opaque_key_type);
-		id = mbedtls_ecc_group_from_psa(curve, psa_get_key_bits(&opaque_attrs));
-		psa_reset_key_attributes(&opaque_attrs);
-	} else
+        if (psa_get_key_attributes(pk->priv_id, &opaque_attrs) != PSA_SUCCESS) {
+            return MBEDTLS_ECP_DP_NONE;
+        }
+        opaque_key_type = psa_get_key_type(&opaque_attrs);
+        curve = PSA_KEY_TYPE_ECC_GET_FAMILY(opaque_key_type);
+        id = mbedtls_ecc_group_from_psa(curve, psa_get_key_bits(&opaque_attrs));
+        psa_reset_key_attributes(&opaque_attrs);
+    } else
 #endif /* MBEDTLS_USE_PSA_CRYPTO */
-	{
+    {
 #if defined(MBEDTLS_PK_USE_PSA_EC_DATA)
-		id = mbedtls_ecc_group_from_psa(pk->ec_family, pk->ec_bits);
+        id = mbedtls_ecc_group_from_psa(pk->ec_family, pk->ec_bits);
 #else /* MBEDTLS_PK_USE_PSA_EC_DATA */
-		id = mbedtls_pk_ec_ro(*pk)->grp.id;
+        id = mbedtls_pk_ec_ro(*pk)->grp.id;
 #endif /* MBEDTLS_PK_USE_PSA_EC_DATA */
-	}
+    }
 
-	return id;
+    return id;
 }
 
 /* Helper for Montgomery curves */
@@ -148,13 +152,14 @@ static inline mbedtls_ecp_group_id mbedtls_pk_get_ec_group_id(const mbedtls_pk_c
 #define MBEDTLS_PK_HAVE_RFC8410_CURVES
 #endif /* MBEDTLS_ECP_HAVE_CURVE25519 || MBEDTLS_ECP_DP_CURVE448 */
 
-#define MBEDTLS_PK_IS_RFC8410_GROUP_ID(id)                                                         \
-	((id == MBEDTLS_ECP_DP_CURVE25519) || (id == MBEDTLS_ECP_DP_CURVE448))
+#define MBEDTLS_PK_IS_RFC8410_GROUP_ID(id)  \
+    (((id) == MBEDTLS_ECP_DP_CURVE25519) || ((id) == MBEDTLS_ECP_DP_CURVE448))
 
-static inline int mbedtls_pk_is_rfc8410(const mbedtls_pk_context *pk) {
-	mbedtls_ecp_group_id id = mbedtls_pk_get_ec_group_id(pk);
+static inline int mbedtls_pk_is_rfc8410(const mbedtls_pk_context *pk)
+{
+    mbedtls_ecp_group_id id = mbedtls_pk_get_ec_group_id(pk);
 
-	return MBEDTLS_PK_IS_RFC8410_GROUP_ID(id);
+    return MBEDTLS_PK_IS_RFC8410_GROUP_ID(id);
 }
 
 /*
@@ -209,22 +214,24 @@ int mbedtls_pk_ecc_set_pubkey(mbedtls_pk_context *pk, const unsigned char *pub, 
  * 2. MBEDTLS_USE_PSA_CRYPTO but not MBEDTLS_PK_USE_PSA_EC_DATA,
  * 3. not MBEDTLS_USE_PSA_CRYPTO.
  */
-int mbedtls_pk_ecc_set_pubkey_from_prv(mbedtls_pk_context *pk, const unsigned char *prv,
-                                       size_t prv_len,
+int mbedtls_pk_ecc_set_pubkey_from_prv(mbedtls_pk_context *pk,
+                                       const unsigned char *prv, size_t prv_len,
                                        int (*f_rng)(void *, unsigned char *, size_t), void *p_rng);
 #endif /* MBEDTLS_PK_HAVE_ECC_KEYS */
 
 /* Helper for (deterministic) ECDSA */
 #if defined(MBEDTLS_ECDSA_DETERMINISTIC)
-#define MBEDTLS_PK_PSA_ALG_ECDSA_MAYBE_DET PSA_ALG_DETERMINISTIC_ECDSA
+#define MBEDTLS_PK_PSA_ALG_ECDSA_MAYBE_DET  PSA_ALG_DETERMINISTIC_ECDSA
 #else
-#define MBEDTLS_PK_PSA_ALG_ECDSA_MAYBE_DET PSA_ALG_ECDSA
+#define MBEDTLS_PK_PSA_ALG_ECDSA_MAYBE_DET  PSA_ALG_ECDSA
 #endif
 
 #if defined(MBEDTLS_TEST_HOOKS)
 MBEDTLS_STATIC_TESTABLE int mbedtls_pk_parse_key_pkcs8_encrypted_der(
-    mbedtls_pk_context *pk, unsigned char *key, size_t keylen, const unsigned char *pwd,
-    size_t pwdlen, int (*f_rng)(void *, unsigned char *, size_t), void *p_rng);
+    mbedtls_pk_context *pk,
+    unsigned char *key, size_t keylen,
+    const unsigned char *pwd, size_t pwdlen,
+    int (*f_rng)(void *, unsigned char *, size_t), void *p_rng);
 #endif
 
 #if defined(MBEDTLS_FS_IO)

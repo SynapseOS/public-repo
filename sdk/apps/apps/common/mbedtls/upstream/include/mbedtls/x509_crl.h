@@ -37,65 +37,67 @@ extern "C" {
  * those fields or the data that those fields points to is unspecified.
  */
 typedef struct mbedtls_x509_crl_entry {
-	/** Direct access to the whole entry inside the containing buffer. */
-	mbedtls_x509_buf raw;
-	/** The serial number of the revoked certificate. */
-	mbedtls_x509_buf serial;
-	/** The revocation date of this entry. */
-	mbedtls_x509_time revocation_date;
-	/** Direct access to the list of CRL entry extensions
+    /** Direct access to the whole entry inside the containing buffer. */
+    mbedtls_x509_buf raw;
+    /** The serial number of the revoked certificate. */
+    mbedtls_x509_buf serial;
+    /** The revocation date of this entry. */
+    mbedtls_x509_time revocation_date;
+    /** Direct access to the list of CRL entry extensions
      * (an ASN.1 constructed sequence).
      *
      * If there are no extensions, `entry_ext.len == 0` and
      * `entry_ext.p == NULL`. */
-	mbedtls_x509_buf entry_ext;
+    mbedtls_x509_buf entry_ext;
 
-	/** Next element in the linked list of entries.
+    /** Next element in the linked list of entries.
      * \p NULL indicates the end of the list.
      * Do not modify this field directly. */
-	struct mbedtls_x509_crl_entry *next;
-} mbedtls_x509_crl_entry;
+    struct mbedtls_x509_crl_entry *next;
+}
+mbedtls_x509_crl_entry;
 
 /**
  * Certificate revocation list structure.
  * Every CRL may have multiple entries.
  */
 typedef struct mbedtls_x509_crl {
-	mbedtls_x509_buf raw; /**< The raw certificate data (DER). */
-	mbedtls_x509_buf tbs; /**< The raw certificate body (DER). The part that is To Be Signed. */
+    mbedtls_x509_buf raw;           /**< The raw certificate data (DER). */
+    mbedtls_x509_buf tbs;           /**< The raw certificate body (DER). The part that is To Be Signed. */
 
-	int version; /**< CRL version (1=v1, 2=v2) */
-	mbedtls_x509_buf sig_oid; /**< CRL signature type identifier */
+    int version;            /**< CRL version (1=v1, 2=v2) */
+    mbedtls_x509_buf sig_oid;       /**< CRL signature type identifier */
 
-	mbedtls_x509_buf issuer_raw; /**< The raw issuer data (DER). */
+    mbedtls_x509_buf issuer_raw;    /**< The raw issuer data (DER). */
 
-	mbedtls_x509_name issuer; /**< The parsed issuer data (named information object). */
+    mbedtls_x509_name issuer;       /**< The parsed issuer data (named information object). */
 
-	mbedtls_x509_time this_update;
-	mbedtls_x509_time next_update;
+    mbedtls_x509_time this_update;
+    mbedtls_x509_time next_update;
 
-	mbedtls_x509_crl_entry
-	    entry; /**< The CRL entries containing the certificate revocation times for this CA. */
+    mbedtls_x509_crl_entry entry;   /**< The CRL entries containing the certificate revocation times for this CA. */
 
-	mbedtls_x509_buf crl_ext;
+    mbedtls_x509_buf crl_ext;
 
-	mbedtls_x509_buf MBEDTLS_PRIVATE(sig_oid2);
-	mbedtls_x509_buf MBEDTLS_PRIVATE(sig);
-	mbedtls_md_type_t MBEDTLS_PRIVATE(
-	    sig_md); /**< Internal representation of the MD algorithm of the signature algorithm, e.g. MBEDTLS_MD_SHA256 */
-	mbedtls_pk_type_t MBEDTLS_PRIVATE(
-	    sig_pk); /**< Internal representation of the Public Key algorithm of the signature algorithm, e.g. MBEDTLS_PK_RSA */
-	void *MBEDTLS_PRIVATE(
-	    sig_opts); /**< Signature options to be passed to mbedtls_pk_verify_ext(), e.g. for RSASSA-PSS */
+    mbedtls_x509_buf MBEDTLS_PRIVATE(sig_oid2);
+    mbedtls_x509_buf MBEDTLS_PRIVATE(sig);
+    mbedtls_md_type_t MBEDTLS_PRIVATE(sig_md);           /**< Internal representation of the MD algorithm of the signature algorithm, e.g. MBEDTLS_MD_SHA256 */
+    mbedtls_pk_type_t MBEDTLS_PRIVATE(sig_pk);           /**< Internal representation of the Public Key algorithm of the signature algorithm, e.g. MBEDTLS_PK_RSA */
+    void *MBEDTLS_PRIVATE(sig_opts);             /**< Signature options to be passed to mbedtls_pk_verify_ext(), e.g. for RSASSA-PSS */
 
-	/** Next element in the linked list of CRL.
+    /** Next element in the linked list of CRL.
      * \p NULL indicates the end of the list.
      * Do not modify this field directly. */
-	struct mbedtls_x509_crl *next;
-} mbedtls_x509_crl;
+    struct mbedtls_x509_crl *next;
+}
+mbedtls_x509_crl;
 
 /**
  * \brief          Parse a DER-encoded CRL and append it to the chained list
+ *
+ * \note           Issuer names in CRL entries must have the same encoding
+ *                 as in the certificate. See the warning on
+ *                 mbedtls_x509_crt_is_revoked() for details.
  *
  * \note           If #MBEDTLS_USE_PSA_CRYPTO is enabled, the PSA crypto
  *                 subsystem must have been initialized by calling
@@ -108,9 +110,14 @@ typedef struct mbedtls_x509_crl {
  *
  * \return         0 if successful, or a specific X509 or PEM error code
  */
-int mbedtls_x509_crl_parse_der(mbedtls_x509_crl *chain, const unsigned char *buf, size_t buflen);
+int mbedtls_x509_crl_parse_der(mbedtls_x509_crl *chain,
+                               const unsigned char *buf, size_t buflen);
 /**
  * \brief          Parse one or more CRLs and append them to the chained list
+ *
+ * \note           Issuer names in CRL entries must have the same encoding
+ *                 as in the certificate. See the warning on
+ *                 mbedtls_x509_crt_is_revoked() for details.
  *
  * \note           Multiple CRLs are accepted only if using PEM format
  *
@@ -130,6 +137,10 @@ int mbedtls_x509_crl_parse(mbedtls_x509_crl *chain, const unsigned char *buf, si
 #if defined(MBEDTLS_FS_IO)
 /**
  * \brief          Load one or more CRLs and append them to the chained list
+ *
+ * \note           Issuer names in CRL entries must have the same encoding
+ *                 as in the certificate. See the warning on
+ *                 mbedtls_x509_crt_is_revoked() for details.
  *
  * \note           Multiple CRLs are accepted only if using PEM format
  *
@@ -157,7 +168,8 @@ int mbedtls_x509_crl_parse_file(mbedtls_x509_crl *chain, const char *path);
  * \return         The length of the string written (not including the
  *                 terminated nul byte), or a negative error code.
  */
-int mbedtls_x509_crl_info(char *buf, size_t size, const char *prefix, const mbedtls_x509_crl *crl);
+int mbedtls_x509_crl_info(char *buf, size_t size, const char *prefix,
+                          const mbedtls_x509_crl *crl);
 #endif /* !MBEDTLS_X509_REMOVE_INFO */
 
 /**

@@ -23,19 +23,28 @@
 #include <stdint.h>
 
 /** Bad input parameters to function. */
-#define MBEDTLS_ERR_PKCS5_BAD_INPUT_DATA -0x2f80
+#define MBEDTLS_ERR_PKCS5_BAD_INPUT_DATA                  -0x2f80
 /** Unexpected ASN.1 data. */
-#define MBEDTLS_ERR_PKCS5_INVALID_FORMAT -0x2f00
+#define MBEDTLS_ERR_PKCS5_INVALID_FORMAT                  -0x2f00
 /** Requested encryption or digest alg not available. */
-#define MBEDTLS_ERR_PKCS5_FEATURE_UNAVAILABLE -0x2e80
+#define MBEDTLS_ERR_PKCS5_FEATURE_UNAVAILABLE             -0x2e80
 /** Given private key password does not allow for correct decryption. */
-#define MBEDTLS_ERR_PKCS5_PASSWORD_MISMATCH -0x2e00
+#define MBEDTLS_ERR_PKCS5_PASSWORD_MISMATCH               -0x2e00
 
-#define MBEDTLS_PKCS5_DECRYPT MBEDTLS_DECRYPT
-#define MBEDTLS_PKCS5_ENCRYPT MBEDTLS_ENCRYPT
+#define MBEDTLS_PKCS5_DECRYPT      MBEDTLS_DECRYPT
+#define MBEDTLS_PKCS5_ENCRYPT      MBEDTLS_ENCRYPT
 
 #ifdef __cplusplus
 extern "C" {
+#endif
+
+/* Add a default value for MBEDTLS_PK_DECRYPT_MAX_ITERATIONS in case
+ * it's not defined in the user configuration file.
+ * This value is chosen to be valid for almost any real use case and at the
+ * same time be computationally acceptable in terms of execution time.
+ */
+#if !defined(MBEDTLS_PK_DECRYPT_MAX_ITERATIONS)
+#define MBEDTLS_PK_DECRYPT_MAX_ITERATIONS         10000000
 #endif
 
 #if defined(MBEDTLS_ASN1_PARSE_C) && defined(MBEDTLS_CIPHER_C)
@@ -82,7 +91,7 @@ extern "C" {
  * \returns        0 on success, or a MBEDTLS_ERR_XXX code if verification fails.
  */
 int MBEDTLS_DEPRECATED mbedtls_pkcs5_pbes2(const mbedtls_asn1_buf *pbe_params, int mode,
-                                           const unsigned char *pwd, size_t pwdlen,
+                                           const unsigned char *pwd,  size_t pwdlen,
                                            const unsigned char *data, size_t datalen,
                                            unsigned char *output);
 #endif /* MBEDTLS_DEPRECATED_REMOVED */
@@ -122,9 +131,11 @@ int MBEDTLS_DEPRECATED mbedtls_pkcs5_pbes2(const mbedtls_asn1_buf *pbe_params, i
  *
  * \returns        0 on success, or a MBEDTLS_ERR_XXX code if parsing or decryption fails.
  */
-int mbedtls_pkcs5_pbes2_ext(const mbedtls_asn1_buf *pbe_params, int mode, const unsigned char *pwd,
-                            size_t pwdlen, const unsigned char *data, size_t datalen,
-                            unsigned char *output, size_t output_size, size_t *output_len);
+int mbedtls_pkcs5_pbes2_ext(const mbedtls_asn1_buf *pbe_params, int mode,
+                            const unsigned char *pwd,  size_t pwdlen,
+                            const unsigned char *data, size_t datalen,
+                            unsigned char *output, size_t output_size,
+                            size_t *output_len);
 
 #endif /* MBEDTLS_CIPHER_PADDING_PKCS7 */
 
@@ -144,10 +155,11 @@ int mbedtls_pkcs5_pbes2_ext(const mbedtls_asn1_buf *pbe_params, int mode, const 
  *
  * \returns        0 on success, or a MBEDTLS_ERR_XXX code if verification fails.
  */
-int mbedtls_pkcs5_pbkdf2_hmac_ext(mbedtls_md_type_t md_type, const unsigned char *password,
+int mbedtls_pkcs5_pbkdf2_hmac_ext(mbedtls_md_type_t md_type,
+                                  const unsigned char *password,
                                   size_t plen, const unsigned char *salt, size_t slen,
-                                  unsigned int iteration_count, uint32_t key_length,
-                                  unsigned char *output);
+                                  unsigned int iteration_count,
+                                  uint32_t key_length, unsigned char *output);
 
 #if defined(MBEDTLS_MD_C)
 #if !defined(MBEDTLS_DEPRECATED_REMOVED)
@@ -168,9 +180,12 @@ int mbedtls_pkcs5_pbkdf2_hmac_ext(mbedtls_md_type_t md_type, const unsigned char
  * \returns        0 on success, or a MBEDTLS_ERR_XXX code if verification fails.
  */
 int MBEDTLS_DEPRECATED mbedtls_pkcs5_pbkdf2_hmac(mbedtls_md_context_t *ctx,
-                                                 const unsigned char *password, size_t plen,
-                                                 const unsigned char *salt, size_t slen,
-                                                 unsigned int iteration_count, uint32_t key_length,
+                                                 const unsigned char *password,
+                                                 size_t plen,
+                                                 const unsigned char *salt,
+                                                 size_t slen,
+                                                 unsigned int iteration_count,
+                                                 uint32_t key_length,
                                                  unsigned char *output);
 #endif /* !MBEDTLS_DEPRECATED_REMOVED */
 #endif /* MBEDTLS_MD_C */
