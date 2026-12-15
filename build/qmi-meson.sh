@@ -2,13 +2,14 @@
 # Автор: Елчинян Арен Артурович, 2026
 # Архитектура: x86_64 / ARM64, ABI: synapse-x86_64-v1 / synapse-aarch64-v1
 # Подсистема: сборка пакетов
-# Первое изменение: 25.11.2026, последнее изменение: 25.11.2026
+# Первое изменение: 25.11.2026, последнее изменение: 15.12.2026
 # Статус доступа: общедоступный
 
-# Изолировать pkg-config от библиотек ноутбука и собрать пути готовых зависимостей.
+# Изолировать pkg-config от библиотек ноутбука и собрать пути готовых зависимостей
 qmi_cross_setup() {
 	local dependency cpu=${TARGET_ARCH:-x86_64}
-	qmi_deps="$work/dependencies"
+	# pkg-config портит кириллицу в sysroot при передаче флагов в Meson
+	qmi_deps="$TMPDIR/qmi-$name-dependencies"
 	rm -rf -- "$qmi_deps"
 	mkdir -p "$qmi_deps/usr/lib/pkgconfig"
 	for dependency in pcre2 libffi zlib glib glib-gio "$@"; do
@@ -49,4 +50,5 @@ qmi_copy_install() {
 			"$QMI_STRIP" --strip-debug "$payload/$relative"
 		fi
 	done < <(find "$work/install" -type f -print0)
+	rm -rf -- "$qmi_deps"
 }
