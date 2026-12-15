@@ -418,17 +418,6 @@
     "sha256": "03fdccd1e2a0825e7f7fabbac67212e05d271d31d2eff44cc92f707e69908ad4"
   },
   {
-    "name": "libpcre2-16",
-    "version": "10.49-r0",
-    "license": "BSD-3-Clause",
-    "branch": "edge",
-    "repository": "main",
-    "commit": "da48785f59e5dda94cfe8e5017f13499dbde6e8d",
-    "filename": "libpcre2-16-10.49-r0.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/libpcre2-16-10.49-r0.apk",
-    "sha256": "d34a43ec55f033025ce68a274a8becc0c1e45e2862794d0c4d25f47ac4e34ce6"
-  },
-  {
     "name": "libpng",
     "version": "1.6.59-r0",
     "license": "Libpng",
@@ -757,17 +746,6 @@
     "filename": "p11-kit-0.26.2-r1.apk",
     "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/p11-kit-0.26.2-r1.apk",
     "sha256": "f6f5ea1d270b26bb7c893e56287b1d5db98f7f7a702bcac292a915199684774b"
-  },
-  {
-    "name": "pcre2",
-    "version": "10.49-r0",
-    "license": "BSD-3-Clause",
-    "branch": "edge",
-    "repository": "main",
-    "commit": "da48785f59e5dda94cfe8e5017f13499dbde6e8d",
-    "filename": "pcre2-10.49-r0.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/pcre2-10.49-r0.apk",
-    "sha256": "84902f21a0c62429d59e06e5a1f572619eee7da3770c07070bdb66dea395b85c"
   },
   {
     "name": "qt6-qtbase",

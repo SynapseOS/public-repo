@@ -37,6 +37,27 @@ copy "$curl_source/lib/.libs/libcurl.so.4" usr/lib/qt6/runtime/libcurl.so.4
 copy "$curl_source/COPYING" usr/share/licenses/qt6-base/curl/COPYING
 copy "$ROOT/pkgs/libcurl/port.json" usr/share/licenses/qt6-base/curl/port.json
 
+pcre2_source="$work/pcre2-source"
+rm -f -- "$work/stage/usr/lib/libpcre2-8.so.0" "$work/stage/usr/lib/libpcre2-16.so.0" \
+	"$work/metadata/pcre2.txt" "$work/metadata/libpcre2-16.txt"
+rm -rf -- "$pcre2_source"
+mkdir -p "$pcre2_source"
+tar -xf "$BUILD_ROOT/pcre2/source.tar" -C "$pcre2_source" --strip-components=1
+(
+	cd "$pcre2_source"
+	SYNAPSE_LINK_MODE=dynamic CC="$CC" CFLAGS='-O2 -Werror -fPIC -D__synapse__' \
+		./configure --build=x86_64-linux-gnu --host=x86_64-linux-musl \
+			--prefix=/usr --enable-shared --disable-static --disable-jit \
+			--enable-unicode --enable-pcre2-8 --enable-pcre2-16 --disable-pcre2-32 \
+			--disable-pcre2grep-libz --disable-pcre2grep-libbz2 \
+			--disable-pcre2test-libreadline --disable-pcre2test-libedit
+	make -j"$JOBS" libpcre2-8.la libpcre2-16.la
+)
+copy "$pcre2_source/.libs/libpcre2-8.so.0" usr/lib/qt6/runtime/libpcre2-8.so.0
+copy "$pcre2_source/.libs/libpcre2-16.so.0" usr/lib/qt6/runtime/libpcre2-16.so.0
+copy "$pcre2_source/LICENCE.md" usr/share/licenses/qt6-base/pcre2/LICENCE.md
+copy "$ROOT/pkgs/pcre2/port.json" usr/share/licenses/qt6-base/pcre2/port.json
+
 # Использовать FreeType из сборки Weston с прежним SONAME
 weston_sdk="$BUILD_ROOT/weston/sdk/usr"
 ln -sfn "$weston_sdk/lib/libfreetype.so.6" "$work/stage/usr/lib/libfreetype.so.6"
