@@ -1,6 +1,6 @@
 {
   "name": "nmap",
-  "version": "7.993.0-r1",
+  "version": "7.993.0-r2",
   "source": "https://nmap.org/dist/nmap-7.993.tar.bz2",
   "sha256": "270e55f04915bfcecb5db8feb959d4c5ba86a48c094520a4f1c07571e1c79c59",
   "source_directory": "nmap-7.993",
