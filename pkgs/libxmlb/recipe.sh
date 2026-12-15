@@ -3,7 +3,7 @@
 # Архитектура: x86_64, ABI: synapse-x86_64-v1
 # Описание: чтение двоичного индекса метаданных приложений
 # Подсистема: сборка пакетов
-# Первое изменение: 26.10.2026, последнее изменение: 01.11.2026
+# Первое изменение: 26.10.2026, последнее изменение: 15.12.2026
 # Статус доступа: общедоступный
 
 prepare
@@ -68,7 +68,7 @@ libdir=${prefix}/lib
 includedir=${prefix}/include
 Name: xmlb
 Description: Binary XML library
-Version: 0.3.29
+Version: 0.3.30
 Requires: gio-2.0 liblzma
 Libs: -L${libdir} -lxmlb
 Cflags: -I${includedir}/libxmlb
