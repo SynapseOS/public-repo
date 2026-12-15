@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "dbus",
-  "version": "1.16.2-r4",
+  "version": "1.16.6-r0",
   "description": "Session and system message buses for desktop services",
   "kind": "application",
   "arch": "x86_64",
