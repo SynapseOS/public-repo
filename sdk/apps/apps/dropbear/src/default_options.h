@@ -41,6 +41,21 @@ IMPORTANT: Some options will require "make clean" after changes */
 #define NON_INETD_MODE 1
 #define INETD_MODE 1
 
+/* Set this to 0 if your system does not have multiple user support.
+   (Linux kernel CONFIG_MULTIUSER option)
+   The resulting binary will not run on a normal system. */
+#define DROPBEAR_SVR_MULTIUSER 1
+
+/* Change server process to user privileges after authentication.
+ * This should always be used where possible, it requires setresgid() */
+#ifndef DROPBEAR_SVR_DROP_PRIVS
+#ifdef HAVE_SETRESGID
+#define DROPBEAR_SVR_DROP_PRIVS DROPBEAR_SVR_MULTIUSER
+#else
+#define DROPBEAR_SVR_DROP_PRIVS 0
+#endif
+#endif
+
 /* By default Dropbear will re-execute itself for each incoming connection so
    that memory layout may be re-randomised (ASLR) - exploiting
    vulnerabilities becomes harder. Re-exec causes slightly more memory use
@@ -73,8 +88,10 @@ IMPORTANT: Some options will require "make clean" after changes */
 
 #define DROPBEAR_SVR_LOCALTCPFWD 1
 #define DROPBEAR_SVR_REMOTETCPFWD 1
-#define DROPBEAR_SVR_LOCALSTREAMFWD 1
-#define DROPBEAR_SVR_REMOTESTREAMFWD 1
+
+/* Unix stream socket forwarding. This is insecure without drop-privs. */
+#define DROPBEAR_SVR_LOCALSTREAMFWD DROPBEAR_SVR_DROP_PRIVS
+#define DROPBEAR_SVR_REMOTESTREAMFWD DROPBEAR_SVR_DROP_PRIVS
 
 /* Enable Authentication Agent Forwarding */
 #define DROPBEAR_SVR_AGENTFWD 1
@@ -176,6 +193,7 @@ IMPORTANT: Some options will require "make clean" after changes */
    with badly seeded /dev/urandom when systems first boot. */
 #define DROPBEAR_DELAY_HOSTKEY 1
 
+
 /* Key exchange algorithm.
 
  * group14_sha1 - 2048 bit, sha1
@@ -257,11 +275,6 @@ group1 in Dropbear server too */
  * authorized_keys file into account */
 #define DROPBEAR_SVR_PUBKEY_OPTIONS 1
 
-/* Set this to 0 if your system does not have multiple user support.
-   (Linux kernel CONFIG_MULTIUSER option)
-   The resulting binary will not run on a normal system. */
-#define DROPBEAR_SVR_MULTIUSER 1
-
 /* Client authentication options */
 #define DROPBEAR_CLI_PASSWORD_AUTH 1
 #define DROPBEAR_CLI_PUBKEY_AUTH 1
@@ -326,12 +339,6 @@ group1 in Dropbear server too */
 */
 #define MAX_PUBKEY_QUERIES 15
 
-/* Change server process to user privileges after authentication. */
-#ifndef DROPBEAR_SVR_DROP_PRIVS
-/* Default is enabled. Should only be disabled if platforms are incompatible */
-#define DROPBEAR_SVR_DROP_PRIVS DROPBEAR_SVR_MULTIUSER
-#endif
-
 /* Delay introduced before closing an unauthenticated session (seconds).
    Disabled by default, can be set to say 30 seconds to reduce the speed
    of password brute forcing. Note that there is a risk of denial of
@@ -347,6 +354,7 @@ group1 in Dropbear server too */
 /* The command to invoke for xauth when using X11 forwarding.
  * "-q" for quiet */
 #define XAUTH_COMMAND "/usr/bin/xauth -q"
+
 
 /* If you want to enable running an sftp server (such as the one included with
  * OpenSSH), set the path below and set DROPBEAR_SFTPSERVER.
@@ -405,7 +413,5 @@ runtime with -M. 0 disables this feature. */
    since they don't seem to be used much. Open a github issue if you
    want to keep them.
  */
-
-/* Plugins are set with configure --enable-plugin-deprecated */
 
 #endif /* DROPBEAR_DEFAULT_OPTIONS_H_ */

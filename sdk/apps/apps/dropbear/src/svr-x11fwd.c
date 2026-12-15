@@ -1,19 +1,19 @@
 /*
  * Dropbear - a SSH2 server
- * 
+ *
  * Copyright (c) 2002,2003 Matt Johnston
  * All rights reserved.
- * 
+ *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
  * of this software and associated documentation files (the "Software"), to deal
  * in the Software without restriction, including without limitation the rights
  * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
  * copies of the Software, and to permit persons to whom the Software is
  * furnished to do so, subject to the following conditions:
- * 
+ *
  * The above copyright notice and this permission notice shall be included in
  * all copies or substantial portions of the Software.
- * 
+ *
  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
  * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
  * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
@@ -44,26 +44,30 @@ static int send_msg_channel_open_x11(int fd, const struct sockaddr_in* addr);
 
 /* Check untrusted xauth strings for metacharacters */
 /* Returns DROPBEAR_SUCCESS/DROPBEAR_FAILURE */
-static int xauth_valid_string(const char* s) {
+static int
+xauth_valid_string(const char *s)
+{
 	size_t i;
 
 	for (i = 0; s[i] != '\0'; i++) {
-		if (!ascii_isalnum(s[i]) && s[i] != '.' && s[i] != ':' && s[i] != '/' && s[i] != '-' &&
-		    s[i] != '_') {
+		if (!ascii_isalnum(s[i]) &&
+		    s[i] != '.' && s[i] != ':' && s[i] != '/' &&
+		    s[i] != '-' && s[i] != '_') {
 			return DROPBEAR_FAILURE;
 		}
 	}
-
 	return DROPBEAR_SUCCESS;
 }
 
+
 /* called as a request for a session channel, sets up listening X11 */
 /* returns DROPBEAR_SUCCESS or DROPBEAR_FAILURE */
-int x11req(struct ChanSess* chansess) {
+int x11req(struct ChanSess * chansess) {
+
 	int fd = -1;
 	int x11singleconn;
 
-	if (!svr_pubkey_allows_x11fwd( )) {
+	if (!svr_pubkey_allows_x11fwd()) {
 		return DROPBEAR_FAILURE;
 	}
 
@@ -83,20 +87,18 @@ int x11req(struct ChanSess* chansess) {
 	}
 
 	if (xauth_valid_string(chansess->x11authprot) == DROPBEAR_FAILURE ||
-	    xauth_valid_string(chansess->x11authcookie) == DROPBEAR_FAILURE) {
+		xauth_valid_string(chansess->x11authcookie) == DROPBEAR_FAILURE) {
 		dropbear_log(LOG_WARNING, "Bad xauth request");
 		goto fail;
 	}
 	/* create listening socket */
 	fd = socket(PF_INET, SOCK_STREAM, 0);
-
 	if (fd < 0) {
 		goto fail;
 	}
 
 	/* allocate port and bind */
 	chansess->x11port = bindport(fd);
-
 	if (chansess->x11port < 0) {
 		goto fail;
 	}
@@ -112,9 +114,11 @@ int x11req(struct ChanSess* chansess) {
 	/* listener code will handle the socket now.
 	 * No cleanup handler needed, since listener_remove only happens
 	 * from our cleanup anyway */
-	chansess->x11listener = new_listener(&fd, 1, LISTENER_TYPE_DEFAULT, chansess, x11accept, NULL);
-
+	chansess->x11listener = new_listener( &fd, 1, LISTENER_TYPE_DEFAULT,
+		chansess, x11accept, NULL);
 	if (chansess->x11listener == NULL) {
+		/* new_listener will close the socket if it fails */
+		fd = -1;
 		goto fail;
 	}
 
@@ -132,6 +136,7 @@ fail:
 /* accepts a new X11 socket */
 /* returns DROPBEAR_FAILURE or DROPBEAR_SUCCESS */
 static void x11accept(const struct Listener* UNUSED(listener), int sock) {
+
 	int fd;
 	struct sockaddr_in addr;
 	socklen_t len;
@@ -140,13 +145,11 @@ static void x11accept(const struct Listener* UNUSED(listener), int sock) {
 	len = sizeof(addr);
 
 	fd = accept(sock, (struct sockaddr*)&addr, &len);
-
 	if (fd < 0) {
 		return;
 	}
 
 	ret = send_msg_channel_open_x11(fd, &addr);
-
 	if (ret == DROPBEAR_FAILURE) {
 		close(fd);
 	}
@@ -154,9 +157,10 @@ static void x11accept(const struct Listener* UNUSED(listener), int sock) {
 
 /* This is called after switching to the user, and sets up the xauth
  * and environment variables.  */
-void x11setauth(const struct ChanSess* chansess) {
+void x11setauth(const struct ChanSess *chansess) {
+
 	char display[20]; /* space for "localhost:12345.123" */
-	FILE* authprog = NULL;
+	FILE * authprog = NULL;
 	int val;
 
 	if (chansess->x11listener == NULL) {
@@ -164,8 +168,8 @@ void x11setauth(const struct ChanSess* chansess) {
 	}
 
 	/* create the DISPLAY string */
-	val = snprintf(display, sizeof(display), "localhost:%d.%u", chansess->x11port - X11BASEPORT,
-	               chansess->x11screennum);
+	val = snprintf(display, sizeof(display), "localhost:%d.%u",
+			chansess->x11port - X11BASEPORT, chansess->x11screennum);
 	if (val < 0 || val >= (int)sizeof(display)) {
 		/* string was truncated */
 		return;
@@ -174,8 +178,8 @@ void x11setauth(const struct ChanSess* chansess) {
 	addnewvar("DISPLAY", display);
 
 	/* create the xauth string */
-	val = snprintf(display, sizeof(display), "unix:%d.%u", chansess->x11port - X11BASEPORT,
-	               chansess->x11screennum);
+	val = snprintf(display, sizeof(display), "unix:%d.%u",
+			chansess->x11port - X11BASEPORT, chansess->x11screennum);
 	if (val < 0 || val >= (int)sizeof(display)) {
 		/* string was truncated */
 		return;
@@ -183,17 +187,17 @@ void x11setauth(const struct ChanSess* chansess) {
 
 	/* code is strongly based on OpenSSH's */
 	authprog = popen(XAUTH_COMMAND, "w");
-
 	if (authprog) {
-		fprintf(authprog, "add %s %s %s\n", display, chansess->x11authprot,
-		        chansess->x11authcookie);
+		fprintf(authprog, "add %s %s %s\n",
+				display, chansess->x11authprot, chansess->x11authcookie);
 		pclose(authprog);
 	} else {
 		fprintf(stderr, "Failed to run %s\n", XAUTH_COMMAND);
 	}
 }
 
-void x11cleanup(struct ChanSess* chansess) {
+void x11cleanup(struct ChanSess *chansess) {
+
 	m_free(chansess->x11authprot);
 	m_free(chansess->x11authcookie);
 
@@ -204,20 +208,23 @@ void x11cleanup(struct ChanSess* chansess) {
 	}
 }
 
-static int x11_inithandler(struct Channel* channel) {
+static int x11_inithandler(struct Channel *channel) {
 	channel->prio = DROPBEAR_PRIO_LOWDELAY;
 	return 0;
 }
 
 static const struct ChanType chan_x11 = {
-	"x11", x11_inithandler, /* inithandler */
+	"x11",
+	x11_inithandler, /* inithandler */
 	NULL, /* checkclose */
 	NULL, /* reqhandler */
 	NULL, /* closehandler */
 	NULL /* cleanup */
 };
 
+
 static int send_msg_channel_open_x11(int fd, const struct sockaddr_in* addr) {
+
 	char* ipstring = NULL;
 
 	if (send_msg_channel_open_init(fd, &chan_x11) == DROPBEAR_SUCCESS) {
@@ -225,16 +232,18 @@ static int send_msg_channel_open_x11(int fd, const struct sockaddr_in* addr) {
 		buf_putstring(ses.writepayload, ipstring, strlen(ipstring));
 		buf_putint(ses.writepayload, addr->sin_port);
 
-		encrypt_packet( );
+		encrypt_packet();
 		return DROPBEAR_SUCCESS;
 	} else {
 		return DROPBEAR_FAILURE;
 	}
+
 }
 
 /* returns the port bound to, or -1 on failure.
  * Will attempt to bind to a port X11BINDBASE (6010 usually) or upwards */
 static int bindport(int fd) {
+
 	struct sockaddr_in addr;
 	uint16_t port;
 
@@ -245,12 +254,11 @@ static int bindport(int fd) {
 	/* if we can't find one in 2000 ports free, something's wrong */
 	for (port = X11BINDBASE; port < X11BINDBASE + 2000; port++) {
 		addr.sin_port = htons(port);
-
-		if (bind(fd, (struct sockaddr*)&addr, sizeof(struct sockaddr_in)) == 0) {
+		if (bind(fd, (struct sockaddr*)&addr,
+					sizeof(struct sockaddr_in)) == 0) {
 			/* success */
 			return port;
 		}
-
 		if (errno == EADDRINUSE) {
 			/* try the next port */
 			continue;
@@ -259,7 +267,6 @@ static int bindport(int fd) {
 		dropbear_log(LOG_DEBUG, "Failed to bind x11 socket");
 		break;
 	}
-
 	return -1;
 }
 #endif /* DROPBEAR_X11FWD */

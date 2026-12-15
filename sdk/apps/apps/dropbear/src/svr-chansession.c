@@ -1,19 +1,19 @@
 /*
  * Dropbear - a SSH2 server
- * 
+ *
  * Copyright (c) 2002,2003 Matt Johnston
  * All rights reserved.
- * 
+ *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
  * of this software and associated documentation files (the "Software"), to deal
  * in the Software without restriction, including without limitation the rights
  * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
  * copies of the Software, and to permit persons to whom the Software is
  * furnished to do so, subject to the following conditions:
- * 
+ *
  * The above copyright notice and this permission notice shall be included in
  * all copies or substantial portions of the Software.
- * 
+ *
  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
  * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
  * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
@@ -605,6 +605,7 @@ static int sessionpty(struct ChanSess *chansess) {
 	if (termlen > MAX_TERM_LEN) {
 		/* TODO send disconnect ? */
 		TRACE(("leave sessionpty: term len too long"))
+		m_free(chansess->term);
 		return DROPBEAR_FAILURE;
 	}
 
@@ -615,6 +616,7 @@ static int sessionpty(struct ChanSess *chansess) {
 
 	if (pty_allocate(&chansess->master, &chansess->slave, namebuf, 64) == 0) {
 		TRACE(("leave sessionpty: failed to allocate pty"))
+		m_free(chansess->term);
 		return DROPBEAR_FAILURE;
 	}
 
@@ -736,7 +738,7 @@ static int sessioncommand(struct Channel *channel, struct ChanSess *chansess, in
 	}
 #endif
 
-	/* uClinux will vfork(), so there'll be a race as 
+	/* uClinux will vfork(), so there'll be a race as
 	connection_string is freed below. */
 #if !DROPBEAR_VFORK
 	make_connection_string(chansess);

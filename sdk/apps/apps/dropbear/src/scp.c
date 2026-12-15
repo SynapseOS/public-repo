@@ -1,4 +1,4 @@
-/* Dropbear Note: This file is based on OpenSSH 4.3p2. Avoid unnecessary 
+/* Dropbear Note: This file is based on OpenSSH 4.3p2. Avoid unnecessary
    changes to simplify future updates */
 
 /*
@@ -109,13 +109,14 @@ pid_t do_cmd_pid = -1;
  * characters) into clean text.
  * Only ascii (7 bit) characters are allowed.
  * Set allow_whitespace to allow \n and \t. */
-static void cleantext(char *dirtytext, int allow_whitespace) {
+static void cleantext(char* dirtytext, int allow_whitespace) {
+
 	unsigned int i, j;
 	unsigned char c;
 
 	j = 0;
-
 	for (i = 0; dirtytext[i] != '\0'; i++) {
+
 		c = (unsigned char)dirtytext[i];
 		/* We can ignore '\r's */
 		if ((c >= ' ' && c <= '~') || (allow_whitespace && (c == '\n' || c == '\t'))) {
@@ -127,7 +128,9 @@ static void cleantext(char *dirtytext, int allow_whitespace) {
 	dirtytext[j] = '\0';
 }
 
-static void killchild(int signo) {
+static void
+killchild(int signo)
+{
 	if (do_cmd_pid > 1) {
 		kill(do_cmd_pid, signo ? signo : SIGTERM);
 		waitpid(do_cmd_pid, NULL, 0);
@@ -138,7 +141,9 @@ static void killchild(int signo) {
 	exit(1);
 }
 
-static int do_local_cmd(arglist *a) {
+static int
+do_local_cmd(arglist *a)
+{
 	int status;
 	pid_t pid;
 
@@ -146,9 +151,9 @@ static int do_local_cmd(arglist *a) {
 		fatal("do_local_cmd: no arguments");
 
 #if DROPBEAR_VFORK
-	pid = vfork( );
+	pid = vfork();
 #else
-	pid = fork( );
+	pid = fork();
 #endif
 	if (pid == -1)
 		fatal("do_local_cmd: fork: %s", strerror(errno));
@@ -186,16 +191,19 @@ static int do_local_cmd(arglist *a) {
  * assigns the input and output file descriptors on success.
  */
 
-static void arg_setup(char *host, char *remuser, char *cmd) {
+static void
+arg_setup(char *host, char *remuser, char *cmd)
+{
 	replacearg(&args, 0, "%s", ssh_program);
-
 	if (remuser != NULL)
 		addargs(&args, "-l%s", remuser);
 	addargs(&args, "%s", host);
 	addargs(&args, "%s", cmd);
 }
 
-int do_cmd(char *host, char *remuser, char *cmd, int *fdin, int *fdout) {
+int
+do_cmd(char *host, char *remuser, char *cmd, int *fdin, int *fdout)
+{
 	int pin[2], pout[2], reserved[2];
 
 	/*
@@ -223,9 +231,9 @@ int do_cmd(char *host, char *remuser, char *cmd, int *fdin, int *fdout) {
 
 	/* Fork a child to execute the command on the remote host using ssh. */
 #if DROPBEAR_VFORK
-	do_cmd_pid = vfork( );
+	do_cmd_pid = vfork();
 #else
-	do_cmd_pid = fork( );
+	do_cmd_pid = fork();
 #endif
 
 	if (do_cmd_pid == 0) {
@@ -255,17 +263,17 @@ int do_cmd(char *host, char *remuser, char *cmd, int *fdin, int *fdout) {
 #if DROPBEAR_VFORK
 	/* clean up command */
 	/* pop cmd */
-	xfree(args.list[args.num - 1]);
-	args.list[args.num - 1] = NULL;
+	xfree(args.list[args.num-1]);
+	args.list[args.num-1]=NULL;
 	args.num--;
 	/* pop host */
-	xfree(args.list[args.num - 1]);
-	args.list[args.num - 1] = NULL;
+	xfree(args.list[args.num-1]);
+	args.list[args.num-1]=NULL;
 	args.num--;
 	/* pop user */
 	if (remuser != NULL) {
-		xfree(args.list[args.num - 1]);
-		args.list[args.num - 1] = NULL;
+		xfree(args.list[args.num-1]);
+		args.list[args.num-1]=NULL;
 		args.num--;
 	}
 #endif
@@ -290,15 +298,15 @@ BUF *allocbuf(BUF *, int, int);
 void lostconn(int);
 void nospace(void);
 int okname(char *);
-void run_err(const char *, ...);
+void run_err(const char *,...);
 void verifydir(char *);
 
 uid_t userid;
 int errs, remin, remout;
 int Tflag, pflag, iamremote, iamrecursive, targetshouldbedirectory;
 
-#define CMDNEEDS 64
-char cmd[CMDNEEDS]; /* must hold "rcp -r -p -d\0" */
+#define	CMDNEEDS	64
+char cmd[CMDNEEDS];		/* must hold "rcp -r -p -d\0" */
 
 int response(void);
 void rsource(char *, struct stat *);
@@ -312,7 +320,8 @@ void usage(void);
 #if defined(DBMULTI_scp) && DROPBEAR_MULTI
 int scp_main(int argc, char **argv)
 #else
-int main(int argc, char **argv)
+int
+main(int argc, char **argv)
 #endif
 {
 	int ch, fflag, tflag, status;
@@ -322,85 +331,82 @@ int main(int argc, char **argv)
 	extern int optind;
 
 	/* Ensure that fds 0, 1 and 2 are open or directed to /dev/null */
-	sanitise_stdfd( );
+	sanitise_stdfd();
 
 	memset(&args, '\0', sizeof(args));
 	args.list = NULL;
 	addargs(&args, "%s", ssh_program);
 
 	fflag = Tflag = tflag = 0;
-
 	while ((ch = getopt(argc, argv, "dfl:prtTvBCc:i:P:q1246S:o:F:")) != -1)
 		switch (ch) {
-			/* User-visible flags. */
-			case '1':
-			case '2':
-			case '4':
-			case '6':
-			case 'C':
-				addargs(&args, "-%c", ch);
-				break;
-			case 'o':
-			case 'c':
-			case 'i':
-			case 'F':
-				addargs(&args, "-%c%s", ch, optarg);
-				break;
-			case 'P':
-				addargs(&args, "-p%s", optarg);
-				break;
-			case 'B':
-				fprintf(stderr, "Note: -B option is disabled in this version of scp");
-				break;
-			case 'l':
-				speed = strtod(optarg, &endp);
-
-				if (speed <= 0 || *endp != '\0')
-					usage( );
-				limit_rate = speed * 1024;
-				break;
-			case 'p':
-				pflag = 1;
-				break;
-			case 'r':
-				iamrecursive = 1;
-				break;
-			case 'S':
-				ssh_program = xstrdup(optarg);
-				break;
-			case 'v':
-				addargs(&args, "-v");
-				verbose_mode = 1;
-				break;
-			case 'q':
+		/* User-visible flags. */
+		case '1':
+		case '2':
+		case '4':
+		case '6':
+		case 'C':
+			addargs(&args, "-%c", ch);
+			break;
+		case 'o':
+		case 'c':
+		case 'i':
+		case 'F':
+			addargs(&args, "-%c%s", ch, optarg);
+			break;
+		case 'P':
+			addargs(&args, "-p%s", optarg);
+			break;
+		case 'B':
+			fprintf(stderr, "Note: -B option is disabled in this version of scp");
+			break;
+		case 'l':
+			speed = strtod(optarg, &endp);
+			if (speed <= 0 || *endp != '\0')
+				usage();
+			limit_rate = speed * 1024;
+			break;
+		case 'p':
+			pflag = 1;
+			break;
+		case 'r':
+			iamrecursive = 1;
+			break;
+		case 'S':
+			ssh_program = xstrdup(optarg);
+			break;
+		case 'v':
+			addargs(&args, "-v");
+			verbose_mode = 1;
+			break;
+		case 'q':
 #ifdef PROGRESS_METER
-				addargs(&args, "-q");
-				showprogress = 0;
+			addargs(&args, "-q");
+			showprogress = 0;
 #endif
-				break;
+			break;
 
-			/* Server options. */
-			case 'd':
-				targetshouldbedirectory = 1;
-				break;
-			case 'f': /* "from" */
-				iamremote = 1;
-				fflag = 1;
-				break;
-			case 't': /* "to" */
-				iamremote = 1;
-				tflag = 1;
+		/* Server options. */
+		case 'd':
+			targetshouldbedirectory = 1;
+			break;
+		case 'f':	/* "from" */
+			iamremote = 1;
+			fflag = 1;
+			break;
+		case 't':	/* "to" */
+			iamremote = 1;
+			tflag = 1;
 #ifdef HAVE_CYGWIN
-				setmode(0, O_BINARY);
+			setmode(0, O_BINARY);
 #endif
-				break;
-			case 'T':
-				Tflag = 1;
-				break;
-			default:
-				usage( );
-		}
-
+			break;
+		case 'T':
+			Tflag = 1;
+			break;
+		default:
+			usage();
+	}
 	argc -= optind;
 	argv += optind;
 
@@ -412,37 +418,36 @@ int main(int argc, char **argv)
 
 	if (fflag) {
 		/* Follow "protocol", send data. */
-		(void)response( );
+		(void) response();
 		source(argc, argv);
 		exit(errs != 0);
 	}
-
 	if (tflag) {
 		/* Receive data. */
 		sink(argc, argv, NULL);
 		exit(errs != 0);
 	}
-
 	if (argc < 2)
-		usage( );
+		usage();
 	if (argc > 2)
 		targetshouldbedirectory = 1;
 
 	remin = remout = -1;
 	do_cmd_pid = -1;
 	/* Command to be executed on remote system using "ssh". */
-	(void)snprintf(cmd, sizeof cmd, "scp%s%s%s%s", verbose_mode ? " -v" : "",
-	               iamrecursive ? " -r" : "", pflag ? " -p" : "",
-	               targetshouldbedirectory ? " -d" : "");
+	(void) snprintf(cmd, sizeof cmd, "scp%s%s%s%s",
+	    verbose_mode ? " -v" : "",
+	    iamrecursive ? " -r" : "", pflag ? " -p" : "",
+	    targetshouldbedirectory ? " -d" : "");
 
-	(void)signal(SIGPIPE, lostconn);
+	(void) signal(SIGPIPE, lostconn);
 
-	if ((targ = colon(argv[argc - 1]))) /* Dest is remote host. */
+	if ((targ = colon(argv[argc - 1])))	/* Dest is remote host. */
 		toremote(targ, argc, argv);
 	else {
 		if (targetshouldbedirectory)
 			verifydir(argv[argc - 1]);
-		tolocal(argc, argv); /* Dest is local host. */
+		tolocal(argc, argv);	/* Dest is local host. */
 	}
 	/*
 	 * Finally check the exit status of the ssh process, if one was forked
@@ -450,9 +455,9 @@ int main(int argc, char **argv)
 	 */
 	if (do_cmd_pid != -1 && errs == 0) {
 		if (remin != -1)
-			(void)close(remin);
+			(void) close(remin);
 		if (remout != -1)
-			(void)close(remout);
+			(void) close(remout);
 		if (waitpid(do_cmd_pid, &status, 0) == -1)
 			errs = 1;
 		else {
@@ -460,12 +465,13 @@ int main(int argc, char **argv)
 				errs = 1;
 		}
 	}
-
 	exit(errs != 0);
 }
 #endif /* DBMULTI_scp stuff */
 
-void toremote(char *targ, int argc, char **argv) {
+void
+toremote(char *targ, int argc, char **argv)
+{
 	int i, len;
 	char *bp, *host, *src, *suser, *thost, *tuser, *arg;
 	arglist alist;
@@ -474,17 +480,14 @@ void toremote(char *targ, int argc, char **argv) {
 	alist.list = NULL;
 
 	*targ++ = 0;
-
 	if (*targ == 0)
 		targ = ".";
 
 	arg = xstrdup(argv[argc - 1]);
-
 	if ((thost = strrchr(arg, '@'))) {
 		/* user@host */
 		*thost++ = 0;
 		tuser = arg;
-
 		if (*tuser == '\0')
 			tuser = NULL;
 	} else {
@@ -499,11 +502,9 @@ void toremote(char *targ, int argc, char **argv) {
 
 	for (i = 0; i < argc - 1; i++) {
 		src = colon(argv[i]);
-
-		if (src) { /* remote to remote */
+		if (src) {	/* remote to remote */
 			freeargs(&alist);
 			addargs(&alist, "%s", ssh_program);
-
 			if (verbose_mode)
 				addargs(&alist, "-v");
 #if 0
@@ -515,7 +516,6 @@ void toremote(char *targ, int argc, char **argv) {
 #endif
 
 			*src++ = 0;
-
 			if (*src == 0)
 				src = ".";
 			host = strrchr(argv[i], '@');
@@ -524,7 +524,6 @@ void toremote(char *targ, int argc, char **argv) {
 				*host++ = 0;
 				host = cleanhostname(host);
 				suser = argv[i];
-
 				if (*suser == '\0')
 					continue; /* pretend there wasn't any @ at all */
 				else if (!okname(suser))
@@ -534,34 +533,34 @@ void toremote(char *targ, int argc, char **argv) {
 			} else {
 				host = cleanhostname(argv[i]);
 			}
-
 			addargs(&alist, "%s", host);
 			addargs(&alist, "%s", cmd);
 			addargs(&alist, "%s", src);
-			addargs(&alist, "%s%s%s:%s", tuser ? tuser : "", tuser ? "@" : "", thost, targ);
-
+			addargs(&alist, "%s%s%s:%s",
+			    tuser ? tuser : "", tuser ? "@" : "",
+			    thost, targ);
 			if (do_local_cmd(&alist) != 0)
 				errs = 1;
-		} else { /* local to remote */
+		} else {	/* local to remote */
 			if (remin == -1) {
 				len = strlen(targ) + CMDNEEDS + 20;
 				bp = xmalloc(len);
-				(void)snprintf(bp, len, "%s -t %s", cmd, targ);
+				(void) snprintf(bp, len, "%s -t %s", cmd, targ);
 				host = cleanhostname(thost);
-
 				if (do_cmd(host, tuser, bp, &remin, &remout) < 0)
 					exit(1);
-				if (response( ) < 0)
+				if (response() < 0)
 					exit(1);
-				(void)xfree(bp);
+				(void) xfree(bp);
 			}
-
 			source(1, argv + i);
 		}
 	}
 }
 
-void tolocal(int argc, char **argv) {
+void
+tolocal(int argc, char **argv)
+{
 	int i, len;
 	char *bp, *host, *src, *suser;
 	arglist alist;
@@ -570,24 +569,20 @@ void tolocal(int argc, char **argv) {
 	alist.list = NULL;
 
 	for (i = 0; i < argc - 1; i++) {
-		if (!(src = colon(argv[i]))) { /* Local to local. */
+		if (!(src = colon(argv[i]))) {	/* Local to local. */
 			freeargs(&alist);
 			addargs(&alist, "%s", _PATH_CP);
-
 			if (iamrecursive)
 				addargs(&alist, "-r");
 			if (pflag)
 				addargs(&alist, "-p");
 			addargs(&alist, "%s", argv[i]);
-			addargs(&alist, "%s", argv[argc - 1]);
-
+			addargs(&alist, "%s", argv[argc-1]);
 			if (do_local_cmd(&alist))
 				++errs;
 			continue;
 		}
-
 		*src++ = 0;
-
 		if (*src == 0)
 			src = ".";
 		if ((host = strrchr(argv[i], '@')) == NULL) {
@@ -596,13 +591,11 @@ void tolocal(int argc, char **argv) {
 		} else {
 			*host++ = 0;
 			suser = argv[i];
-
 			if (*suser == '\0')
 				suser = NULL;
 		}
 
 		char *dest = *(argv + argc - 1);
-
 		if (iamrecursive) {
 			/* Destination must not exist */
 			if (!(access(dest, F_OK) == -1 && errno == ENOENT)) {
@@ -616,23 +609,23 @@ void tolocal(int argc, char **argv) {
 		host = cleanhostname(host);
 		len = strlen(src) + CMDNEEDS + 20;
 		bp = xmalloc(len);
-		(void)snprintf(bp, len, "%s -f %s", cmd, src);
-
+		(void) snprintf(bp, len, "%s -f %s", cmd, src);
 		if (do_cmd(host, suser, bp, &remin, &remout) < 0) {
-			(void)xfree(bp);
+			(void) xfree(bp);
 			++errs;
 			continue;
 		}
-
 		xfree(bp);
 		sink(1, argv + argc - 1, src);
-		(void)close(remin);
+		(void) close(remin);
 		remin = remout = -1;
 	}
 }
 
 /* Appends a string to an array; returns 0 on success, -1 on alloc failure */
-static int append(char *cp, char ***ap, size_t *np) {
+static int
+append(char *cp, char ***ap, size_t *np)
+{
 	char **tmp;
 
 	if (*np + 1 > (SIZE_MAX / sizeof(*tmp))) {
@@ -652,50 +645,49 @@ static int append(char *cp, char ***ap, size_t *np) {
  * Finds the start and end of the first brace pair in the pattern.
  * returns 0 on success or -1 for invalid patterns.
  */
-static int find_brace(const char *pattern, int *startp, int *endp) {
+static int
+find_brace(const char *pattern, int *startp, int *endp)
+{
 	int i;
 	int in_bracket, brace_level;
 
 	*startp = *endp = -1;
 	in_bracket = brace_level = 0;
-
 	for (i = 0; i < INT_MAX && *endp < 0 && pattern[i] != '\0'; i++) {
 		switch (pattern[i]) {
-			case '\\':
-				/* skip next character */
-				if (pattern[i + 1] != '\0')
-					i++;
+		case '\\':
+			/* skip next character */
+			if (pattern[i + 1] != '\0')
+				i++;
+			break;
+		case '[':
+			in_bracket = 1;
+			break;
+		case ']':
+			in_bracket = 0;
+			break;
+		case '{':
+			if (in_bracket)
 				break;
-			case '[':
-				in_bracket = 1;
+			if (pattern[i + 1] == '}') {
+				/* Protect a single {}, for find(1), like csh */
+				i++; /* skip */
 				break;
-			case ']':
-				in_bracket = 0;
+			}
+			if (*startp == -1)
+				*startp = i;
+			brace_level++;
+			break;
+		case '}':
+			if (in_bracket)
 				break;
-			case '{':
-				if (in_bracket)
-					break;
-				if (pattern[i + 1] == '}') {
-					/* Protect a single {}, for find(1), like csh */
-					i++; /* skip */
-					break;
-				}
-
-				if (*startp == -1)
-					*startp = i;
-				brace_level++;
-				break;
-			case '}':
-				if (in_bracket)
-					break;
-				if (*startp < 0) {
-					/* Unbalanced brace */
-					return -1;
-				}
-
-				if (--brace_level <= 0)
-					*endp = i;
-				break;
+			if (*startp < 0) {
+				/* Unbalanced brace */
+				return -1;
+			}
+			if (--brace_level <= 0)
+				*endp = i;
+			break;
 		}
 	}
 	/* unbalanced brackets/braces */
@@ -708,12 +700,15 @@ static int find_brace(const char *pattern, int *startp, int *endp) {
  * Assembles and records a successfully-expanded pattern, returns -1 on
  * alloc failure.
  */
-static int emit_expansion(const char *pattern, int brace_start, int brace_end, int sel_start,
-                          int sel_end, char ***patternsp, size_t *npatternsp) {
+static int
+emit_expansion(const char *pattern, int brace_start, int brace_end,
+    int sel_start, int sel_end, char ***patternsp, size_t *npatternsp)
+{
 	char *cp;
 	int o = 0, tail_len = strlen(pattern + brace_end + 1);
 
-	if ((cp = malloc(brace_start + (sel_end - sel_start) + tail_len + 1)) == NULL)
+	if ((cp = malloc(brace_start + (sel_end - sel_start) +
+	    tail_len + 1)) == NULL)
 		return -1;
 
 	/* Pattern before initial brace */
@@ -723,7 +718,8 @@ static int emit_expansion(const char *pattern, int brace_start, int brace_end, i
 	}
 	/* Current braced selection */
 	if (sel_end - sel_start > 0) {
-		memcpy(cp + o, pattern + sel_start, sel_end - sel_start);
+		memcpy(cp + o, pattern + sel_start,
+		    sel_end - sel_start);
 		o += sel_end - sel_start;
 	}
 	/* Remainder of pattern after closing brace */
@@ -731,14 +727,11 @@ static int emit_expansion(const char *pattern, int brace_start, int brace_end, i
 		memcpy(cp + o, pattern + brace_end + 1, tail_len);
 		o += tail_len;
 	}
-
 	cp[o] = '\0';
-
 	if (append(cp, patternsp, npatternsp) != 0) {
 		free(cp);
 		return -1;
 	}
-
 	return 0;
 }
 
@@ -751,8 +744,10 @@ static int emit_expansion(const char *pattern, int brace_start, int brace_end, i
  * Signals whether expansion was performed via *expanded and whether
  * pattern was invalid via *invalid.
  */
-static int brace_expand_one(const char *pattern, char ***patternsp, size_t *npatternsp,
-                            int *expanded, int *invalid) {
+static int
+brace_expand_one(const char *pattern, char ***patternsp, size_t *npatternsp,
+    int *expanded, int *invalid)
+{
 	int i;
 	int in_bracket, brace_start, brace_end, brace_level;
 	int sel_start, sel_end;
@@ -766,31 +761,29 @@ static int brace_expand_one(const char *pattern, char ***patternsp, size_t *npat
 		return 0;
 
 	in_bracket = brace_level = 0;
-
 	for (i = sel_start = brace_start + 1; i < brace_end; i++) {
 		switch (pattern[i]) {
-			case '{':
-				if (in_bracket)
-					break;
-				brace_level++;
+		case '{':
+			if (in_bracket)
 				break;
-			case '}':
-				if (in_bracket)
-					break;
-				brace_level--;
+			brace_level++;
+			break;
+		case '}':
+			if (in_bracket)
 				break;
-			case '[':
-				in_bracket = 1;
-				break;
-			case ']':
-				in_bracket = 0;
-				break;
-			case '\\':
-				if (i < brace_end - 1)
-					i++; /* skip */
-				break;
+			brace_level--;
+			break;
+		case '[':
+			in_bracket = 1;
+			break;
+		case ']':
+			in_bracket = 0;
+			break;
+		case '\\':
+			if (i < brace_end - 1)
+				i++; /* skip */
+			break;
 		}
-
 		if (pattern[i] == ',' || i == brace_end - 1) {
 			if (in_bracket || brace_level > 0)
 				continue;
@@ -798,16 +791,14 @@ static int brace_expand_one(const char *pattern, char ***patternsp, size_t *npat
 
 			/* Adjust end index for last selection */
 			sel_end = (i == brace_end - 1) ? brace_end : i;
-
-			if (emit_expansion(pattern, brace_start, brace_end, sel_start, sel_end, patternsp,
-			                   npatternsp) != 0)
+			if (emit_expansion(pattern, brace_start, brace_end,
+			    sel_start, sel_end, patternsp, npatternsp) != 0)
 				return -1;
 			/* move on to the next selection */
 			sel_start = i + 1;
 			continue;
 		}
 	}
-
 	if (in_bracket || brace_level > 0) {
 		*invalid = 1;
 		return 0;
@@ -818,7 +809,9 @@ static int brace_expand_one(const char *pattern, char ***patternsp, size_t *npat
 }
 
 /* Expand braces from pattern. Returns 0 on success, -1 on failure */
-static int brace_expand(const char *pattern, char ***patternsp, size_t *npatternsp) {
+static int
+brace_expand(const char *pattern, char ***patternsp, size_t *npatternsp)
+{
 	char *cp, *cp2, **active = NULL, **done = NULL;
 	size_t i, nactive = 0, ndone = 0;
 	int ret = -1, invalid = 0, expanded = 0;
@@ -836,12 +829,11 @@ static int brace_expand(const char *pattern, char ***patternsp, size_t *npattern
 	while (nactive > 0) {
 		cp = active[nactive - 1];
 		nactive--;
-
-		if (brace_expand_one(cp, &active, &nactive, &expanded, &invalid) == -1) {
+		if (brace_expand_one(cp, &active, &nactive,
+		    &expanded, &invalid) == -1) {
 			free(cp);
 			goto fail;
 		}
-
 		if (invalid)
 			fatal("%s: invalid brace pattern \"%s\"", __func__, cp);
 		if (expanded) {
@@ -864,7 +856,6 @@ static int brace_expand(const char *pattern, char ***patternsp, size_t *npattern
 			free(cp);
 			goto fail;
 		}
-
 		free(cp);
 	}
 	/* success */
@@ -873,18 +864,19 @@ static int brace_expand(const char *pattern, char ***patternsp, size_t *npattern
 	done = NULL;
 	ndone = 0;
 	ret = 0;
-fail:
+ fail:
 	for (i = 0; i < nactive; i++)
 		free(active[i]);
 	free(active);
-
 	for (i = 0; i < ndone; i++)
 		free(done[i]);
 	free(done);
 	return ret;
 }
 
-void source(int argc, char **argv) {
+void
+source(int argc, char **argv)
+{
 	struct stat stb;
 	static BUF buffer;
 	BUF *bp;
@@ -898,109 +890,96 @@ void source(int argc, char **argv) {
 		name = argv[indx];
 		statbytes = 0;
 		len = strlen(name);
-
-		while (len > 1 && name[len - 1] == '/')
+		while (len > 1 && name[len-1] == '/')
 			name[--len] = '\0';
 		if (strchr(name, '\n') != NULL) {
-			run_err("%s: skipping, filename contains a newline", name);
+			run_err("%s: skipping, filename contains a newline",
+			    name);
 			goto next;
 		}
-
 		if ((fd = open(name, O_RDONLY, 0)) < 0)
 			goto syserr;
 		if (fstat(fd, &stb) < 0) {
-		syserr:
-			run_err("%s: %s", name, strerror(errno));
+syserr:			run_err("%s: %s", name, strerror(errno));
 			goto next;
 		}
-
 		switch (stb.st_mode & S_IFMT) {
-			case S_IFREG:
-				break;
-			case S_IFDIR:
-				if (iamrecursive) {
-					rsource(name, &stb);
-					goto next;
-				}
-				/* FALLTHROUGH */
-			default:
-				run_err("%s: not a regular file", name);
+		case S_IFREG:
+			break;
+		case S_IFDIR:
+			if (iamrecursive) {
+				rsource(name, &stb);
 				goto next;
+			}
+			/* FALLTHROUGH */
+		default:
+			run_err("%s: not a regular file", name);
+			goto next;
 		}
-
 		if ((last = strrchr(name, '/')) == NULL)
 			last = name;
 		else
 			++last;
 		curfile = last;
-
 		if (pflag) {
 			/*
 			 * Make it compatible with possible future
 			 * versions expecting microseconds.
 			 */
-			(void)snprintf(buf, sizeof buf, "T%lu 0 %lu 0\n", (u_long)stb.st_mtime,
-			               (u_long)stb.st_atime);
-			(void)atomicio(vwrite, remout, buf, strlen(buf));
-
-			if (response( ) < 0)
+			(void) snprintf(buf, sizeof buf, "T%lu 0 %lu 0\n",
+			    (u_long) stb.st_mtime,
+			    (u_long) stb.st_atime);
+			(void) atomicio(vwrite, remout, buf, strlen(buf));
+			if (response() < 0)
 				goto next;
 		}
-#define FILEMODEMASK (S_ISUID | S_ISGID | S_IRWXU | S_IRWXG | S_IRWXO)
-		snprintf(buf, sizeof buf, "C%04o %lld %s\n", (u_int)(stb.st_mode & FILEMODEMASK),
-		         (long long)stb.st_size, last);
+#define	FILEMODEMASK	(S_ISUID|S_ISGID|S_IRWXU|S_IRWXG|S_IRWXO)
+		snprintf(buf, sizeof buf, "C%04o %lld %s\n",
+		    (u_int) (stb.st_mode & FILEMODEMASK),
+		    (long long)stb.st_size, last);
 		if (verbose_mode) {
 			fprintf(stderr, "Sending file modes: %s", buf);
 		}
-
-		(void)atomicio(vwrite, remout, buf, strlen(buf));
-
-		if (response( ) < 0)
+		(void) atomicio(vwrite, remout, buf, strlen(buf));
+		if (response() < 0)
 			goto next;
 		if ((bp = allocbuf(&buffer, fd, 2048)) == NULL) {
-		next:
-			if (fd != -1) {
-				(void)close(fd);
+next:			if (fd != -1) {
+				(void) close(fd);
 				fd = -1;
 			}
-
 			continue;
 		}
 #ifdef PROGRESS_METER
 		if (showprogress)
 			start_progress_meter(curfile, stb.st_size, &statbytes);
 #else
-		(void)statbytes;
+        (void)statbytes;
 #endif
 		/* Keep writing after an error so that we stay sync'd up. */
 		for (haderr = i = 0; i < stb.st_size; i += bp->cnt) {
 			amt = bp->cnt;
-
 			if (i + amt > stb.st_size)
 				amt = stb.st_size - i;
 			if (!haderr) {
 				result = atomicio(read, fd, bp->buf, amt);
-
 				if (result != (size_t)amt)
 					haderr = errno;
 			}
-
 			if (haderr)
-				(void)atomicio(vwrite, remout, bp->buf, amt);
+				(void) atomicio(vwrite, remout, bp->buf, amt);
 			else {
 				result = atomicio(vwrite, remout, bp->buf, amt);
-
 				if (result != (size_t)amt)
 					haderr = errno;
 				statbytes += result;
 			}
-
 			if (limit_rate)
 				bwlimit(amt);
 		}
 #ifdef PROGRESS_METER
 		if (showprogress)
-			stop_progress_meter( );
+			stop_progress_meter();
 #endif
 
 		if (fd != -1) {
@@ -1008,16 +987,17 @@ void source(int argc, char **argv) {
 				haderr = errno;
 			fd = -1;
 		}
-
 		if (!haderr)
-			(void)atomicio(vwrite, remout, "", 1);
+			(void) atomicio(vwrite, remout, "", 1);
 		else
 			run_err("%s: %s", name, strerror(haderr));
-		(void)response( );
+		(void) response();
 	}
 }
 
-void rsource(char *name, struct stat *statp) {
+void
+rsource(char *name, struct stat *statp)
+{
 	DIR *dirp;
 	struct dirent *dp;
 	char *last, *vect[1], path[1100];
@@ -1026,29 +1006,25 @@ void rsource(char *name, struct stat *statp) {
 		run_err("%s: %s", name, strerror(errno));
 		return;
 	}
-
 	last = strrchr(name, '/');
-
 	if (last == 0)
 		last = name;
 	else
 		last++;
 	if (pflag) {
-		(void)snprintf(path, sizeof(path), "T%lu 0 %lu 0\n", (u_long)statp->st_mtime,
-		               (u_long)statp->st_atime);
-		(void)atomicio(vwrite, remout, path, strlen(path));
-
-		if (response( ) < 0) {
+		(void) snprintf(path, sizeof(path), "T%lu 0 %lu 0\n",
+		    (u_long) statp->st_mtime,
+		    (u_long) statp->st_atime);
+		(void) atomicio(vwrite, remout, path, strlen(path));
+		if (response() < 0) {
 			closedir(dirp);
 			return;
 		}
 	}
-
-	(void)snprintf(path, sizeof path, "D%04o %d %.1024s\n", (u_int)(statp->st_mode & FILEMODEMASK),
-	               0, last);
-	(void)atomicio(vwrite, remout, path, strlen(path));
-
-	if (response( ) < 0) {
+	(void) snprintf(path, sizeof path, "D%04o %d %.1024s\n",
+	    (u_int) (statp->st_mode & FILEMODEMASK), 0, last);
+	(void) atomicio(vwrite, remout, path, strlen(path));
+	if (response() < 0) {
 		closedir(dirp);
 		return;
 	}
@@ -1061,22 +1037,21 @@ void rsource(char *name, struct stat *statp) {
 			run_err("%s/%s: name too long", name, dp->d_name);
 			continue;
 		}
-
 		if (snprintf(path, sizeof path, "%s/%s", name, dp->d_name) >= (int)(sizeof path)) {
 			// Unreachable, checked above. This avoids -Wformat-truncation.
-			abort( );
+			abort();
 		}
-
 		vect[0] = path;
 		source(1, vect);
 	}
-
-	(void)closedir(dirp);
-	(void)atomicio(vwrite, remout, "E\n", 2);
-	(void)response( );
+	(void) closedir(dirp);
+	(void) atomicio(vwrite, remout, "E\n", 2);
+	(void) response();
 }
 
-void bwlimit(int amount) {
+void
+bwlimit(int amount)
+{
 	static struct timeval bwstart, bwend;
 	static int lamt = 0, thresh = 16384;
 	uint64_t waitlen;
@@ -1088,13 +1063,11 @@ void bwlimit(int amount) {
 	}
 
 	lamt += amount;
-
 	if (lamt < thresh)
 		return;
 
 	gettimeofday(&bwend, NULL);
 	timersub(&bwend, &bwstart, &bwend);
-
 	if (!timerisset(&bwend))
 		return;
 
@@ -1110,18 +1083,15 @@ void bwlimit(int amount) {
 		/* Adjust the wait time */
 		if (bwend.tv_sec) {
 			thresh /= 2;
-
 			if (thresh < 2048)
 				thresh = 2048;
 		} else if (bwend.tv_usec < 100) {
 			thresh *= 2;
-
 			if (thresh > 32768)
 				thresh = 32768;
 		}
 
 		TIMEVAL_TO_TIMESPEC(&bwend, &ts);
-
 		while (nanosleep(&ts, &rm) == -1) {
 			if (errno != EINTR)
 				break;
@@ -1133,12 +1103,14 @@ void bwlimit(int amount) {
 	gettimeofday(&bwstart, NULL);
 }
 
-void sink(int argc, char **argv, const char *src) {
+void
+sink(int argc, char **argv, const char *src)
+{
 	static BUF buffer;
 	struct stat stb;
-
-	enum { YES, NO, DISPLAYED } wrerr;
-
+	enum {
+		YES, NO, DISPLAYED
+	} wrerr;
 	BUF *bp;
 	off_t i;
 	size_t j, count;
@@ -1150,34 +1122,25 @@ void sink(int argc, char **argv, const char *src) {
 	size_t n, npatterns = 0;
 	struct timeval tv[2];
 
-#define atime tv[0]
-#define mtime tv[1]
-#define SCREWUP(str)                                                                               \
-	do {                                                                                           \
-		why = str;                                                                                 \
-		goto screwup;                                                                              \
-	} while (0)
+#define	atime	tv[0]
+#define	mtime	tv[1]
+#define	SCREWUP(str)	do { why = str; goto screwup; } while (0)
 
 	setimes = targisdir = 0;
 	mask = umask(0);
-
 	if (!pflag) {
 		mask |= 07000;
-		(void)umask(mask);
+		(void) umask(mask);
 	}
-
 	if (argc != 1) {
 		run_err("ambiguous target");
 		exit(1);
 	}
-
 	targ = *argv;
-
 	if (targetshouldbedirectory)
 		verifydir(targ);
 
-	(void)atomicio(vwrite, remout, "", 1);
-
+	(void) atomicio(vwrite, remout, "", 1);
 	if (stat(targ, &stb) == 0 && S_ISDIR(stb.st_mode))
 		targisdir = 1;
 	if (src != NULL && !iamrecursive && !Tflag) {
@@ -1188,10 +1151,8 @@ void sink(int argc, char **argv, const char *src) {
 		if (brace_expand(src, &patterns, &npatterns) != 0)
 			fatal("%s: could not expand pattern", __func__);
 	}
-
 	for (first = 1;; first = 0) {
 		cp = buf;
-
 		if (atomicio(read, remin, cp, 1) != 1)
 			goto done;
 		if (*cp++ == '\n')
@@ -1204,47 +1165,42 @@ void sink(int argc, char **argv, const char *src) {
 		*cp = 0;
 
 		if (buf[0] == '\01' || buf[0] == '\02') {
-			if (iamremote == 0)
-				(void)atomicio(vwrite, STDERR_FILENO, buf + 1, strlen(buf + 1));
+			if (iamremote == 0) {
+				cleantext(buf + 1, 1);
+				(void) atomicio(vwrite, STDERR_FILENO,
+				    buf + 1, strlen(buf + 1));
+			}
 			if (buf[0] == '\02')
 				exit(1);
 			++errs;
 			continue;
 		}
-
 		if (buf[0] == 'E') {
-			(void)atomicio(vwrite, remout, "", 1);
+			(void) atomicio(vwrite, remout, "", 1);
 			goto done;
 		}
-
 		if (ch == '\n')
 			*--cp = 0;
 
 		cp = buf;
-
 		if (*cp == 'T') {
 			setimes++;
 			cp++;
 			mtime.tv_sec = strtol(cp, &cp, 10);
-
 			if (!cp || *cp++ != ' ')
 				SCREWUP("mtime.sec not delimited");
 			mtime.tv_usec = strtol(cp, &cp, 10);
-
 			if (!cp || *cp++ != ' ')
 				SCREWUP("mtime.usec not delimited");
 			atime.tv_sec = strtol(cp, &cp, 10);
-
 			if (!cp || *cp++ != ' ')
 				SCREWUP("atime.sec not delimited");
 			atime.tv_usec = strtol(cp, &cp, 10);
-
 			if (!cp || *cp++ != '\0')
 				SCREWUP("atime.usec not delimited");
-			(void)atomicio(vwrite, remout, "", 1);
+			(void) atomicio(vwrite, remout, "", 1);
 			continue;
 		}
-
 		if (*cp != 'C' && *cp != 'D') {
 			/*
 			 * Check for the case "rcp remote:foo\* local:bar".
@@ -1257,18 +1213,16 @@ void sink(int argc, char **argv, const char *src) {
 				run_err("%s", cp);
 				exit(1);
 			}
-
 			SCREWUP("expected control record");
 		}
-
 		mode = 0;
-
 		for (++cp; cp < buf + 5; cp++) {
 			if (*cp < '0' || *cp > '7')
 				SCREWUP("bad mode");
 			mode = (mode << 3) | (*cp - '0');
 		}
-
+		if (!pflag)
+			mode &= ~mask;
 		if (*cp++ != ' ')
 			SCREWUP("mode not delimited");
 
@@ -1276,46 +1230,40 @@ void sink(int argc, char **argv, const char *src) {
 			size = size * 10 + (*cp++ - '0');
 		if (*cp++ != ' ')
 			SCREWUP("size not delimited");
-		if (*cp == '\0' || strchr(cp, '/') != NULL || strcmp(cp, ".") == 0 ||
-		    strcmp(cp, "..") == 0) {
+		if (*cp == '\0' || strchr(cp, '/') != NULL ||
+		    strcmp(cp, ".") == 0 || strcmp(cp, "..") == 0) {
 			run_err("error: unexpected filename", cp);
 			exit(1);
 		}
-
 		if (npatterns > 0) {
 			for (n = 0; n < npatterns; n++) {
 				if (fnmatch(patterns[n], cp, 0) == 0)
 					break;
 			}
-
 			if (n >= npatterns)
 				SCREWUP("filename does not match request");
 		}
-
 		if (targisdir) {
 			static char *namebuf = NULL;
 			static size_t cursize = 0;
 			size_t need;
 
 			need = strlen(targ) + strlen(cp) + 250;
-
 			if (need > cursize) {
 				if (namebuf)
 					xfree(namebuf);
 				namebuf = xmalloc(need);
 				cursize = need;
 			}
-
-			(void)snprintf(namebuf, need, "%s%s%s", targ, strcmp(targ, "/") ? "/" : "", cp);
+			(void) snprintf(namebuf, need, "%s%s%s", targ,
+			    strcmp(targ, "/") ? "/" : "", cp);
 			np = namebuf;
 		} else
 			np = targ;
 		curfile = cp;
 		exists = stat(np, &stb) == 0;
-
 		if (buf[0] == 'D') {
 			int mod_flag = pflag;
-
 			if (!iamrecursive)
 				SCREWUP("received directory without -r");
 			if (exists) {
@@ -1323,51 +1271,40 @@ void sink(int argc, char **argv, const char *src) {
 					errno = ENOTDIR;
 					goto bad;
 				}
-
 				if (pflag)
-					(void)chmod(np, mode);
+					(void) chmod(np, mode);
 			} else {
 				/* Handle copying from a read-only
 				   directory */
 				mod_flag = 1;
-
 				if (mkdir(np, mode | S_IRWXU) < 0)
 					goto bad;
 			}
-
 			vect[0] = xstrdup(np);
 			sink(1, vect, src);
-
 			if (setimes) {
 				setimes = 0;
-
 				if (utimes(vect[0], tv) < 0)
-					run_err("%s: set times: %s", vect[0], strerror(errno));
+					run_err("%s: set times: %s",
+					    vect[0], strerror(errno));
 			}
-
 			if (mod_flag)
-				(void)chmod(vect[0], mode);
+				(void) chmod(vect[0], mode);
 			if (vect[0])
 				xfree(vect[0]);
 			continue;
 		}
-
 		omode = mode;
 		mode |= S_IWUSR;
-
-		if ((ofd = open(np, O_WRONLY | O_CREAT | O_NOFOLLOW, mode)) < 0) {
-		bad:
-			run_err("%s: %s", np, strerror(errno));
+		if ((ofd = open(np, O_WRONLY|O_CREAT|O_NOFOLLOW, mode)) < 0) {
+bad:			run_err("%s: %s", np, strerror(errno));
 			continue;
 		}
-
-		(void)atomicio(vwrite, remout, "", 1);
-
+		(void) atomicio(vwrite, remout, "", 1);
 		if ((bp = allocbuf(&buffer, ofd, 4096)) == NULL) {
-			(void)close(ofd);
+			(void) close(ofd);
 			continue;
 		}
-
 		cp = bp->buf;
 		wrerr = NO;
 
@@ -1376,22 +1313,20 @@ void sink(int argc, char **argv, const char *src) {
 		if (showprogress)
 			start_progress_meter(curfile, size, &statbytes);
 #else
-		(void)statbytes;
+        (void)statbytes;
 #endif
 		for (count = i = 0; i < size; i += 4096) {
 			amt = 4096;
-
 			if (i + amt > size)
 				amt = size - i;
 			count += amt;
 			do {
 				j = atomicio(read, remin, cp, amt);
-
 				if (j == 0) {
-					run_err("%s", j ? strerror(errno) : "dropped connection");
+					run_err("%s", j ? strerror(errno) :
+					    "dropped connection");
 					exit(1);
 				}
-
 				amt -= j;
 				cp += j;
 				statbytes += j;
@@ -1403,30 +1338,30 @@ void sink(int argc, char **argv, const char *src) {
 			if (count == bp->cnt) {
 				/* Keep reading so we stay sync'd up. */
 				if (wrerr == NO) {
-					if (atomicio(vwrite, ofd, bp->buf, count) != count) {
+					if (atomicio(vwrite, ofd, bp->buf,
+					    count) != count) {
 						wrerr = YES;
 						wrerrno = errno;
 					}
 				}
-
 				count = 0;
 				cp = bp->buf;
 			}
 		}
 #ifdef PROGRESS_METER
 		if (showprogress)
-			stop_progress_meter( );
+			stop_progress_meter();
 #endif
-		if (count != 0 && wrerr == NO && atomicio(vwrite, ofd, bp->buf, count) != count) {
+		if (count != 0 && wrerr == NO &&
+		    atomicio(vwrite, ofd, bp->buf, count) != count) {
 			wrerr = YES;
 			wrerrno = errno;
 		}
-
-		if (wrerr == NO && (!exists || S_ISREG(stb.st_mode)) && ftruncate(ofd, size) != 0) {
-			run_err("%s: truncate: %s", np, strerror(errno));
-			wrerr = DISPLAYED;
+		if (wrerr == NO && (!exists || S_ISREG(stb.st_mode)) &&
+			ftruncate(ofd, size) != 0) {
+				run_err("%s: truncate: %s", np, strerror(errno));
+				wrerr = DISPLAYED;
 		}
-
 		if (pflag) {
 			if (exists || omode != mode)
 #ifdef HAVE_FCHMOD
@@ -1434,7 +1369,8 @@ void sink(int argc, char **argv, const char *src) {
 #else /* HAVE_FCHMOD */
 				if (chmod(np, omode)) {
 #endif /* HAVE_FCHMOD */
-					run_err("%s: set mode: %s", np, strerror(errno));
+					run_err("%s: set mode: %s",
+					    np, strerror(errno));
 					wrerr = DISPLAYED;
 				}
 		} else {
@@ -1444,39 +1380,35 @@ void sink(int argc, char **argv, const char *src) {
 #else /* HAVE_FCHMOD */
 				if (chmod(np, omode & ~mask)) {
 #endif /* HAVE_FCHMOD */
-					run_err("%s: set mode: %s", np, strerror(errno));
+					run_err("%s: set mode: %s",
+					    np, strerror(errno));
 					wrerr = DISPLAYED;
 				}
 		}
-
 		if (close(ofd) == -1) {
 			wrerr = YES;
 			wrerrno = errno;
 		}
-
-		(void)response( );
-
+		(void) response();
 		if (setimes && wrerr == NO) {
 			setimes = 0;
-
 			if (utimes(np, tv) < 0) {
-				run_err("%s: set times: %s", np, strerror(errno));
+				run_err("%s: set times: %s",
+				    np, strerror(errno));
 				wrerr = DISPLAYED;
 			}
 		}
-
 		switch (wrerr) {
-			case YES:
-				run_err("%s: %s", np, strerror(wrerrno));
-				break;
-			case NO:
-				(void)atomicio(vwrite, remout, "", 1);
-				break;
-			case DISPLAYED:
-				break;
+		case YES:
+			run_err("%s: %s", np, strerror(wrerrno));
+			break;
+		case NO:
+			(void) atomicio(vwrite, remout, "", 1);
+			break;
+		case DISPLAYED:
+			break;
 		}
 	}
-
 done:
 	for (n = 0; n < npatterns; n++)
 		free(patterns[n]);
@@ -1490,76 +1422,78 @@ screwup:
 	exit(1);
 }
 
-int response(void) {
+int
+response(void)
+{
 	char ch, *cp, resp, rbuf[2048];
 
 	if (atomicio(read, remin, &resp, sizeof(resp)) != sizeof(resp))
 		lostconn(0);
 
 	cp = rbuf;
-
 	switch (resp) {
-		case 0: /* ok */
-			return (0);
-		default:
-			*cp++ = resp;
-			/* FALLTHROUGH */
-		case 1: /* error, followed by error msg */
-		case 2: /* fatal error, "" */
-			do {
-				if (atomicio(read, remin, &ch, sizeof(ch)) != sizeof(ch))
-					lostconn(0);
-				*cp++ = ch;
-			} while (cp < &rbuf[sizeof(rbuf) - 1] && ch != '\n');
+	case 0:		/* ok */
+		return (0);
+	default:
+		*cp++ = resp;
+		/* FALLTHROUGH */
+	case 1:		/* error, followed by error msg */
+	case 2:		/* fatal error, "" */
+		do {
+			if (atomicio(read, remin, &ch, sizeof(ch)) != sizeof(ch))
+				lostconn(0);
+			*cp++ = ch;
+		} while (cp < &rbuf[sizeof(rbuf) - 1] && ch != '\n');
+		*cp = '\0';
 
-			if (!iamremote)
-				(void)atomicio(vwrite, STDERR_FILENO, rbuf, cp - rbuf);
-			++errs;
-
-			if (resp == 1)
-				return (-1);
-			exit(1);
+		if (!iamremote) {
+			cleantext(rbuf, 1);
+			(void) atomicio(vwrite, STDERR_FILENO, rbuf, strlen(rbuf));
+		}
+		++errs;
+		if (resp == 1)
+			return (-1);
+		exit(1);
 	}
 	/* NOTREACHED */
 }
 
-void usage(void) {
-	(void)fprintf(stderr,
-	              "usage: scp [-1246BCpqrv] [-c cipher] [-F ssh_config] [-i identity_file]\n"
-	              "           [-l limit] [-P port] [-S program]\n"
-	              "           [[user@]host1:]file1 [...] [[user@]host2:]file2\n");
+void
+usage(void)
+{
+	(void) fprintf(stderr,
+	    "usage: scp [-1246BCpqrv] [-c cipher] [-F ssh_config] [-i identity_file]\n"
+	    "           [-l limit] [-P port] [-S program]\n"
+	    "           [[user@]host1:]file1 [...] [[user@]host2:]file2\n");
 	exit(1);
 }
 
-void run_err(const char *fmt, ...) {
+void
+run_err(const char *fmt,...)
+{
 	static FILE *fp = NULL;
 	va_list ap;
 	char buf[1000];
-	size_t pos = 0;
 
 	++errs;
-
 	if (fp == NULL && !(fp = fdopen(remout, "w")))
 		return;
-	pos += snprintf(&buf[pos], sizeof(buf) - pos, "%c", 0x01);
-	pos += snprintf(&buf[pos], sizeof(buf) - pos, "scp: ");
 	va_start(ap, fmt);
-	pos += vsnprintf(&buf[pos], sizeof(buf) - pos, fmt, ap);
+	vsnprintf(buf, sizeof(buf), fmt, ap);
 	va_end(ap);
 	cleantext(buf, 1);
-	fprintf(fp, "%s\n", buf);
-	(void)fflush(fp);
+	/* 0x01 marks a non-fatal error, so must be added after cleantext() */
+	fprintf(fp, "%cscp: %s\n", 0x01, buf);
+	(void) fflush(fp);
 
 	if (!iamremote) {
-		va_start(ap, fmt);
-		vsnprintf(buf, sizeof(buf), fmt, ap);
-		cleantext(buf, 1);
-		va_end(ap);
 		fprintf(stderr, "%s\n", buf);
 	}
 }
 
-void verifydir(char *cp) {
+void
+verifydir(char *cp)
+{
 	struct stat stb;
 
 	if (!stat(cp, &stb)) {
@@ -1567,42 +1501,43 @@ void verifydir(char *cp) {
 			return;
 		errno = ENOTDIR;
 	}
-
 	run_err("%s: %s", cp, strerror(errno));
 	killchild(0);
 }
 
-int okname(char *cp0) {
+int
+okname(char *cp0)
+{
 	int c;
 	char *cp;
 
 	cp = cp0;
 	do {
 		c = (int)*cp;
-
 		if (c & 0200)
 			goto bad;
 		if (!ascii_isalpha(c) && !ascii_isdigit(c)) {
 			switch (c) {
-				case '\'':
-				case '"':
-				case '`':
-				case ' ':
-				case '#':
-					goto bad;
-				default:
-					break;
+			case '\'':
+			case '"':
+			case '`':
+			case ' ':
+			case '#':
+				goto bad;
+			default:
+				break;
 			}
 		}
 	} while (*++cp);
 	return (1);
 
-bad:
-	fprintf(stderr, "invalid user name\n");
+bad:	fprintf(stderr, "invalid user name\n");
 	return (0);
 }
 
-BUF *allocbuf(BUF *bp, int fd, int blksize) {
+BUF *
+allocbuf(BUF *bp, int fd, int blksize)
+{
 	size_t size;
 #ifdef HAVE_STRUCT_STAT_ST_BLKSIZE
 	struct stat stb;
@@ -1611,9 +1546,7 @@ BUF *allocbuf(BUF *bp, int fd, int blksize) {
 		run_err("fstat: %s", strerror(errno));
 		return (0);
 	}
-
 	size = roundup(stb.st_blksize, blksize);
-
 	if (size == 0)
 		size = blksize;
 #else /* HAVE_STRUCT_STAT_ST_BLKSIZE */
@@ -1631,12 +1564,13 @@ BUF *allocbuf(BUF *bp, int fd, int blksize) {
 	return (bp);
 }
 
-void lostconn(int signo) {
+void
+lostconn(int signo)
+{
 	if (!iamremote) {
 		int unused = write(STDERR_FILENO, "lost connection\n", 16);
 		(void)unused;
 	}
-
 	if (signo)
 		_exit(1);
 	else

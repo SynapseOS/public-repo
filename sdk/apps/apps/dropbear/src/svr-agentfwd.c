@@ -1,19 +1,19 @@
 /*
  * Dropbear - a SSH2 server
- * 
+ *
  * Copyright (c) 2002,2003 Matt Johnston
  * All rights reserved.
- * 
+ *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
  * of this software and associated documentation files (the "Software"), to deal
  * in the Software without restriction, including without limitation the rights
  * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
  * copies of the Software, and to permit persons to whom the Software is
  * furnished to do so, subject to the following conditions:
- * 
+ *
  * The above copyright notice and this permission notice shall be included in
  * all copies or substantial portions of the Software.
- * 
+ *
  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
  * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
  * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
@@ -44,15 +44,15 @@
 #define AGENTDIRPREFIX "/tmp/dropbear-"
 
 static int send_msg_channel_open_agent(int fd);
-static int bindagent(int fd, struct ChanSess *chansess);
-static void agentaccept(const struct Listener *listener, int sock);
+static int bindagent(int fd, struct ChanSess * chansess);
+static void agentaccept(const struct Listener * listener, int sock);
 
 /* Handles client requests to start agent forwarding, sets up listening socket.
  * Returns DROPBEAR_SUCCESS or DROPBEAR_FAILURE */
-int svr_agentreq(struct ChanSess *chansess) {
+int svr_agentreq(struct ChanSess * chansess) {
 	int fd = -1;
 
-	if (!svr_pubkey_allows_agentfwd( )) {
+	if (!svr_pubkey_allows_agentfwd()) {
 		return DROPBEAR_FAILURE;
 	}
 
@@ -62,13 +62,13 @@ int svr_agentreq(struct ChanSess *chansess) {
 
 #if DROPBEAR_FUZZ
 	if (fuzz.fuzzing) {
-		fd = wrapfd_new_dummy( );
-	} else
+		fd = wrapfd_new_dummy();
+	}
+	else
 #endif
 	{
 		/* create listening socket */
 		fd = socket(PF_UNIX, SOCK_STREAM, 0);
-
 		if (fd < 0) {
 			goto fail;
 		}
@@ -88,10 +88,13 @@ int svr_agentreq(struct ChanSess *chansess) {
 	setnonblocking(fd);
 
 	/* pass if off to listener */
-	chansess->agentlistener =
-	    new_listener(&fd, 1, LISTENER_TYPE_DEFAULT, chansess, agentaccept, NULL);
+	chansess->agentlistener = new_listener( &fd, 1,
+		LISTENER_TYPE_DEFAULT, chansess,
+		agentaccept, NULL);
 
 	if (chansess->agentlistener == NULL) {
+		/* new_listener will close the socket if it fails */
+		fd = -1;
 		goto fail;
 	}
 
@@ -109,10 +112,10 @@ fail:
  * back to the client */
 /* returns DROPBEAR_SUCCESS or DROPBEAR_FAILURE */
 static void agentaccept(const struct Listener *UNUSED(listener), int sock) {
+
 	int fd;
 
 	fd = accept(sock, NULL, NULL);
-
 	if (fd < 0) {
 		TRACE(("accept failed"))
 		return;
@@ -121,11 +124,13 @@ static void agentaccept(const struct Listener *UNUSED(listener), int sock) {
 	if (send_msg_channel_open_agent(fd) != DROPBEAR_SUCCESS) {
 		close(fd);
 	}
+
 }
 
 /* set up the environment variable pointing to the socket. This is called
  * just before command/shell execution, after dropping privileges */
-void svr_agentset(const struct ChanSess *chansess) {
+void svr_agentset(const struct ChanSess * chansess) {
+
 	char *path = NULL;
 	int len;
 
@@ -143,7 +148,8 @@ void svr_agentset(const struct ChanSess *chansess) {
 }
 
 /* close the socket, remove the socket-file */
-void svr_agentcleanup(struct ChanSess *chansess) {
+void svr_agentcleanup(struct ChanSess * chansess) {
+
 	char *path = NULL;
 	uid_t uid;
 	gid_t gid;
@@ -155,13 +161,14 @@ void svr_agentcleanup(struct ChanSess *chansess) {
 	}
 
 	if (chansess->agentfile != NULL && chansess->agentdir != NULL) {
+
 #if !DROPBEAR_SVR_DROP_PRIVS
 		/* Remove the dir as the user. That way they can't cause problems except
 		 * for themselves */
-		uid = getuid( );
-		gid = getgid( );
-
-		if ((setegid(ses.authstate.pw_gid)) < 0 || (seteuid(ses.authstate.pw_uid)) < 0) {
+		uid = getuid();
+		gid = getgid();
+		if ((setegid(ses.authstate.pw_gid)) < 0 ||
+			(seteuid(ses.authstate.pw_uid)) < 0) {
 			dropbear_exit("Failed to set euid");
 		}
 #else
@@ -180,7 +187,8 @@ void svr_agentcleanup(struct ChanSess *chansess) {
 		rmdir(chansess->agentdir);
 
 #if !DROPBEAR_SVR_DROP_PRIVS
-		if ((seteuid(uid)) < 0 || (setegid(gid)) < 0) {
+		if ((seteuid(uid)) < 0 ||
+			(setegid(gid)) < 0) {
 			dropbear_exit("Failed to revert euid");
 		}
 #endif
@@ -188,16 +196,24 @@ void svr_agentcleanup(struct ChanSess *chansess) {
 		m_free(chansess->agentfile);
 		m_free(chansess->agentdir);
 	}
+
 }
 
 static const struct ChanType chan_svr_agent = {
-	"auth-agent@openssh.com", NULL, NULL, NULL, NULL, NULL
+	"auth-agent@openssh.com",
+	NULL,
+	NULL,
+	NULL,
+	NULL,
+	NULL
 };
+
 
 /* helper for accepting an agent request */
 static int send_msg_channel_open_agent(int fd) {
+
 	if (send_msg_channel_open_init(fd, &chan_svr_agent) == DROPBEAR_SUCCESS) {
-		encrypt_packet( );
+		encrypt_packet();
 		return DROPBEAR_SUCCESS;
 	} else {
 		return DROPBEAR_FAILURE;
@@ -206,10 +222,11 @@ static int send_msg_channel_open_agent(int fd) {
 
 /* helper for creating the agent socket-file
    returns DROPBEAR_SUCCESS or DROPBEAR_FAILURE */
-static int bindagent(int fd, struct ChanSess *chansess) {
+static int bindagent(int fd, struct ChanSess * chansess) {
+
 	struct sockaddr_un addr;
 	unsigned int prefix;
-	char path[(sizeof(addr.sun_path) - 1) / 2], sockfile[(sizeof(addr.sun_path) - 1) / 2];
+	char path[(sizeof(addr.sun_path)-1)/2], sockfile[(sizeof(addr.sun_path)-1)/2];
 	mode_t mode;
 	int i;
 	uid_t uid;
@@ -218,31 +235,30 @@ static int bindagent(int fd, struct ChanSess *chansess) {
 
 #if !DROPBEAR_SVR_DROP_PRIVS
 	/* drop to user privs to make the dir/file */
-	uid = getuid( );
-	gid = getgid( );
-
-	if ((setegid(ses.authstate.pw_gid)) < 0 || (seteuid(ses.authstate.pw_uid)) < 0) {
+	uid = getuid();
+	gid = getgid();
+	if ((setegid(ses.authstate.pw_gid)) < 0 ||
+		(seteuid(ses.authstate.pw_uid)) < 0) {
 		dropbear_exit("Failed to set euid");
 	}
 #else
-	(void)uid;
-	(void)gid;
+		(void)uid;
+		(void)gid;
 #endif
 
-	memset((void *)&addr, 0x0, sizeof(addr));
+	memset((void*)&addr, 0x0, sizeof(addr));
 	addr.sun_family = AF_UNIX;
 
 	mode = S_IRWXU;
 
 	for (i = 0; i < 20; i++) {
-		genrandom((unsigned char *)&prefix, sizeof(prefix));
+		genrandom((unsigned char*)&prefix, sizeof(prefix));
 		/* we want 32 bits (8 hex digits) - "/tmp/dropbear-f19c62c0" */
 		snprintf(path, sizeof(path), AGENTDIRPREFIX "%.8x", prefix);
 
 		if (mkdir(path, mode) == 0) {
 			goto bindsocket;
 		}
-
 		if (errno != EEXIST) {
 			break;
 		}
@@ -255,20 +271,22 @@ bindsocket:
 	 * The "23" is the file desc, the random data is to avoid collisions
 	 * between subsequent user processes reusing socket fds (odds are now
 	 * 1/(2^64) */
-	genrandom((unsigned char *)&prefix, sizeof(prefix));
+	genrandom((unsigned char*)&prefix, sizeof(prefix));
 	snprintf(sockfile, sizeof(sockfile), "auth-%.8x-%d", prefix, fd);
 
 	snprintf(addr.sun_path, sizeof(addr.sun_path), "%s/%s", path, sockfile);
 
-	if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
+	if (bind(fd, (struct sockaddr*)&addr, sizeof(addr)) == 0) {
 		chansess->agentdir = m_strdup(path);
 		chansess->agentfile = m_strdup(sockfile);
 		ret = DROPBEAR_SUCCESS;
 	}
 
+
 out:
 #if !DROPBEAR_SVR_DROP_PRIVS
-	if ((seteuid(uid)) < 0 || (setegid(gid)) < 0) {
+	if ((seteuid(uid)) < 0 ||
+		(setegid(gid)) < 0) {
 		dropbear_exit("Failed to revert euid");
 	}
 #endif

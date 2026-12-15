@@ -7,24 +7,24 @@
 
 #if DROPBEAR_ECDSA
 
-/* prefer 256 or 384 since those are SHOULD for
-   draft-ietf-curdle-ssh-kex-sha2.txt */
-#if DROPBEAR_ECC_256
-#define ECDSA_DEFAULT_SIZE 256
-#elif DROPBEAR_ECC_384
+/* p384 seems more widely used than p521, and should
+ * have greater security than p256 */
+#if DROPBEAR_ECC_384
 #define ECDSA_DEFAULT_SIZE 384
 #elif DROPBEAR_ECC_521
 #define ECDSA_DEFAULT_SIZE 521
+#elif DROPBEAR_ECC_256
+#define ECDSA_DEFAULT_SIZE 256
 #else
 #error ECDSA cannot be enabled without enabling at least one size (256, 384, 521)
 #endif
 
 ecc_key *gen_ecdsa_priv_key(unsigned int bit_size);
-ecc_key *buf_get_ecdsa_pub_key(buffer *buf);
+ecc_key *buf_get_ecdsa_pub_key(buffer* buf);
 ecc_key *buf_get_ecdsa_priv_key(buffer *buf);
 void buf_put_ecdsa_pub_key(buffer *buf, ecc_key *key);
 void buf_put_ecdsa_priv_key(buffer *buf, ecc_key *key);
-enum signkey_type ecdsa_signkey_type(const ecc_key *key);
+enum signkey_type ecdsa_signkey_type(const ecc_key * key);
 
 void buf_put_ecdsa_sign(buffer *buf, const ecc_key *key, const buffer *data_buf);
 int buf_ecdsa_verify(buffer *buf, const ecc_key *key, const buffer *data_buf);

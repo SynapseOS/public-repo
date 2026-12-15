@@ -36,7 +36,7 @@
 #include <string.h>
 #include <signal.h>
 #ifdef HAVE_ENDIAN_H
-#include <endian.h>
+# include <endian.h>
 #endif
 
 #include "kex.h"
@@ -54,7 +54,9 @@
 #include "mlkem768.h"
 #include "dbrandom.h"
 
-int crypto_kem_mlkem768_keypair(unsigned char *pk, unsigned char *sk) {
+int
+crypto_kem_mlkem768_keypair(unsigned char *pk, unsigned char *sk)
+{
 	unsigned char rnd[LIBCRUX_ML_KEM_KEY_PAIR_PRNG_LEN];
 	struct libcrux_mlkem768_keypair keypair;
 
@@ -70,7 +72,10 @@ int crypto_kem_mlkem768_keypair(unsigned char *pk, unsigned char *sk) {
 	return 0;
 }
 
-int crypto_kem_mlkem768_enc(unsigned char *c, unsigned char *k, const unsigned char *pk) {
+int
+crypto_kem_mlkem768_enc(unsigned char *c, unsigned char *k,
+const unsigned char *pk)
+{
 	unsigned char rnd[LIBCRUX_ML_KEM_ENC_PRNG_LEN];
 	struct libcrux_mlkem768_enc_result enc;
 	struct libcrux_mlkem768_pk mlkem_pub;
@@ -80,6 +85,12 @@ int crypto_kem_mlkem768_enc(unsigned char *c, unsigned char *k, const unsigned c
 	static_assert(sizeof(enc.snd) == crypto_kem_mlkem768_BYTES, "len");
 
 	memcpy(mlkem_pub.value, pk, crypto_kem_mlkem768_PUBLICKEYBYTES);
+	/* Encapsulation key check (modulus check), FIPS 203 section 7.2.
+	 * draft-ietf-sshm-mlkem-hybrid-kex requires the server to perform it
+	 * and abort the key exchange before producing a ciphertext. */
+	if (!libcrux_ml_kem_mlkem768_portable_validate_public_key(&mlkem_pub)) {
+		return -1;
+	}
 	/* generate and encrypt KEM key with client key */
 	genrandom(rnd, sizeof(rnd));
 	enc = libcrux_ml_kem_mlkem768_portable_encapsulate(&mlkem_pub, rnd);
@@ -91,7 +102,10 @@ int crypto_kem_mlkem768_enc(unsigned char *c, unsigned char *k, const unsigned c
 	return 0;
 }
 
-int crypto_kem_mlkem768_dec(unsigned char *k, const unsigned char *c, const unsigned char *sk) {
+int
+crypto_kem_mlkem768_dec(unsigned char *k, const unsigned char *c,
+const unsigned char *sk)
+{
 	struct libcrux_mlkem768_sk mlkem_priv;
 	struct libcrux_mlkem768_ciphertext mlkem_ciphertext;
 
@@ -100,7 +114,8 @@ int crypto_kem_mlkem768_dec(unsigned char *k, const unsigned char *c, const unsi
 
 	memcpy(mlkem_priv.value, sk, crypto_kem_mlkem768_SECRETKEYBYTES);
 	memcpy(mlkem_ciphertext.value, c, crypto_kem_mlkem768_CIPHERTEXTBYTES);
-	libcrux_ml_kem_mlkem768_portable_decapsulate(&mlkem_priv, &mlkem_ciphertext, k);
+	libcrux_ml_kem_mlkem768_portable_decapsulate(&mlkem_priv,
+	    &mlkem_ciphertext, k);
 	m_burn(&mlkem_priv, sizeof(mlkem_priv));
 	m_burn(&mlkem_ciphertext, sizeof(mlkem_ciphertext));
 	return 0;

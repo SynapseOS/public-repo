@@ -34,11 +34,11 @@
 cli_runopts cli_opts; /* GLOBAL */
 
 static void printhelp(void);
-static void parse_hostname(const char *orighostarg);
-static void parse_multihop_hostname(const char *orighostarg, const char *argv0);
+static void parse_hostname(const char* orighostarg);
+static void parse_multihop_hostname(const char* orighostarg, const char* argv0);
 static void fill_own_user(void);
 #if DROPBEAR_CLI_ANYTCPFWD
-static void addforward(const char *str, m_list *fwdlist);
+static void addforward(const char* str, m_list *fwdlist);
 #endif
 #if DROPBEAR_CLI_NETCAT
 static void add_netcat(const char *str);
@@ -46,74 +46,74 @@ static void add_netcat(const char *str);
 static void add_extendedopt(const char *str);
 
 #if DROPBEAR_USE_SSH_CONFIG
-static void apply_config_settings(const char *cli_host_arg);
+static void apply_config_settings(const char* cli_host_arg);
 #endif
 
-static void printhelp( ) {
-	fprintf(stderr,
-	        "Dropbear SSH client v%s https://matt.ucc.asn.au/dropbear/dropbear.html\n"
+static void printhelp() {
+
+	fprintf(stderr, "Dropbear SSH client v%s https://matt.ucc.asn.au/dropbear/dropbear.html\n"
 #if DROPBEAR_CLI_MULTIHOP
-	        "Usage: %s [options] [user@]host[/port][,[user@]host/port],...] [command]\n"
+					"Usage: %s [options] [user@]host[/port][,[user@]host/port],...] [command]\n"
 #else
-	        "Usage: %s [options] [user@]host[/port] [command]\n"
+					"Usage: %s [options] [user@]host[/port] [command]\n"
 #endif
-	        "-p <remoteport>\n"
-	        "-l <username>\n"
-	        "-t    Allocate a pty\n"
-	        "-T    Don't allocate a pty\n"
-	        "-N    Don't run a remote command\n"
-	        "-f    Run in background after auth\n"
-	        "-q    quiet, don't show remote banner\n"
-	        "-y    Always accept remote host key if unknown\n"
-	        "-y -y Don't perform any remote host key checking (caution)\n"
-	        "-s    Request a subsystem (use by external sftp)\n"
-	        "-o option     Set option in OpenSSH-like format ('-o help' to list options)\n"
+					"-p <remoteport>\n"
+					"-l <username>\n"
+					"-t    Allocate a pty\n"
+					"-T    Don't allocate a pty\n"
+					"-N    Don't run a remote command\n"
+					"-f    Run in background after auth\n"
+					"-q    quiet, don't show remote banner\n"
+					"-y    Always accept remote host key if unknown\n"
+					"-y -y Don't perform any remote host key checking (caution)\n"
+					"-s    Request a subsystem (use by external sftp)\n"
+					"-o option     Set option in OpenSSH-like format ('-o help' to list options)\n"
 #if DROPBEAR_CLI_PUBKEY_AUTH
-	        "-i <identityfile>   (multiple allowed, default %s)\n"
+					"-i <identityfile>   (multiple allowed, default %s)\n"
 #endif
 #if DROPBEAR_CLI_AGENTFWD
-	        "-A    Enable agent auth forwarding\n"
+					"-A    Enable agent auth forwarding\n"
 #endif
 #if DROPBEAR_CLI_LOCALTCPFWD
-	        "-L <[listenaddress:]listenport:remotehost:remoteport> Local port forwarding\n"
-	        "-g    Allow remote hosts to connect to forwarded ports\n"
+					"-L <[listenaddress:]listenport:remotehost:remoteport> Local port forwarding\n"
+					"-g    Allow remote hosts to connect to forwarded ports\n"
 #endif
 #if DROPBEAR_CLI_REMOTETCPFWD
-	        "-R <[listenaddress:]listenport:remotehost:remoteport> Remote port forwarding\n"
+					"-R <[listenaddress:]listenport:remotehost:remoteport> Remote port forwarding\n"
 #endif
-	        "-W <receive_window_buffer> (default %d, larger may be faster, max 10MB)\n"
-	        "-K <keepalive>  (0 is never, default %d)\n"
-	        "-I <idle_timeout>  (0 is never, default %d)\n"
-	        "-M <max_duration>  (0 is off, default %d, in seconds)\n"
-	        "-z    disable QoS\n"
+					"-W <receive_window_buffer> (default %d, larger may be faster, max 10MB)\n"
+					"-K <keepalive>  (0 is never, default %d)\n"
+					"-I <idle_timeout>  (0 is never, default %d)\n"
+					"-M <max_duration>  (0 is off, default %d, in seconds)\n"
+					"-z    disable QoS\n"
 #if DROPBEAR_CLI_NETCAT
-	        "-B <endhost:endport> Netcat-alike forwarding\n"
+					"-B <endhost:endport> Netcat-alike forwarding\n"
 #endif
 #if DROPBEAR_CLI_PROXYCMD
-	        "-J <proxy_program> Use program pipe rather than TCP connection\n"
+					"-J <proxy_program> Use program pipe rather than TCP connection\n"
 #endif
 #if DROPBEAR_USER_ALGO_LIST
-	        "-c <cipher list> Specify preferred ciphers ('-c help' to list options)\n"
-	        "-m <MAC list> Specify preferred MACs for packet verification (or '-m help')\n"
+					"-c <cipher list> Specify preferred ciphers ('-c help' to list options)\n"
+					"-m <MAC list> Specify preferred MACs for packet verification (or '-m help')\n"
 #endif
-	        "-b    [bind_address][:bind_port]\n"
-	        "-Q    <algo>   Print supported algorithms, or -Q help\n"
-	        "-V    Version\n"
+					"-b    [bind_address][:bind_port]\n"
+					"-Q    <algo>   Print supported algorithms, or -Q help\n"
+					"-V    Version\n"
 #if DEBUG_TRACE
-	        "-v    verbose (repeat for more verbose)\n"
+					"-v    verbose (repeat for more verbose)\n"
 #endif
-	        ,
-	        DROPBEAR_VERSION, cli_opts.progname,
+					,DROPBEAR_VERSION, cli_opts.progname,
 #if DROPBEAR_CLI_PUBKEY_AUTH
-	        DROPBEAR_DEFAULT_CLI_AUTHKEY,
+					DROPBEAR_DEFAULT_CLI_AUTHKEY,
 #endif
-	        DEFAULT_RECV_WINDOW, DEFAULT_KEEPALIVE, DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_DURATION);
+					DEFAULT_RECV_WINDOW, DEFAULT_KEEPALIVE, DEFAULT_IDLE_TIMEOUT,
+					DEFAULT_MAX_DURATION);
+
 }
 
-void cli_getopts(int argc, char **argv) {
+void cli_getopts(int argc, char ** argv) {
 	unsigned int i, j;
-	const char **next = NULL;
-
+	const char ** next = NULL;
 	enum {
 		OPT_EXTENDED_OPTIONS,
 #if DROPBEAR_CLI_PUBKEY_AUTH
@@ -133,9 +133,9 @@ void cli_getopts(int argc, char **argv) {
 	} opt;
 	unsigned int cmdlen;
 
-	const char *recv_window_arg = NULL;
-	const char *idle_timeout_arg = NULL;
-	const char *max_duration_arg = NULL;
+	const char* recv_window_arg = NULL;
+	const char* idle_timeout_arg = NULL;
+	const char* max_duration_arg = NULL;
 	const char *host_arg = NULL;
 	const char *proxycmd_arg = NULL;
 	const char *remoteport_arg = NULL;
@@ -159,7 +159,7 @@ void cli_getopts(int argc, char **argv) {
 	cli_opts.no_hostkey_check = 0;
 	cli_opts.is_subsystem = 0;
 #if DROPBEAR_CLI_PUBKEY_AUTH
-	cli_opts.privkeys = list_new( );
+	cli_opts.privkeys = list_new();
 #endif
 #if DROPBEAR_CLI_ANYTCPFWD
 	cli_opts.exit_on_fwd_failure = 0;
@@ -168,11 +168,11 @@ void cli_getopts(int argc, char **argv) {
 	cli_opts.password_authentication = 1;
 	cli_opts.batch_mode = 0;
 #if DROPBEAR_CLI_LOCALTCPFWD
-	cli_opts.localfwds = list_new( );
+	cli_opts.localfwds = list_new();
 	opts.listen_fwd_all = 0;
 #endif
 #if DROPBEAR_CLI_REMOTETCPFWD
-	cli_opts.remotefwds = list_new( );
+	cli_opts.remotefwds = list_new();
 #endif
 #if DROPBEAR_CLI_AGENTFWD
 	cli_opts.agent_fwd = 0;
@@ -205,11 +205,12 @@ void cli_getopts(int argc, char **argv) {
 	opts.idle_timeout_secs = DEFAULT_IDLE_TIMEOUT;
 	opts.max_duration_secs = DEFAULT_MAX_DURATION;
 
-	fill_own_user( );
+	fill_own_user();
 
 	for (i = 1; i < (unsigned int)argc; i++) {
 		/* Handle non-flag arguments such as hostname or commands for the remote host */
-		if (argv[i][0] != '-') {
+		if (argv[i][0] != '-')
+		{
 			if (host_arg == NULL) {
 				host_arg = argv[i];
 				continue;
@@ -218,10 +219,14 @@ void cli_getopts(int argc, char **argv) {
 			commands are consumed below */
 			break;
 		}
+		if (strcmp(argv[i], "--") == 0)
+		{
+			i++;
+			break;
+		}
 
 		/* Begins with '-' */
 		opt = OPT_OTHER;
-
 		for (j = 1; (c = argv[i][j]) != '\0' && !next && opt == OPT_OTHER; j++) {
 			switch (c) {
 				case 'y':
@@ -232,7 +237,6 @@ void cli_getopts(int argc, char **argv) {
 						 * (stricthostkeychecking=no) */
 						cli_opts.no_hostkey_check = 1;
 					}
-
 					cli_opts.always_accept_key = 1;
 					break;
 				case 'q': /* quiet */
@@ -294,7 +298,7 @@ void cli_getopts(int argc, char **argv) {
 					next = &algo_print_arg;
 					break;
 				case 'h':
-					printhelp( );
+					printhelp();
 					exit(EXIT_SUCCESS);
 					break;
 				case 'u':
@@ -344,7 +348,7 @@ void cli_getopts(int argc, char **argv) {
 				case 'L':
 #endif
 				case 'V':
-					print_version( );
+					print_version();
 					exit(EXIT_SUCCESS);
 					break;
 				case 'b':
@@ -354,7 +358,8 @@ void cli_getopts(int argc, char **argv) {
 					opts.disable_ip_tos = 1;
 					break;
 				default:
-					fprintf(stderr, "WARNING: Ignoring unknown option -%c\n", c);
+					fprintf(stderr,
+						"WARNING: Ignoring unknown option -%c\n", c);
 					break;
 			} /* Switch */
 		}
@@ -365,7 +370,6 @@ void cli_getopts(int argc, char **argv) {
 		if (c == '\0') {
 			i++;
 			j = 0;
-
 			if (!argv[i])
 				dropbear_exit("Missing argument");
 		}
@@ -373,35 +377,39 @@ void cli_getopts(int argc, char **argv) {
 		if (opt == OPT_EXTENDED_OPTIONS) {
 			TRACE(("opt extended"))
 			add_extendedopt(&argv[i][j]);
-		} else
+		}
+		else
 #if DROPBEAR_CLI_PUBKEY_AUTH
-		    if (opt == OPT_AUTHKEY) {
+		if (opt == OPT_AUTHKEY) {
 			TRACE(("opt authkey"))
 			loadidentityfile(&argv[i][j], 1);
-		} else
+		}
+		else
 #endif
 #if DROPBEAR_CLI_REMOTETCPFWD
-		    if (opt == OPT_REMOTETCPFWD) {
+		if (opt == OPT_REMOTETCPFWD) {
 			TRACE(("opt remotetcpfwd"))
 			addforward(&argv[i][j], cli_opts.remotefwds);
-		} else
+		}
+		else
 #endif
 #if DROPBEAR_CLI_LOCALTCPFWD
-		    if (opt == OPT_LOCALTCPFWD) {
+		if (opt == OPT_LOCALTCPFWD) {
 			TRACE(("opt localtcpfwd"))
 			addforward(&argv[i][j], cli_opts.localfwds);
-		} else
+		}
+		else
 #endif
 #if DROPBEAR_CLI_NETCAT
-		    if (opt == OPT_NETCAT) {
+		if (opt == OPT_NETCAT) {
 			TRACE(("opt netcat"))
 			add_netcat(&argv[i][j]);
-		} else
+		}
+		else
 #endif
-		    if (next) {
+		if (next) {
 			/* The previous flag set a value to assign */
 			*next = &argv[i][j];
-
 			if (*next == NULL)
 				dropbear_exit("Invalid null argument");
 			next = NULL;
@@ -410,7 +418,7 @@ void cli_getopts(int argc, char **argv) {
 
 #if DROPBEAR_USER_ALGO_LIST
 	/* -c help doesn't need a hostname */
-	parse_ciphers_macs( );
+	parse_ciphers_macs();
 #endif
 
 	if (algo_print_arg) {
@@ -419,10 +427,9 @@ void cli_getopts(int argc, char **argv) {
 	}
 
 	if (host_arg == NULL) { /* missing hostname */
-		printhelp( );
+		printhelp();
 		dropbear_exit("Remote host needs to be provided.");
 	}
-
 	TRACE(("host is: %s", host_arg))
 
 #if DROPBEAR_USE_SSH_CONFIG
@@ -440,7 +447,7 @@ void cli_getopts(int argc, char **argv) {
 	if (username_arg) {
 		m_free(cli_opts.username);
 		cli_opts.username = m_strdup(username_arg);
-	} else if (!cli_opts.username) {
+	} else if(!cli_opts.username) {
 		cli_opts.username = m_strdup(cli_opts.own_user);
 	}
 
@@ -450,12 +457,11 @@ void cli_getopts(int argc, char **argv) {
 	if (i < (unsigned int)argc) {
 		/* Build the command to send */
 		cmdlen = 0;
-
 		for (j = i; j < (unsigned int)argc; j++)
 			cmdlen += strlen(argv[j]) + 1; /* +1 for spaces */
 
 		/* Allocate the space */
-		cli_opts.cmd = (char *)m_malloc(cmdlen);
+		cli_opts.cmd = (char*)m_malloc(cmdlen);
 		cli_opts.cmd[0] = '\0';
 
 		/* Append all the bits */
@@ -477,8 +483,9 @@ void cli_getopts(int argc, char **argv) {
 #endif
 
 	if (cli_opts.bind_arg) {
-		if (split_address_port(cli_opts.bind_arg, &cli_opts.bind_address, &cli_opts.bind_port) ==
-		    DROPBEAR_FAILURE) {
+		if (split_address_port(cli_opts.bind_arg,
+			&cli_opts.bind_address, &cli_opts.bind_port)
+				== DROPBEAR_FAILURE) {
 			dropbear_exit("Bad -b argument");
 		}
 	}
@@ -498,41 +505,35 @@ void cli_getopts(int argc, char **argv) {
 		}
 	}
 
-	if (cli_opts.backgrounded && cli_opts.cmd == NULL && cli_opts.no_cmd == 0) {
+	if (cli_opts.backgrounded && cli_opts.cmd == NULL
+			&& cli_opts.no_cmd == 0) {
 		dropbear_exit("Command required for -f");
 	}
 
 	if (recv_window_arg) {
 		parse_recv_window(recv_window_arg);
 	}
-
 	if (cli_opts.keepalive_arg) {
 		unsigned int val;
-
 		if (m_str_to_uint(cli_opts.keepalive_arg, &val) == DROPBEAR_FAILURE) {
 			dropbear_exit("Bad keepalive '%s'", cli_opts.keepalive_arg);
 		}
-
 		opts.keepalive_secs = val;
 	}
 
 	if (idle_timeout_arg) {
 		unsigned int val;
-
 		if (m_str_to_uint(idle_timeout_arg, &val) == DROPBEAR_FAILURE) {
 			dropbear_exit("Bad idle_timeout '%s'", idle_timeout_arg);
 		}
-
 		opts.idle_timeout_secs = val;
 	}
 
 	if (max_duration_arg) {
 		unsigned int val;
-
 		if (m_str_to_uint(max_duration_arg, &val) == DROPBEAR_FAILURE) {
 			dropbear_exit("Bad max_duration '%s'", max_duration_arg);
 		}
-
 		opts.max_duration_secs = val;
 	}
 
@@ -561,21 +562,19 @@ void cli_getopts(int argc, char **argv) {
 }
 
 #if DROPBEAR_CLI_PUBKEY_AUTH
-void loadidentityfile(const char *filename, int warnfail) {
+void loadidentityfile(const char* filename, int warnfail) {
 	sign_key *key;
 	enum signkey_type keytype;
 
 	char *id_key_path = expand_homedir_path(filename);
 	TRACE(("loadidentityfile %s", id_key_path))
 
-	key = new_sign_key( );
+	key = new_sign_key();
 	keytype = DROPBEAR_SIGNKEY_ANY;
-
-	if (readhostkey(id_key_path, key, &keytype) != DROPBEAR_SUCCESS) {
+	if ( readhostkey(id_key_path, key, &keytype) != DROPBEAR_SUCCESS ) {
 		if (warnfail) {
 			dropbear_log(LOG_WARNING, "Failed loading keyfile '%s'\n", id_key_path);
 		}
-
 		sign_key_free(key);
 		m_free(id_key_path);
 	} else {
@@ -591,7 +590,7 @@ void loadidentityfile(const char *filename, int warnfail) {
 
 /* Fill out -i, -y, -W options that make sense for all
  * the intermediate processes */
-static char **multihop_args(const char *argv0, const char *prior_hops) {
+static char** multihop_args(const char* argv0, const char* prior_hops) {
 	/* null terminated array */
 	char **args = NULL;
 	size_t max_args = 16, pos = 0, len;
@@ -600,13 +599,14 @@ static char **multihop_args(const char *argv0, const char *prior_hops) {
 #endif
 
 #if DROPBEAR_CLI_PUBKEY_AUTH
-	for (iter = cli_opts.privkeys->first; iter; iter = iter->next) {
+	for (iter = cli_opts.privkeys->first; iter; iter = iter->next)
+	{
 		/* "-i file" for each */
 		max_args += 2;
 	}
 #endif
 
-	args = m_malloc(sizeof(char *) * max_args);
+	args = m_malloc(sizeof(char*) * max_args);
 	pos = 0;
 
 	args[pos] = m_strdup(argv0);
@@ -659,8 +659,9 @@ static char **multihop_args(const char *argv0, const char *prior_hops) {
 	}
 
 #if DROPBEAR_CLI_PUBKEY_AUTH
-	for (iter = cli_opts.privkeys->first; iter; iter = iter->next) {
-		sign_key *key = (sign_key *)iter->item;
+	for (iter = cli_opts.privkeys->first; iter; iter = iter->next)
+	{
+		sign_key * key = (sign_key*)iter->item;
 		args[pos] = m_strdup("-i");
 		pos++;
 		args[pos] = m_strdup(key->filename);
@@ -698,7 +699,7 @@ static char **multihop_args(const char *argv0, const char *prior_hops) {
  *
  * Ports for hosts can be specified as host/port.
  */
-static void parse_multihop_hostname(const char *orighostarg, const char *argv0) {
+static void parse_multihop_hostname(const char* orighostarg, const char* argv0) {
 	char *userhostarg = NULL;
 	char *hostbuf = NULL;
 	char *last_hop = NULL;
@@ -709,25 +710,24 @@ static void parse_multihop_hostname(const char *orighostarg, const char *argv0) 
 	 * for our multihop syntax, so we suture it back together.
 	 * This will break usernames that have both '@' and ',' in them,
 	 * though that should be fairly uncommon. */
-	if (cli_opts.username && strchr(cli_opts.username, ',') && strchr(cli_opts.username, '@')) {
+	if (cli_opts.username
+			&& strchr(cli_opts.username, ',')
+			&& strchr(cli_opts.username, '@')) {
 		unsigned int len = strlen(orighostarg) + strlen(cli_opts.username) + 2;
 		hostbuf = m_malloc(len);
 		m_snprintf(hostbuf, len, "%s@%s", cli_opts.username, orighostarg);
 	} else {
 		hostbuf = m_strdup(orighostarg);
 	}
-
 	userhostarg = hostbuf;
 
 	/* Split off any last hostname and use that as remotehost/remoteport.
 	 * That is used for authorized_keys checking etc */
 	last_hop = strrchr(userhostarg, ',');
-
 	if (last_hop) {
 		if (last_hop == userhostarg) {
 			dropbear_exit("Bad multi-hop hostnames");
 		}
-
 		*last_hop = '\0';
 		last_hop++;
 		prior_hops = userhostarg;
@@ -757,15 +757,14 @@ static void parse_multihop_hostname(const char *orighostarg, const char *argv0) 
 #endif /* DROPBEAR_CLI_MULTIHOP */
 
 /* Parses a [user@]hostname[/port] argument. */
-static void parse_hostname(const char *orighostarg) {
+static void parse_hostname(const char* orighostarg) {
 	char *userhostarg = NULL;
 	char *port = NULL;
-	char *remotehost = NULL;
+	char* remotehost = NULL;
 
 	userhostarg = m_strdup(orighostarg);
 
 	remotehost = strchr(userhostarg, '@');
-
 	if (remotehost == NULL) {
 		/* no username portion, the cli-auth.c code can figure the
 		 * local user's name */
@@ -777,15 +776,13 @@ static void parse_hostname(const char *orighostarg) {
 	}
 
 	port = strchr(remotehost, '^');
-
-	if (!port) {
+	if (!port)  {
 		/* legacy separator */
 		port = strchr(remotehost, '/');
 	}
-
 	if (port) {
 		*port = '\0';
-		cli_opts.remoteport = m_strdup(port + 1);
+		cli_opts.remoteport = m_strdup(port+1);
 	}
 
 	if (remotehost[0] == '\0') {
@@ -795,23 +792,20 @@ static void parse_hostname(const char *orighostarg) {
 	if (!cli_opts.remotehostfixed) {
 		cli_opts.remotehost = m_strdup(remotehost);
 	}
-
 	m_free(userhostarg);
 }
 
 #if DROPBEAR_CLI_NETCAT
-static void add_netcat(const char *origstr) {
+static void add_netcat(const char* origstr) {
 	char *portstr = NULL;
 
-	char *str = m_strdup(origstr);
+	char * str = m_strdup(origstr);
 
 	portstr = strchr(str, ':');
-
 	if (portstr == NULL) {
 		TRACE(("No netcat port"))
 		goto fail;
 	}
-
 	*portstr = '\0';
 	portstr++;
 
@@ -838,33 +832,34 @@ fail:
 }
 #endif
 
-static void fill_own_user( ) {
+static void fill_own_user() {
 	uid_t uid;
 	struct passwd *pw = NULL;
 
-	uid = getuid( );
+	uid = getuid();
 
 	pw = getpwuid(uid);
-
 	if (pw && pw->pw_name != NULL) {
 		cli_opts.own_user = m_strdup(pw->pw_name);
 	} else {
 		dropbear_log(LOG_INFO, "Warning: failed to identify current user. Trying anyway.");
 		cli_opts.own_user = m_strdup("unknown");
 	}
+
 }
 
 #if DROPBEAR_CLI_ANYTCPFWD
 /* Turn a "[listenaddr:]listenport:remoteaddr:remoteport" string into into a forwarding
  * set, and add it to the forwarding list */
-static void addforward(const char *origstr, m_list *fwdlist) {
+static void addforward(const char* origstr, m_list *fwdlist) {
+
 	char *part1 = NULL, *part2 = NULL, *part3 = NULL, *part4 = NULL;
-	char *listenaddr = NULL;
-	char *listenport = NULL;
-	char *connectaddr = NULL;
-	char *connectport = NULL;
-	struct TCPFwdEntry *newfwd = NULL;
-	char *str = NULL;
+	char * listenaddr = NULL;
+	char * listenport = NULL;
+	char * connectaddr = NULL;
+	char * connectport = NULL;
+	struct TCPFwdEntry* newfwd = NULL;
+	char * str = NULL;
 
 	TRACE(("enter addforward"))
 
@@ -875,27 +870,22 @@ static void addforward(const char *origstr, m_list *fwdlist) {
 	part1 = str;
 
 	part2 = strchr(str, ':');
-
 	if (part2 == NULL) {
 		TRACE(("part2 == NULL"))
 		goto fail;
 	}
-
 	*part2 = '\0';
 	part2++;
 
 	part3 = strchr(part2, ':');
-
 	if (part3 == NULL) {
 		TRACE(("part3 == NULL"))
 		goto fail;
 	}
-
 	*part3 = '\0';
 	part3++;
 
 	part4 = strchr(part3, ':');
-
 	if (part4) {
 		*part4 = '\0';
 		part4++;
@@ -954,7 +944,7 @@ badport:
 }
 #endif
 
-static int match_extendedopt(const char **strptr, const char *optname) {
+static int match_extendedopt(const char** strptr, const char *optname) {
 	int seen_eq = 0;
 	int optlen = strlen(optname);
 	const char *str = *strptr;
@@ -973,11 +963,10 @@ static int match_extendedopt(const char **strptr, const char *optname) {
 		if (*str == '=') {
 			seen_eq = 1;
 		}
-
 		++str;
 	}
 
-	if (str - *strptr == optlen) {
+	if (str-*strptr == optlen) {
 		/* matched just a prefix of optname */
 		return DROPBEAR_FAILURE;
 	}
@@ -987,47 +976,52 @@ static int match_extendedopt(const char **strptr, const char *optname) {
 }
 
 static int parse_flag_value(const char *value) {
-	if (strcmp(value, "yes") == 0 || strcmp(value, "y") == 0 || strcmp(value, "true") == 0) {
+	if (strcmp(value, "yes") == 0
+		|| strcmp(value, "y") == 0
+		|| strcmp(value, "true") == 0
+		) {
 		return 1;
-	} else if (strcmp(value, "no") == 0 || strcmp(value, "n") == 0 || strcmp(value, "false") == 0) {
+	} else if (strcmp(value, "no") == 0
+		|| strcmp(value, "n") == 0
+		|| strcmp(value, "false") == 0) {
 		return 0;
 	}
 
 	dropbear_exit("Bad yes/no argument '%s'", value);
 }
 
-static void add_extendedopt(const char *origstr) {
+static void add_extendedopt(const char* origstr) {
 	const char *optstr = origstr;
 
 	if (strcmp(origstr, "help") == 0) {
 		dropbear_log(LOG_INFO, "Available options:\n"
-		                       "\tBatchMode\n"
-		                       "\tBindAddress\n"
+			"\tBatchMode\n"
+			"\tBindAddress\n"
 #ifndef DISABLE_ZLIB
-		                       "\tCompression\n"
+			"\tCompression\n"
 #endif
-		                       "\tDisableTrivialAuth\n"
+			"\tDisableTrivialAuth\n"
 #if DROPBEAR_CLI_ANYTCPFWD
-		                       "\tExitOnForwardFailure\n"
+			"\tExitOnForwardFailure\n"
 #endif
 #if DROPBEAR_CLI_AGENTFWD
-		                       "\tForwardAgent\n"
+			"\tForwardAgent\n"
 #endif
 #if DROPBEAR_CLI_LOCALTCPFWD
-		                       "\tGatewayPorts\n"
+			"\tGatewayPorts\n"
 #endif
 #if DROPBEAR_CLI_PUBKEY_AUTH
-		                       "\tIdentityFile\n"
+			"\tIdentityFile\n"
 #endif
-		                       "\tPasswordAuthentication\n"
-		                       "\tPort\n"
+			"\tPasswordAuthentication\n"
+			"\tPort\n"
 #if DROPBEAR_CLI_PROXYCMD
-		                       "\tProxyCommand\n"
+			"\tProxyCommand\n"
 #endif
-		                       "\tServerAliveInterval\n"
-		                       "\tStrictHostKeyChecking\n"
+			"\tServerAliveInterval\n"
+			"\tStrictHostKeyChecking\n"
 #ifndef DISABLE_SYSLOG
-		                       "\tUseSyslog\n"
+			"\tUseSyslog\n"
 #endif
 		);
 		exit(EXIT_SUCCESS);
@@ -1125,7 +1119,6 @@ static void add_extendedopt(const char *origstr) {
 			/* the default */
 		} else {
 			int opt = parse_flag_value(optstr);
-
 			if (opt) {
 				/* "yes" means entry must already exist in
 				 * known_hosts for success. */
@@ -1135,7 +1128,6 @@ static void add_extendedopt(const char *origstr) {
 				cli_opts.no_hostkey_check = 1;
 			}
 		}
-
 		return;
 	}
 
@@ -1150,21 +1142,19 @@ static void add_extendedopt(const char *origstr) {
 }
 
 #if DROPBEAR_USE_SSH_CONFIG
-static void apply_config_settings(const char *cli_host_arg) {
-	const char *is_multi_hop_host_target = strchr(cli_host_arg, ',');
-
+static void apply_config_settings(const char* cli_host_arg) {
+	const char* is_multi_hop_host_target = strchr(cli_host_arg, ',');
 	if (!is_multi_hop_host_target) {
-		char *config_path = expand_homedir_path(DROPBEAR_DEFAULT_SSH_CONFIG);
-		FILE *f;
-
+		char* config_path = expand_homedir_path(DROPBEAR_DEFAULT_SSH_CONFIG);
+		FILE* f;
 		if ((f = fopen(config_path, "r")) == NULL) {
 			DEBUG1(("Configuration file '%.200s' not found.", config_path));
-		} else {
+		}
+		else {
 			parse_hostname(cli_host_arg); /* Needed as key into the config. */
 			read_config_file(config_path, f, &cli_opts);
 			fclose(f);
 		}
-
 		m_free(config_path);
 	}
 }

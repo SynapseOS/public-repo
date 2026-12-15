@@ -33,8 +33,10 @@
 #include "dbhelpers.h"
 
 typedef struct runopts {
+
 	int disable_ip_tos;
-#if DROPBEAR_SVR_REMOTETCPFWD || DROPBEAR_CLI_LOCALTCPFWD || DROPBEAR_CLI_REMOTETCPFWD
+#if DROPBEAR_SVR_REMOTETCPFWD || DROPBEAR_CLI_LOCALTCPFWD \
+    || DROPBEAR_CLI_REMOTETCPFWD
 	int listen_fwd_all;
 #endif
 	unsigned int recv_window;
@@ -57,12 +59,14 @@ typedef struct runopts {
 
 extern runopts opts;
 
-int readhostkey(const char *filename, sign_key *hostkey, enum signkey_type *type);
+int readhostkey(const char * filename, sign_key * hostkey,
+	enum signkey_type *type);
 void load_all_hostkeys(void);
 void disable_sig_except(enum signature_type sig_type);
 
 typedef struct svr_runopts {
-	char *bannerfile;
+
+	char * bannerfile;
 
 	int forkbg;
 
@@ -117,20 +121,13 @@ typedef struct svr_runopts {
 	char *hostkey_files[MAX_HOSTKEYS];
 	int num_hostkey_files;
 
-	buffer *banner;
-	char *pidfile;
+	buffer * banner;
+	char * pidfile;
 
-	char *authorized_keys_dir;
+	char * authorized_keys_dir;
 
-	char *forced_command;
-	char *interface;
-
-#if DROPBEAR_PLUGIN
-	/* malloced */
-	char *pubkey_plugin;
-	/* points into pubkey_plugin */
-	char *pubkey_plugin_options;
-#endif
+	char * forced_command;
+	char* interface;
 
 	int pass_on_env;
 
@@ -138,7 +135,7 @@ typedef struct svr_runopts {
 
 extern svr_runopts svr_opts;
 
-void svr_getopts(int argc, char **argv);
+void svr_getopts(int argc, char ** argv);
 void loadhostkeys(void);
 
 typedef struct cli_runopts {
@@ -174,10 +171,10 @@ typedef struct cli_runopts {
 	/* -o BatchMode=yes, suppress interactive questions */
 	int batch_mode;
 #if DROPBEAR_CLI_REMOTETCPFWD
-	m_list *remotefwds;
+	m_list * remotefwds;
 #endif
 #if DROPBEAR_CLI_LOCALTCPFWD
-	m_list *localfwds;
+	m_list * localfwds;
 #endif
 #if DROPBEAR_CLI_AGENTFWD
 	int agent_fwd;
@@ -206,23 +203,24 @@ typedef struct cli_runopts {
 } cli_runopts;
 
 extern cli_runopts cli_opts;
-void cli_getopts(int argc, char **argv);
+void cli_getopts(int argc, char ** argv);
 
 #if DROPBEAR_USER_ALGO_LIST
 void parse_ciphers_macs(void);
 #endif
-void print_algos(const char *algo) ATTRIB_NORETURN;
+void print_algos(const char* algo) ATTRIB_NORETURN;
 
 void print_version(void);
-void parse_recv_window(const char *recv_window_arg);
-int split_address_port(const char *spec, char **first, char **second);
+void parse_recv_window(const char* recv_window_arg);
+int split_address_port(const char* spec, char **first, char ** second);
 
 #if DROPBEAR_CLI_PUBKEY_AUTH
-void loadidentityfile(const char *filename, int warnfail);
+void loadidentityfile(const char* filename, int warnfail);
 #endif
 
 #if DROPBEAR_USE_SSH_CONFIG
-void read_config_file(char *filename, FILE *config_file, cli_runopts *options);
+void read_config_file(char* filename, FILE* config_file, cli_runopts* options);
 #endif
+
 
 #endif /* DROPBEAR_RUNOPTS_H_ */

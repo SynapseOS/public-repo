@@ -1,19 +1,19 @@
 /*
  * Dropbear - a SSH2 server
- * 
+ *
  * Copyright (c) 2002,2003 Matt Johnston
  * All rights reserved.
- * 
+ *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
  * of this software and associated documentation files (the "Software"), to deal
  * in the Software without restriction, including without limitation the rights
  * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
  * copies of the Software, and to permit persons to whom the Software is
  * furnished to do so, subject to the following conditions:
- * 
+ *
  * The above copyright notice and this permission notice shall be included in
  * all copies or substantial portions of the Software.
- * 
+ *
  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
  * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
  * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
@@ -38,14 +38,11 @@
 #include "chansession.h"
 #include "dbutil.h"
 #include "netio.h"
-#if DROPBEAR_PLUGIN
-#include "pubkeyapi.h"
-#endif
 #include "gcm.h"
 #include "chachapoly.h"
 
 void common_session_init(int sock_in, int sock_out);
-void session_loop(void (*loophandler)(void)) ATTRIB_NORETURN;
+void session_loop(void(*loophandler)(void)) ATTRIB_NORETURN;
 void session_cleanup(void);
 void send_session_identification(void);
 void send_msg_ignore(void);
@@ -53,20 +50,19 @@ void ignore_recv_response(void);
 
 void update_channel_prio(void);
 
-const char *get_user_shell(void);
-void fill_passwd(const char *username);
+const char* get_user_shell(void);
+void fill_passwd(const char* username);
 
 /* Server */
 void svr_session(int sock, int childpipe) ATTRIB_NORETURN;
-void svr_dropbear_exit(int exitcode, const char *format, va_list param) ATTRIB_NORETURN;
-void svr_dropbear_log(int priority, const char *format, va_list param);
+void svr_dropbear_exit(int exitcode, const char* format, va_list param) ATTRIB_NORETURN;
+void svr_dropbear_log(int priority, const char* format, va_list param);
 
 /* Client */
-void cli_session(int sock_in, int sock_out, struct dropbear_progress_connection *progress,
-                 pid_t proxy_cmd_pid) ATTRIB_NORETURN;
-void cli_connected(int result, int sock, void *userdata, const char *errstring);
-void cli_dropbear_exit(int exitcode, const char *format, va_list param) ATTRIB_NORETURN;
-void cli_dropbear_log(int priority, const char *format, va_list param);
+void cli_session(int sock_in, int sock_out, struct dropbear_progress_connection *progress, pid_t proxy_cmd_pid) ATTRIB_NORETURN;
+void cli_connected(int result, int sock, void* userdata, const char *errstring);
+void cli_dropbear_exit(int exitcode, const char* format, va_list param) ATTRIB_NORETURN;
+void cli_dropbear_log(int priority, const char* format, va_list param);
 void kill_proxy_command(void);
 
 /* crypto parameters that are stored individually for transmit and receive */
@@ -94,12 +90,12 @@ struct key_context_directional {
 		dropbear_chachapoly_state chachapoly;
 #endif
 	} cipher_state;
-
 	unsigned char mackey[MAX_MAC_LEN];
 	int valid;
 };
 
 struct key_context {
+
 	struct key_context_directional recv;
 	struct key_context_directional trans;
 
@@ -109,13 +105,13 @@ struct key_context {
 };
 
 struct packetlist;
-
 struct packetlist {
 	struct packetlist *next;
-	buffer *payload;
+	buffer * payload;
 };
 
 struct sshsession {
+
 	/* Is it a client or server? */
 	unsigned char isserver;
 
@@ -134,6 +130,7 @@ struct sshsession {
 
 	int maxfd; /* the maximum file descriptor to check with select() */
 
+
 	/* Packet buffers/values etc */
 	buffer *writepayload; /* Unencrypted payload to write - this is used
 							 throughout the code, as handlers fill out this
@@ -141,7 +138,7 @@ struct sshsession {
 	struct Queue writequeue; /* A queue of encrypted packets to send */
 	unsigned int writequeue_len; /* Number of bytes pending to send in writequeue */
 	buffer *readbuf; /* From the wire, decrypted in-place */
-	buffer *payload; /* Post-decompression, the actual SSH packet. 
+	buffer *payload; /* Post-decompression, the actual SSH packet.
 						May have extra data at the beginning, will be
 						passed to packet processing functions positioned past
 						that, see payload_beginning */
@@ -149,13 +146,13 @@ struct sshsession {
 	unsigned int transseq, recvseq; /* Sequence IDs */
 
 	/* Packet-handling flags */
-	const packettype *packettypes; /* Packet handler mappings for this
+	const packettype * packettypes; /* Packet handler mappings for this
 										session, see process-packet.c */
 
 	unsigned dataallowed : 1; /* whether we can send data packets or we are in
 								 the middle of a KEX or something */
 
-	unsigned char requirenext; /* byte indicating what packets we require next, 
+	unsigned char requirenext; /* byte indicating what packets we require next,
 									 or 0x00 for any.  */
 
 	unsigned char ignorenext; /* whether to ignore the next packet,
@@ -178,6 +175,7 @@ struct sshsession {
 								idle timeout purposes so ignores SSH_MSG_IGNORE
 								or responses to keepalives. Not real-world clock */
 
+
 	/* KEX/encryption related */
 	struct KEXState kexstate;
 	struct key_context *keys;
@@ -185,13 +183,13 @@ struct sshsession {
 	buffer *session_id; /* this is the hash from the first kex */
 	/* The below are used temporarily during kex, are freed after use */
 	/* Either dh_K or dh_K_bytes is set, depending on kex type */
-	mp_int *dh_K; /* SSH_MSG_KEXDH_REPLY and sending SSH_MSH_NEWKEYS */
+	mp_int * dh_K; /* SSH_MSG_KEXDH_REPLY and sending SSH_MSH_NEWKEYS */
 	/* dh_K_bytes holds a SSH string, including length prefix */
-	buffer *dh_K_bytes; /* SSH_MSG_KEXDH_REPLY and sending SSH_MSH_NEWKEYS */
+	buffer * dh_K_bytes; /* SSH_MSG_KEXDH_REPLY and sending SSH_MSH_NEWKEYS */
 
 	buffer *hash; /* the session hash */
-	buffer *kexhashbuf; /* session hash buffer calculated from various packets*/
-	buffer *transkexinit; /* the kexinit packet we send should be kept so we
+	buffer* kexhashbuf; /* session hash buffer calculated from various packets*/
+	buffer* transkexinit; /* the kexinit packet we send should be kept so we
 							 can add it to the hash when generating keys */
 
 	/* Enables/disables compression */
@@ -206,17 +204,17 @@ struct sshsession {
 	struct packetlist *reply_queue_head, *reply_queue_tail;
 	size_t reply_queue_len;
 
-	void (*remoteclosed)(void); /* A callback to handle closure of the
+	void(*remoteclosed)(void); /* A callback to handle closure of the
 									  remote connection */
 
-	void (*extra_session_cleanup)(void); /* client or server specific cleanup */
-	void (*send_kex_first_guess)(void);
+	void(*extra_session_cleanup)(void); /* client or server specific cleanup */
+	void(*send_kex_first_guess)(void);
 
 	struct AuthState authstate; /* Common amongst client and server, since most
 								   struct elements are common */
 
 	/* Channel related */
-	struct Channel **channels; /* these pointers may be null */
+	struct Channel ** channels; /* these pointers may be null */
 	unsigned int chansize; /* the number of Channel*s allocated for channels */
 	unsigned int chancount; /* the number of Channel*s in use */
 	const struct ChanType **chantypes; /* The valid channel types */
@@ -225,7 +223,7 @@ struct sshsession {
 	enum dropbear_prio socket_prio;
 
 	/* TCP forwarding - where manage listeners */
-	struct Listener **listeners;
+	struct Listener ** listeners;
 	unsigned int listensize;
 
 	/* Whether to allow binding to privileged ports (<1024). This doesn't
@@ -236,18 +234,15 @@ struct sshsession {
 	volatile int exitflag;
 	/* set once the ses structure (and cli_ses/svr_ses) have been populated to their initial state */
 	int init_done;
-
-#if DROPBEAR_PLUGIN
-	struct PluginSession *plugin_session;
-#endif
 };
 
 struct serversession {
+
 	/* Server specific options */
 	int childpipe; /* kept open until we successfully authenticate */
 	/* userauth */
 
-	struct ChildPid *childpids; /* array of mappings childpid<->channel */
+	struct ChildPid * childpids; /* array of mappings childpid<->channel */
 	unsigned int childpidsize;
 
 	/* Used to avoid a race in the exit returncode handling - see
@@ -255,21 +250,13 @@ struct serversession {
 	struct exitinfo lastexit;
 
 	/* The numeric address they connected from, used for logging */
-	char *addrstring;
+	char * addrstring;
 
 	/* The resolved remote address, used for lastlog etc */
 	char *remotehost;
 
 #if DROPBEAR_VFORK
 	pid_t server_pid;
-#endif
-
-#if DROPBEAR_PLUGIN
-	/* The shared library handle */
-	void *plugin_handle;
-
-	/* The instance created by the plugin_new function */
-	struct PluginInstance *plugin_instance;
 #endif
 
 #if DROPBEAR_SVR_DROP_PRIVS
@@ -279,7 +266,12 @@ struct serversession {
 #endif
 };
 
-typedef enum { KEX_NOTHING, KEXINIT_RCVD, KEXDH_INIT_SENT, KEXDONE } cli_kex_state;
+typedef enum {
+	KEX_NOTHING,
+	KEXINIT_RCVD,
+	KEXDH_INIT_SENT,
+	KEXDONE
+} cli_kex_state;
 
 typedef enum {
 	STATE_NOTHING,
@@ -291,6 +283,7 @@ typedef enum {
 } cli_state;
 
 struct clientsession {
+
 	struct kex_dh_param *dh_param;
 	struct kex_ecdh_param *ecdh_param;
 	struct kex_curve25519_param *curve25519_param;
@@ -320,7 +313,7 @@ struct clientsession {
 #if DROPBEAR_CLI_INTERACT_AUTH
 	int auth_interact_failed; /* flag whether interactive auth can still
 								 be used */
-	int interact_request_received; /* flag whether we've received an 
+	int interact_request_received; /* flag whether we've received an
 									  info request from the server for
 									  interactive auth.*/
 #endif

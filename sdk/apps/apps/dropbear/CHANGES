@@ -1,3 +1,105 @@
+2026.95 - 9 December 2026
+
+Note >> for compatibility/configuration changes
+
+- Security: Fix network-visible timing variation in ecdsa signing
+  that could expose private keys. Number of signatures required:
+  P-256   64-bit  ~1.3M-2.0M
+  P-256   32-bit  ~1300-2000
+  P-384   64-bit  ~335M-420M
+  P-384   32-bit  ~26M-31M
+  P-521   64-bit  ~3e13
+  P-521   32-bit  ~5M-6M
+  (varies with 32/64 bit platforms)
+
+  The majority of the fix is in libtomcrypt. Builds with non-bundled
+  libtomcrypt require a patched/updated libtomcrypt system library.
+
+  Thanks to Lukas Gerlach for the report and advice.
+  Tracked as CVE-2026-146431
+
+- >> dropbearkey: default to ecdsa p384 rather than ed25519.
+  dropbear -R will also use p384 as the default ecdsa curve.
+  From Matt Johnston and Youfu Zhang
+
+- >> dbclient: prefer ecdh p384 and p521 key exchange ahead of
+  ecdh p256 or curve25519. Recent advice seems to be that 256 bit
+  elliptic curves are insecure to some extent. For key derivation
+  Dropbear will already use hybrid PQC algorithms when peers
+  support that.
+
+- Security: Fix out of bounds read with trailing comma in -m or -c.
+  There might be circumstances where untrusted arguments are passed
+  to -m or -c, the behaviour is unknown.
+  Patch from vantablack-core
+
+- Fix checking permissions of authorized_keys file.
+  A regression in 2025.87 meant Dropbear would only check parent
+  directories, not the file itself. This is only an additional
+  safety check - writable authorized_keys would usually indicate
+  a wider problem already.
+  Reported by Kanishka De Silva and Sami Mirov
+
+- >> Security: Disable unix stream forwards with authorized_keys "permitopen",
+  "restrict", or "no-port-forwarding" restrictions. Those are usually
+  intended for TCP forwards. OpenSSH's authorized_keys handling
+  disables those for streams, Dropbear should match it.
+  Reported by Rizwan Bedekar
+
+- Allow '--' in commandline options to finish argument processing.
+  Patch from edcsnt
+
+- Fix truncated ipv6 ports in log messages, regression in 2026.94
+  Patch from vantablack-core
+
+- Fix assert failure with DROPBEAR_RSA_SHA1=0 when a peer tries a ssh-rsa
+  signature. Instead it should just reject the auth attempt.
+  Patch from Alexander Sverdlin
+
+- Improve validation of ecc keys. Patch from Youfu Zhang
+
+- Improve validation of ml-kem keys. Patch from György Bolyki
+
+- Fix build time check that was meant to prevent building
+  with DROPBEAR_SVR_REMOTESTREAMFWD and without dropping privileges.
+  Reported by Jaish Smael
+
+- Automatically disable DROPBEAR_SVR_DROP_PRIVS and stream forwarding
+  for non-Linux platforms where it isn't supported.
+  Suggested by Eduardo Mozart de Oliveira
+
+- Report a better message for accounts with no allowed password.
+  Patch from Seo Suchan
+
+- >> Remove plugin support, it wasn't widely used.
+
+- Security: scp: The fix in 2026.94 to clear setuid/setgid bits
+  on received files was incomplete.
+
+- Security: Fix escaping terminal control codes in scp
+
+- Security: Fix error messages sent by a scp peer
+  Patch from vantablack-core
+
+- Disable TCP fastopen in the server by default. It was intended that
+  dbclient could use it to save a round trip, but some firewalls block it.
+
+- Fix cancelling unix stream forwards.
+  Patch from vantablack-core
+
+- Fix a memory leak for failed pty requests
+  Patch from vantablack-core
+
+- Fix heap overflow in getusershell(). This would occur parsing /etc/shells
+  which is root owned.
+  Patch from vantablack-core
+
+- Don't allow max-packet=0 from by peers.
+  Dropbear would spin without network progress.
+
+- Update to autoconf 2.72
+
+
 2026.94 - 23 July 2026
 
 Note >> for compatibility/configuration changes
@@ -658,7 +760,7 @@ Features and Changes:
   giving successful authentication (without presenting any password/pubkey prompt).
   This avoids a UI confusion issue where it may appear that the user is accepting
   a SSH agent prompt from their local machine, but are actually accepting a prompt
-  sent immediately by the remote server. 
+  sent immediately by the remote server.
   CVE-2021-36369 though the description there is a bit confused. It only applies
   to Dropbear as a client.
   Thanks to Manfred Kaiser from Austrian MilCERT
@@ -735,9 +837,9 @@ Infrastructure:
 
 2020.81 - 29 October 2020
 
-- Fix regression in 2020.79 which prevented connecting with some SSH 
-  implementations. Increase MAX_PROPOSED_ALGO to 50, and print a log 
-  message if the limit is hit. This fixes interoperability with sshj 
+- Fix regression in 2020.79 which prevented connecting with some SSH
+  implementations. Increase MAX_PROPOSED_ALGO to 50, and print a log
+  message if the limit is hit. This fixes interoperability with sshj
   library (used by PyCharm), and GoAnywhere.
   Reported by Pirmin Walthert and Piotr Jurkiewicz
 
@@ -747,14 +849,14 @@ Infrastructure:
 
 - Fix null pointer dereference crash, found by OSS Fuzz
 
-- libtommath now uses the same random source as Dropbear (in 2020.79 
+- libtommath now uses the same random source as Dropbear (in 2020.79
   and 2020.80 used getrandom() separately)
 
 - Some fuzzing improvements, start of a dbclient fuzzer
 
 2020.80 - 26 June 2020
 
-- Don't block authorized_keys logins with no-X11-forwarding or no-agent-forwarding 
+- Don't block authorized_keys logins with no-X11-forwarding or no-agent-forwarding
   restrictions when X11 or agent forwarding are disabled at compile time.
   This is more of a problem now X11 is disabled by default, reported by Guilhem Moulin
 
@@ -782,12 +884,12 @@ Infrastructure:
 
 - Use getrandom() call on Linux to ensure sufficient entropy has been gathered at startup.
   Dropbear now avoids reading from the random source at startup, instead waiting until
-  the first connection. It is possible that some platforms were running without enough 
+  the first connection. It is possible that some platforms were running without enough
   entropy previously, those could potentially block at first boot generating host keys.
   The dropbear "-R" option is one way to avoid that.
 
 - Upgrade libtomcrypt to 1.18.2 and libtommath to 1.2.0, many thanks to Steffen Jaeckel for
-  updating Dropbear to use the current API. Dropbear's configure script will check 
+  updating Dropbear to use the current API. Dropbear's configure script will check
   for sufficient system library versions, otherwise using the bundled versions.
 
 - CBC ciphers, 3DES, hmac-sha1-96, and x11 forwarding are now disabled by default.
@@ -825,20 +927,20 @@ Infrastructure:
 
 - Fix dbclient regression in 2019.77. After exiting the terminal would be left
   in a bad state. Reported by Ryan Woodsmall
-  
+
 2019.77 - 23 March 2019
 
 - Fix server -R option with ECDSA - only advertise one key size which will be accepted.
   Reported by Peter Krefting, 2018.76 regression.
 
-- Fix server regression in 2018.76 where multiple client -R forwards were all forwarded 
+- Fix server regression in 2018.76 where multiple client -R forwards were all forwarded
   to the first destination. Reported by Iddo Samet.
 
-- Make failure delay more consistent to avoid revealing valid usernames, set server password 
+- Make failure delay more consistent to avoid revealing valid usernames, set server password
   limit of 100 characters. Problem reported by usd responsible disclosure team
 
 - Change handling of failed authentication to avoid disclosing valid usernames,
-  CVE-2018-15599. 
+  CVE-2018-15599.
 
 - Fix dbclient to reliably return the exit code from the remote server.
   Reported by W. Mike Petullo
@@ -849,7 +951,7 @@ Infrastructure:
 
 - Merged fuzzing code, see FUZZER-NOTES.md
 
-- Add a DROPBEAR_SVR_MULTIUSER=0 compile option to run on 
+- Add a DROPBEAR_SVR_MULTIUSER=0 compile option to run on
   single-user Linux kernels (CONFIG_MULTIUSER disabled). From Patrick Stewart
 
 - Increase allowed username to 100 characters, reported by W. Mike Petullo
@@ -893,7 +995,7 @@ Infrastructure:
   Spectre patch from Loganaden Velvindron
 
 - "dropbear -r" option for hostkeys no longer attempts to load the default
-  hostkey paths as well. If desired these can be specified manually. 
+  hostkey paths as well. If desired these can be specified manually.
   Patch from CamVan Nguyen
 
 - group1-sha1 key exchange is disabled in the server by default since
@@ -901,7 +1003,7 @@ Infrastructure:
 
 - twofish ciphers are now disabled in the default configuration
 
-- Default generated ECDSA key size is now 256 (rather than 521) 
+- Default generated ECDSA key size is now 256 (rather than 521)
   for better interoperability
 
 - Minimum RSA key length has been increased to 1024 bits
@@ -933,7 +1035,7 @@ Infrastructure:
 
 - Set PAM_RHOST which is needed by modules such as pam_abl
 
-- Improvements to DSS and RSA public key validation, found by OSS-Fuzz. 
+- Improvements to DSS and RSA public key validation, found by OSS-Fuzz.
 
 - Don't exit when an authorized_keys file has malformed entries. Found by OSS-Fuzz
 
@@ -1119,7 +1221,7 @@ Infrastructure:
   warnings.
 
 - Use TCP Fast Open on Linux if available. Saves a round trip at connection
-  to hosts that have previously been connected. 
+  to hosts that have previously been connected.
   Needs a recent Linux kernel and possibly "sysctl -w net.ipv4.tcp_fastopen=3"
   Client side is disabled by default pending further compatibility testing
   with networks and systems.
@@ -1162,7 +1264,7 @@ Infrastructure:
 
 - Default client key path ~/.ssh/id_dropbear
 
-- Prefer stronger algorithms by default, from Fedor Brunner. 
+- Prefer stronger algorithms by default, from Fedor Brunner.
   AES256 over 3DES
   Diffie-hellman group14 over group1
 
@@ -1171,7 +1273,7 @@ Infrastructure:
 - Disable twofish in default options.h
 
 - Enable sha2 HMAC algorithms by default, the code was already required
-  for ECC key exchange. sha1 is the first preference still for performance. 
+  for ECC key exchange. sha1 is the first preference still for performance.
 
 - Fix installing dropbear.8 in a separate build directory, from Like Ma
 
@@ -1183,11 +1285,11 @@ Infrastructure:
 
 2014.66 - Thursday 23 October 2014
 
-- Use the same keepalive handling behaviour as OpenSSH. This will work better 
-  with some SSH implementations that have different behaviour with unknown 
+- Use the same keepalive handling behaviour as OpenSSH. This will work better
+  with some SSH implementations that have different behaviour with unknown
   message types.
 
-- Don't reply with SSH_MSG_UNIMPLEMENTED when we receive a reply to our own 
+- Don't reply with SSH_MSG_UNIMPLEMENTED when we receive a reply to our own
   keepalive message
 
 - Set $SSH_CLIENT to keep bash happy, patch from Ryan Cleere
@@ -1218,7 +1320,7 @@ Infrastructure:
 - Don't exit abruptly if too many outgoing packets are queued for writev(). Patch
   thanks to Ronny Meeus
 
-- The -K keepalive option now behaves more like OpenSSH's "ServerAliveInterval". 
+- The -K keepalive option now behaves more like OpenSSH's "ServerAliveInterval".
   If no response is received after 3 keepalives then the session is terminated. This
   will close connections faster than waiting for a TCP timeout.
 
@@ -1253,7 +1355,7 @@ Infrastructure:
 - Avoid getting stuck in a loop writing huge key files, reported by Bruno
   Thomsen
 
-- Don't link dropbearkey or dropbearconvert to libz or libutil, 
+- Don't link dropbearkey or dropbearconvert to libz or libutil,
   thanks to Nicolas Boos
 
 - Fix linking -lcrypt on systems without /usr/lib, thanks to Nicolas Boos
@@ -1275,7 +1377,7 @@ Infrastructure:
   first public key succeeds. Still not enabled by default, needs more
   compatibility testing with other implementations.
 
-- Fix for port 0 forwarding in the client and port forwarding with Apache MINA SSHD. Thanks to 
+- Fix for port 0 forwarding in the client and port forwarding with Apache MINA SSHD. Thanks to
 
 - Fix for bad system linux/pkt-sched.h header file with older Linux
 kernels, from Steve Dover
@@ -1303,9 +1405,8 @@ kernels, from Steve Dover
   be generated) and ECDH for setting up encryption keys (no intervention
   required). This is significantly faster.
 
-- curve25519-sha256@libssh.org support for setting up encryption keys. This is
-  another elliptic curve mode with less potential of NSA interference in
-  algorithm parameters. curve25519-donna code thanks to Adam Langley
+- curve25519-sha256@libssh.org support for setting up encryption keys.
+  curve25519-donna code thanks to Adam Langley
 
 - -R option to automatically generate hostkeys. This is recommended for
   embedded platforms since it allows the system random number device
@@ -1315,7 +1416,7 @@ kernels, from Steve Dover
 - Compile fixes for old vendor compilers like Tru64 from Daniel Richard G.
 
 - Make authorized_keys handling more robust, don't exit encountering
-  malformed lines. Thanks to Lorin Hochstein and Mark Stillwell 
+  malformed lines. Thanks to Lorin Hochstein and Mark Stillwell
 
 2013.60 - Wednesday 16 October 2013
 
@@ -1329,11 +1430,11 @@ kernels, from Steve Dover
 
 2013.59 - Friday 4 October 2013
 
-- Fix crash from -J command 
+- Fix crash from -J command
   Thanks to Lluís Batlle i Rossell and Arnaud Mouiche for patches
 
 - Avoid reading too much from /proc/net/rt_cache since that causes
-  system slowness. 
+  system slowness.
 
 - Improve EOF handling for half-closed connections
   Thanks to Catalin Patulea
@@ -1342,7 +1443,7 @@ kernels, from Steve Dover
   Patch from Martin Donnelly
 
 - Limit the size of decompressed payloads, avoids memory exhaustion denial
-  of service 
+  of service
   Thanks to Logan Lamb for reporting and investigating it. CVE-2013-4421
   https://hg.ucc.asn.au/dropbear/rev/0bf76f54de6f
 
@@ -1375,7 +1476,7 @@ kernels, from Steve Dover
 2013.57 - Monday 15 April 2013
 
 - Decreased connection setup time particularly with high latency connections,
-  the number of round trips has been reduced for both client and server. 
+  the number of round trips has been reduced for both client and server.
   CPU time hasn't been changed.
 
 - Client will send an initial key exchange guess to save a round trip.
@@ -1390,7 +1491,7 @@ kernels, from Steve Dover
   please let the Dropbear author know if it causes any interoperability
   problems.
 
-- Implement client escape characters ~. (terminate session) and 
+- Implement client escape characters ~. (terminate session) and
   ~^Z (background session)
 
 - Server will more reliably clean up utmp when connection is closed, reported by
@@ -1427,7 +1528,7 @@ though probably will be soon
 
 - Added hmac-sha2-256 and hmac-sha2-512 support (off by default, use options.h)
 
-- Don't sent bad address "localhost" for -R forward connections, 
+- Don't sent bad address "localhost" for -R forward connections,
   reported by Denis Bider
 
 - Add "-B" runtime option to allow blank passwords
@@ -1494,7 +1595,7 @@ though probably will be soon
 
 - New version numbering scheme.
 
-Source repository has now migrated to Mercurial at 
+Source repository has now migrated to Mercurial at
 https://hg.ucc.asn.au/dropbear/graph/default
 
 0.53.1 - Wednesday 2 March 2011
@@ -1517,7 +1618,7 @@ https://hg.ucc.asn.au/dropbear/graph/default
 
 - Fix a prime generation bug in bundled libtommath. This is unlikely to have
   generated any bad keys in the wild.
-  See 
+  See
   https://bugzilla.redhat.com/show_bug.cgi?id=615088
   http://bugs.gentoo.org/show_bug.cgi?id=328383
   http://bugs.gentoo.org/show_bug.cgi?id=328409
@@ -1648,7 +1749,7 @@ https://hg.ucc.asn.au/dropbear/graph/default
 
 0.49 - Fri 23 February 2007
 
-- Security: dbclient previously would prompt to confirm a 
+- Security: dbclient previously would prompt to confirm a
   mismatching hostkey but wouldn't warn loudly. It will now
   exit upon a mismatch. CVE-2007-1099
 
@@ -1661,7 +1762,7 @@ https://hg.ucc.asn.au/dropbear/graph/default
 
 - Add -f dbclient option for "background after auth"
 
-- Add ability to limit binding to particular addresses, use 
+- Add ability to limit binding to particular addresses, use
   -p [address:]port, patch from Max-Gerd Retzlaff.
 
 - Try to finally fix ss_family compilation problems (for old
@@ -1684,12 +1785,12 @@ https://hg.ucc.asn.au/dropbear/graph/default
 
 - Return immediately for "sleep 10 & echo foo", rather than waiting
   for the sleep to return (pointed out by Rob Landley).
-  
+
 - Avoid hanging after exit in certain cases (such as scp)
 
 - Various minor fixes, in particular various leaks reported by
   Erik Hovland
-  
+
 - Disable core dumps on startup
 
 - Don't erase over every single buffer, since it was a bottleneck.
@@ -1699,7 +1800,7 @@ https://hg.ucc.asn.au/dropbear/graph/default
 
 - Upgrade to LibTomCrypt 1.16 and LibTomMath 0.40
 
-- Upgrade config.status and config.guess 
+- Upgrade config.status and config.guess
 
 0.48.1 - Sat 11 March 2006
 
@@ -1711,10 +1812,10 @@ https://hg.ucc.asn.au/dropbear/graph/default
   closing a channel, which could cause truncated transfers
   (thanks to Tomas Vanek for helping track it down)
 
-- Implement per-IP pre-authentication connection limits 
+- Implement per-IP pre-authentication connection limits
   (after some poking from Pablo Fernandez) CVE-2006-1206
 
-- Exit gracefully if trying to connect to as SSH v1 server 
+- Exit gracefully if trying to connect to as SSH v1 server
   (reported by Rushi Lala)
 
 - Only read /dev/random once at startup when in non-inetd mode
@@ -1769,7 +1870,7 @@ https://hg.ucc.asn.au/dropbear/graph/default
 - Fix long-standing bug which caused connections to be closed if an ssh-agent
   socket was no longer available
 
-- Print a warning if we seem to be blocking on /dev/random 
+- Print a warning if we seem to be blocking on /dev/random
   (suggested by Paul Fox)
 
 - Fixed a memory leak in DSS code (thanks to Boris Berezovsky for the patch)
@@ -1783,7 +1884,7 @@ https://hg.ucc.asn.au/dropbear/graph/default
 - Rearranged bignum reading/random generation code
 
 - Reset the non-blocking status on stderr and stdout as well as stdin,
-  fixes a problem where the shell running dbclient will exit (thanks to 
+  fixes a problem where the shell running dbclient will exit (thanks to
   Brent Roman for reporting it)
 
 - Fix so that all file descriptors are closed so the child shell doesn't
@@ -1907,7 +2008,7 @@ https://hg.ucc.asn.au/dropbear/graph/default
 
 - Fix up dropbearmulti targets in the Makefile - symlinks are now created
 
-- Compile fake-rfc2553 even with dropbearconvert/dropbearkey - this 
+- Compile fake-rfc2553 even with dropbearconvert/dropbearkey - this
   allows them to work on platforms without a native getaddrinfo()
 
 - Create ~/.ssh/known_hosts properly if it doesn't exist
@@ -1928,7 +2029,7 @@ https://hg.ucc.asn.au/dropbear/graph/default
   the server portion, the final binary size probably will increase - I'll
   be trying to get it back down in future releases.
 
-- Dropbear client added - lots of changes to the server code as well to 
+- Dropbear client added - lots of changes to the server code as well to
   generalise things
 
 - IPv6 support added for client, server, and forwarding
@@ -1983,7 +2084,7 @@ https://hg.ucc.asn.au/dropbear/graph/default
   (dereferencing a null pointer) if agent forwarding had failed.
 
 - Fix behaviour of authorized_keys parsing, so larger (>1024 bit) DSA keys will
-  work. Thanks to Dr. Markus Waldeck for the report. 
+  work. Thanks to Dr. Markus Waldeck for the report.
 
 - Fixed local port forwarding code so that the "-j" option will make forwarding
   attempts fail more gracefully.
@@ -2127,7 +2228,7 @@ https://hg.ucc.asn.au/dropbear/graph/default
 
 - Channel code handles closing more nicely, doesn't sit waiting for an extra
   keystroke on BSD/OSX platforms, and data is flushed fully before closing
-  child processes (thanks to 
+  child processes (thanks to
   Cristian Ionescu-Idbohrn <cristian.ionescu-idbohrn at axis.com> for
   pointing that out).
 
@@ -2136,10 +2237,10 @@ https://hg.ucc.asn.au/dropbear/graph/default
 
 - Fix authorized_keys handling (don't crash on too-long keys, and
   use fgetc not getc to avoid strange macro-related issues), thanks to
-  Cristian Ionescu-Idbohrn <cristian.ionescu-idbohrn at axis.com> 
+  Cristian Ionescu-Idbohrn <cristian.ionescu-idbohrn at axis.com>
   and Steve Rodgers <hwstar at cox.net> for reporting and testing.
 
-- Fixes to the README with regard to uClibc systems, thanks to 
+- Fixes to the README with regard to uClibc systems, thanks to
   Cristian Ionescu-Idbohrn <cristian.ionescu-idbohrn at axis.com>,
   as well as general improvements to documentation (split README/INSTALL)
 
@@ -2197,7 +2298,7 @@ https://hg.ucc.asn.au/dropbear/graph/default
 - Add dropbearconvert to convert to/from OpenSSH host keys and Dropbear keys
 - RSA keys now keep p and q parameters for compatibility -- old Dropbear keys
   still work, but can't be converted to OpenSSH etc.
-- Debian packaging directory added, thanks to 
+- Debian packaging directory added, thanks to
   Grahame (grahame at angrygoats.net)
 - 'install' target added to the makefile
 - general tidying, improve consistency of functions etc

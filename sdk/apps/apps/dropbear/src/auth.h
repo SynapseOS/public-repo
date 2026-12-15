@@ -1,19 +1,19 @@
 /*
  * Dropbear - a SSH2 server
- * 
+ *
  * Copyright (c) 2002,2003 Matt Johnston
  * All rights reserved.
- * 
+ *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
  * of this software and associated documentation files (the "Software"), to deal
  * in the Software without restriction, including without limitation the rights
  * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
  * copies of the Software, and to permit persons to whom the Software is
  * furnished to do so, subject to the following conditions:
- * 
+ *
  * The above copyright notice and this permission notice shall be included in
  * all copies or substantial portions of the Software.
- * 
+ *
  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
  * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
  * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
@@ -53,17 +53,18 @@ int svr_pubkey_allows_pty(void);
 int svr_pubkey_has_forced_command(void);
 int svr_pubkey_allows_local_tcpfwd(const char *host, unsigned int port);
 int svr_pubkey_allows_remote_tcpfwd(const char *host, unsigned int port);
+int svr_pubkey_allows_local_stream(void);
 void svr_pubkey_set_forced_command(struct ChanSess *chansess);
 void svr_pubkey_options_cleanup(struct PubKeyOptions *pubkey_options);
-struct PubKeyOptions *svr_parse_pubkey_options(buffer *options_buf, int line_num,
-                                               const char *filename);
+struct PubKeyOptions*
+svr_parse_pubkey_options(buffer *options_buf, int line_num, const char* filename);
 #else
 /* no option : success */
-#define svr_pubkey_allows_agentfwd( ) 1
-#define svr_pubkey_allows_tcpfwd( ) 1
-#define svr_pubkey_allows_x11fwd( ) 1
-#define svr_pubkey_allows_pty( ) 1
-#define svr_pubkey_has_forced_command( ) 0
+#define svr_pubkey_allows_agentfwd() 1
+#define svr_pubkey_allows_tcpfwd() 1
+#define svr_pubkey_allows_x11fwd() 1
+#define svr_pubkey_allows_pty() 1
+#define svr_pubkey_has_forced_command() 0
 
 static inline int svr_pubkey_allows_local_tcpfwd(const char *host, unsigned int port) {
 	(void)host;
@@ -77,16 +78,18 @@ static inline int svr_pubkey_allows_remote_tcpfwd(const char *host, unsigned int
 	return 1;
 }
 
+static inline int svr_pubkey_allows_local_stream(void) {
+	return 1;
+}
+
 static inline void svr_pubkey_set_forced_command(struct ChanSess *chansess) {
 	(void)chansess;
 }
-
 static inline void svr_pubkey_options_cleanup(struct PubKeyOptions *pubkey_options) {
 	(void)pubkey_options;
 }
-
-struct PubKeyOptions *svr_parse_pubkey_options(buffer *options_buf, int line_num,
-                                               const char *filename);
+struct PubKeyOptions*
+svr_parse_pubkey_options(buffer *options_buf, int line_num, const char* filename);
 #endif
 
 /* Client functions */
@@ -103,15 +106,16 @@ void cli_pubkeyfail(void);
 void cli_auth_password(void);
 int cli_auth_pubkey(void);
 void cli_auth_interactive(void);
-char *getpass_or_cancel(const char *prompt);
+char* getpass_or_cancel(const char* prompt);
 void cli_auth_pubkey_cleanup(void);
+
 
 #define MAX_USERNAME_LEN 100 /* arbitrary for the moment */
 
-#define AUTH_TYPE_NONE 1
-#define AUTH_TYPE_PUBKEY (1 << 1)
-#define AUTH_TYPE_PASSWORD (1 << 2)
-#define AUTH_TYPE_INTERACT (1 << 3)
+#define AUTH_TYPE_NONE      1
+#define AUTH_TYPE_PUBKEY    (1 << 1)
+#define AUTH_TYPE_PASSWORD  (1 << 2)
+#define AUTH_TYPE_INTERACT  (1 << 3)
 
 #define AUTH_METHOD_NONE "none"
 #define AUTH_METHOD_NONE_LEN 4
@@ -124,28 +128,29 @@ void cli_auth_pubkey_cleanup(void);
 
 #define PUBKEY_OPTIONS_ANY_PORT UINT_MAX
 
+
 /* This structure is shared between server and client - it contains
  * relatively little extraneous bits when used for the client rather than the
  * server */
 struct AuthState {
 	char *username; /* This is the username the client presents to check. It
 					   is updated each run through, used for auth checking */
-	unsigned char authtypes; /* Flags indicating which auth types are still 
+	unsigned char authtypes; /* Flags indicating which auth types are still
 								valid */
 	unsigned int failcount; /* Number of (failed) authentication attempts.*/
 	unsigned int authdone; /* 0 if we haven't authed, 1 if we have. Applies for
-							  client and server (though has differing 
+							  client and server (though has differing
 							  meanings). */
 
-	unsigned int perm_warn; /* Server only, set if bad permissions on 
+	unsigned int perm_warn; /* Server only, set if bad permissions on
 							   ~/.ssh/authorized_keys have already been
 							   logged. */
-	unsigned int checkusername_failed; /* Server only, set if checkusername
+	unsigned int checkusername_failed;  /* Server only, set if checkusername
 	                                has already failed */
-	struct timespec auth_starttime; /* Server only, time of receiving current 
+	struct timespec auth_starttime; /* Server only, time of receiving current
 									SSH_MSG_USERAUTH_REQUEST */
 
-	/* Count of public keys attempted, limited by MAX_PUBKEY_QUERIES */
+	 /* Count of public keys attempted, limited by MAX_PUBKEY_QUERIES */
 	unsigned int serv_pubkey_query_count;
 
 	/* These are only used for the server */
@@ -155,7 +160,7 @@ struct AuthState {
 	char *pw_shell;
 	char *pw_name;
 	char *pw_passwd;
-	struct PubKeyOptions *pubkey_options;
+	struct PubKeyOptions* pubkey_options;
 };
 
 #if DROPBEAR_SVR_PUBKEY_OPTIONS_BUILT
@@ -166,7 +171,7 @@ struct PubKeyOptions {
 	int no_x11_forwarding_flag;
 	int no_pty_flag;
 	/* "command=" option. */
-	char *forced_command;
+	char * forced_command;
 	/* "permitopen=" option */
 	m_list *permit_open_destinations;
 	/* "permitlisten=" option */
@@ -182,7 +187,7 @@ struct PubKeyOptions {
 	   options contain non-shell-safe characters.
 	   This is not involved in pubkey option restrictions, but is
 	   parsed and kept similarly so is stored here. */
-	char *info_env;
+	char * info_env;
 };
 
 struct PermitTCPFwdEntry {

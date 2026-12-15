@@ -1,19 +1,19 @@
 /*
  * Dropbear - a SSH2 server
- * 
+ *
  * Copyright (c) 2002,2003 Matt Johnston
  * All rights reserved.
- * 
+ *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
  * of this software and associated documentation files (the "Software"), to deal
  * in the Software without restriction, including without limitation the rights
  * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
  * copies of the Software, and to permit persons to whom the Software is
  * furnished to do so, subject to the following conditions:
- * 
+ *
  * The above copyright notice and this permission notice shall be included in
  * all copies or substantial portions of the Software.
- * 
+ *
  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
  * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
  * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
@@ -33,7 +33,7 @@
  * mp_int	n
  * mp_int	d
  * mp_int	p (newer versions only)
- * mp_int	q (newer versions only) 
+ * mp_int	q (newer versions only)
  *
  * DSS:
  * string	"ssh-dss"
@@ -61,79 +61,78 @@
 #include "dbrandom.h"
 #include "gensignkey.h"
 
-#if DROPBEAR_ED25519
-#define DEFAULT_KEY_TYPE_NAME "ed25519"
+/* Prefer ECDSA P-384/P-521 or RSA over 256-bit curves */
+#if DROPBEAR_ECDSA && (DROPBEAR_ECC_384 || DROPBEAR_ECC_521)
+#define DEFAULT_KEY_TYPE_NAME "ecdsa"
 #elif DROPBEAR_RSA
-/* Different to the sigalgs list because negotiated hostkeys have fallbacks for compatibility,
- * whereas a generated authkey doesn't, so RSA needs to be higher than ECDSA */
 #define DEFAULT_KEY_TYPE_NAME "rsa"
+#elif DROPBEAR_ED25519
+#define DEFAULT_KEY_TYPE_NAME "ed25519"
 #elif DROPBEAR_ECDSA
 #define DEFAULT_KEY_TYPE_NAME "ecdsa"
 #elif DROPBEAR_DSS
 #define DEFAULT_KEY_TYPE_NAME "dss"
 #endif
 
-static void printhelp(char *progname);
+static void printhelp(char * progname);
 
-static void printpubkey(sign_key *key, int keytype, const char *comment, int create_pub_file,
-                        const char *filename);
+static void printpubkey(sign_key * key, int keytype, const char * comment, int create_pub_file, const char * filename);
 /* Print a public key and fingerprint to stdout.
  * Used for "dropbearkey -y" command but also after generation of a new key.
  * For the new key pair the create_pub_file will be TRUE and the pub key will be saved to a .pub file.
 */
-static int printpubfile(const char *filename, const char *comment, int create_pub_file);
+static int printpubfile(const char* filename, const char * comment, int create_pub_file);
 
 /* Print a help message */
-static void printhelp(char *progname) {
-	fprintf(
-	    stderr,
-	    "Usage: %s -t <type> -f <filename> [-s bits]\n"
-	    "-t type	Type of key to generate. One of:\n"
+static void printhelp(char * progname) {
+
+	fprintf(stderr, "Usage: %s -t <type> -f <filename> [-s bits]\n"
+					"-t type	Type of key to generate. One of:\n"
 #if DROPBEAR_RSA
-	    "		rsa\n"
+					"		rsa\n"
 #endif
 #if DROPBEAR_DSS
-	    "		dss\n"
+					"		dss\n"
 #endif
 #if DROPBEAR_ECDSA
-	    "		ecdsa\n"
+					"		ecdsa\n"
 #endif
 #if DROPBEAR_ED25519
-	    "		ed25519\n"
+					"		ed25519\n"
 #endif
-	    "-f filename    Use filename for the secret key.\n"
-	    "               ~/.ssh/id_dropbear is recommended for client keys.\n"
-	    "-s bits	Key size in bits, should be a multiple of 8 (optional)\n"
+					"-f filename    Use filename for the secret key.\n"
+					"               ~/.ssh/id_dropbear is recommended for client keys.\n"
+					"-s bits	Key size in bits, should be a multiple of 8 (optional)\n"
 #if DROPBEAR_DSS
-	    "           DSS has a fixed size of 1024 bits\n"
+					"           DSS has a fixed size of 1024 bits\n"
 #endif
 #if DROPBEAR_ECDSA
-	    "           ECDSA has sizes "
+					"           ECDSA has sizes "
 #if DROPBEAR_ECC_256
-	    "256 "
+					"256 "
 #endif
 #if DROPBEAR_ECC_384
-	    "384 "
+					"384 "
 #endif
 #if DROPBEAR_ECC_521
-	    "521 "
+					"521 "
 #endif
-	    "\n"
+					"\n"
 #endif
 #if DROPBEAR_ED25519
-	    "           Ed25519 has a fixed size of 256 bits\n"
+					"           Ed25519 has a fixed size of 256 bits\n"
 #endif
-	    "-y		Just print the publickey and fingerprint for the\n		private key in <filename>.\n"
-	    "-C		Specify the key comment (email).\n"
+					"-y		Just print the publickey and fingerprint for the\n		private key in <filename>.\n"
+					"-C		Specify the key comment (email).\n"
 #if DEBUG_TRACE
-	    "-v		verbose\n"
+					"-v		verbose\n"
 #endif
-	    ,
-	    progname);
+					,progname);
 }
 
 /* fails fatally */
-static void check_signkey_bits(enum signkey_type type, int bits) {
+static void check_signkey_bits(enum signkey_type type, int bits)
+{
 	switch (type) {
 #if DROPBEAR_ED25519
 		case DROPBEAR_SIGNKEY_ED25519:
@@ -141,7 +140,6 @@ static void check_signkey_bits(enum signkey_type type, int bits) {
 				dropbear_exit("Ed25519 keys have a fixed size of 256 bits\n");
 				exit(EXIT_FAILURE);
 			}
-
 			break;
 #endif
 #if DROPBEAR_RSA
@@ -150,7 +148,6 @@ static void check_signkey_bits(enum signkey_type type, int bits) {
 				dropbear_exit("Bits must satisfy 1024 <= bits <= 4096, and be a"
 				              " multiple of 8\n");
 			}
-
 			break;
 #endif
 #if DROPBEAR_DSS
@@ -159,7 +156,6 @@ static void check_signkey_bits(enum signkey_type type, int bits) {
 				dropbear_exit("DSS keys have a fixed size of 1024 bits\n");
 				exit(EXIT_FAILURE);
 			}
-
 			break;
 #endif
 		default:
@@ -169,35 +165,37 @@ static void check_signkey_bits(enum signkey_type type, int bits) {
 
 #if defined(DBMULTI_dropbearkey) || !DROPBEAR_MULTI
 #if defined(DBMULTI_dropbearkey) && DROPBEAR_MULTI
-int dropbearkey_main(int argc, char **argv) {
+int dropbearkey_main(int argc, char ** argv) {
 #else
-int main(int argc, char **argv) {
+int main(int argc, char ** argv) {
 #endif
 
 	int i;
-	char **next = NULL;
-	char *filename = NULL;
+	char ** next = NULL;
+	char * filename = NULL;
 	enum signkey_type keytype = DROPBEAR_SIGNKEY_NONE;
-	char *typetext = DEFAULT_KEY_TYPE_NAME;
-	char *sizetext = NULL;
-	char *passphrase = NULL;
-	char *comment = NULL;
+	char * typetext = DEFAULT_KEY_TYPE_NAME;
+	char * sizetext = NULL;
+	char * passphrase = NULL;
+	char * comment = NULL;
 	unsigned int bits = 0, genbits;
 	int printpub = 0;
 
-	crypto_init( );
-	seedrandom( );
+	crypto_init();
+	seedrandom();
 
 	/* get the commandline options */
 	for (i = 1; i < argc; i++) {
 		if (argv[i] == NULL) {
 			continue; /* Whack */
 		}
-
 		if (next) {
 			*next = argv[i];
 			next = NULL;
 			continue;
+		}
+		if (strcmp(argv[i], "--") == 0) {
+			break;
 		}
 
 		if (argv[i][0] == '-') {
@@ -227,7 +225,7 @@ int main(int argc, char **argv) {
 #endif
 					break;
 				case 'q':
-					break; /* quiet is default */
+					break;  /* quiet is default */
 				case 'N':
 					next = &passphrase;
 					break;
@@ -252,22 +250,26 @@ int main(int argc, char **argv) {
 	}
 
 #if DROPBEAR_RSA
-	if (strcmp(typetext, "rsa") == 0) {
+	if (strcmp(typetext, "rsa") == 0)
+	{
 		keytype = DROPBEAR_SIGNKEY_RSA;
 	}
 #endif
 #if DROPBEAR_DSS
-	if (strcmp(typetext, "dss") == 0) {
+	if (strcmp(typetext, "dss") == 0)
+	{
 		keytype = DROPBEAR_SIGNKEY_DSS;
 	}
 #endif
 #if DROPBEAR_ECDSA
-	if (strcmp(typetext, "ecdsa") == 0) {
+	if (strcmp(typetext, "ecdsa") == 0)
+	{
 		keytype = DROPBEAR_SIGNKEY_ECDSA_KEYGEN;
 	}
 #endif
 #if DROPBEAR_ED25519
-	if (strcmp(typetext, "ed25519") == 0) {
+	if (strcmp(typetext, "ed25519") == 0)
+	{
 		keytype = DROPBEAR_SIGNKEY_ED25519;
 	}
 #endif
@@ -284,8 +286,7 @@ int main(int argc, char **argv) {
 			exit(EXIT_FAILURE);
 		}
 
-		check_signkey_bits(keytype, bits);
-		;
+		check_signkey_bits(keytype, bits);;
 	}
 
 	if (passphrase && *passphrase != '\0') {
@@ -295,8 +296,8 @@ int main(int argc, char **argv) {
 
 	genbits = signkey_generate_get_bits(keytype, bits);
 	fprintf(stderr, "Generating %u bit %s key, this may take a while...\n", genbits, typetext);
-
-	if (signkey_generate(keytype, bits, filename, 0) == DROPBEAR_FAILURE) {
+	if (signkey_generate(keytype, bits, filename, 0) == DROPBEAR_FAILURE)
+	{
 		dropbear_exit("Failed to generate key.\n");
 	}
 
@@ -306,7 +307,8 @@ int main(int argc, char **argv) {
 }
 #endif
 
-static int printpubfile(const char *filename, const char *comment, int create_pub_file) {
+static int printpubfile(const char* filename, const char* comment, int create_pub_file) {
+
 	buffer *buf = NULL;
 	sign_key *key = NULL;
 	enum signkey_type keytype;
@@ -321,12 +323,11 @@ static int printpubfile(const char *filename, const char *comment, int create_pu
 		goto out;
 	}
 
-	key = new_sign_key( );
+	key = new_sign_key();
 	keytype = DROPBEAR_SIGNKEY_ANY;
 
 	buf_setpos(buf, 0);
 	ret = buf_get_priv_key(buf, key, &keytype);
-
 	if (ret == DROPBEAR_FAILURE) {
 		fprintf(stderr, "Bad key in '%s'\n", filename);
 		goto out;
@@ -339,28 +340,26 @@ static int printpubfile(const char *filename, const char *comment, int create_pu
 out:
 	buf_burn_free(buf);
 	buf = NULL;
-
 	if (key) {
 		sign_key_free(key);
 		key = NULL;
 	}
-
 	return err;
 }
 
-static void printpubkey(sign_key *key, int keytype, const char *comment, int create_pub_file,
-                        const char *filename) {
-	buffer *buf = NULL;
-	unsigned char base64key[MAX_PUBKEY_SIZE * 2];
+static void printpubkey(sign_key * key, int keytype, const char * comment, int create_pub_file, const char * filename) {
+
+	buffer * buf = NULL;
+	unsigned char base64key[MAX_PUBKEY_SIZE*2];
 	unsigned long base64len;
 	int err;
-	const char *typestring = NULL;
+	const char * typestring = NULL;
 	char *fp = NULL;
 	int len;
-	struct passwd *pw = NULL;
-	char *username = NULL;
+	struct passwd * pw = NULL;
+	char * username = NULL;
 	char hostname[100];
-	char *filename_pub = NULL;
+	char * filename_pub = NULL;
 	FILE *pubkey_file = NULL;
 
 	if (create_pub_file) {
@@ -372,21 +371,17 @@ static void printpubkey(sign_key *key, int keytype, const char *comment, int cre
 
 		/* open() to use O_EXCL, then use a FILE* for fprintf().
 		 * dprintf() is only posix2008 onwards */
-		pubkey_fd = open(filename_pub, O_RDWR | O_CREAT | O_NOFOLLOW | O_EXCL, S_IRUSR | S_IWUSR);
-
+		pubkey_fd = open(filename_pub, O_RDWR | O_CREAT | O_NOFOLLOW | O_EXCL,S_IRUSR | S_IWUSR);
 		if (pubkey_fd >= 0) {
 			/* Convert the fd to a FILE*. The underlying FD is closed
 			 * by later fclose() */
 			pubkey_file = fdopen(pubkey_fd, "w");
-
 			if (!pubkey_file) {
 				m_close(pubkey_fd);
 			}
 		}
-
 		if (!pubkey_file) {
-			dropbear_log(LOG_ERR, "Save public key to %s failed: %s", filename_pub,
-			             strerror(errno));
+			dropbear_log(LOG_ERR, "Save public key to %s failed: %s", filename_pub, strerror(errno));
 		}
 	}
 
@@ -408,16 +403,16 @@ static void printpubkey(sign_key *key, int keytype, const char *comment, int cre
 	printf("Public key portion is:\n");
 
 	if (comment) {
-		printf("%s %s %s\n", typestring, base64key, comment);
-
+		printf("%s %s %s\n",
+				typestring, base64key, comment);
 		if (pubkey_file) {
-			fprintf(pubkey_file, "%s %s %s\n", typestring, base64key, comment);
+			fprintf(pubkey_file, "%s %s %s\n",
+					typestring, base64key, comment);
 		}
 	} else {
 		/* a user@host comment is informative */
 		username = "";
-		pw = getpwuid(getuid( ));
-
+		pw = getpwuid(getuid());
 		if (pw) {
 			username = pw->pw_name;
 		}
@@ -425,10 +420,11 @@ static void printpubkey(sign_key *key, int keytype, const char *comment, int cre
 		gethostname(hostname, sizeof(hostname));
 		hostname[sizeof(hostname) - 1] = '\0';
 
-		printf("%s %s %s@%s\n", typestring, base64key, username, hostname);
-
+		printf("%s %s %s@%s\n",
+				typestring, base64key, username, hostname);
 		if (pubkey_file) {
-			fprintf(pubkey_file, "%s %s %s@%s\n", typestring, base64key, username, hostname);
+			fprintf(pubkey_file, "%s %s %s@%s\n",
+					typestring, base64key, username, hostname);
 		}
 	}
 
@@ -442,9 +438,7 @@ static void printpubkey(sign_key *key, int keytype, const char *comment, int cre
 		if (fsync(fileno(pubkey_file)) != 0) {
 			dropbear_log(LOG_ERR, "fsync of %s failed: %s", filename_pub, strerror(errno));
 		}
-
 		fclose(pubkey_file);
 	}
-
 	m_free(filename_pub);
 }

@@ -1,19 +1,19 @@
 /*
  * Dropbear - a SSH2 server
- * 
+ *
  * Copyright (c) 2002,2003 Matt Johnston
  * All rights reserved.
- * 
+ *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
  * of this software and associated documentation files (the "Software"), to deal
  * in the Software without restriction, including without limitation the rights
  * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
  * copies of the Software, and to permit persons to whom the Software is
  * furnished to do so, subject to the following conditions:
- * 
+ *
  * The above copyright notice and this permission notice shall be included in
  * all copies or substantial portions of the Software.
- * 
+ *
  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
  * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
  * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
@@ -84,13 +84,14 @@
 
 #ifndef HAVE_GETUSERSHELL
 static char **curshell, **shells, *strings;
-static char **initshells( );
+static char **initshells();
 #endif
 
 #ifndef HAVE_STRLCPY
 /* Implemented by matt as specified in freebsd 4.7 manpage.
  * We don't require great speed, is simply for use with sshpty code */
 size_t strlcpy(char *dst, const char *src, size_t size) {
+
 	size_t i;
 
 	/* this is undefined, though size==0 -> return 0 */
@@ -98,7 +99,7 @@ size_t strlcpy(char *dst, const char *src, size_t size) {
 		return 0;
 	}
 
-	for (i = 0; i < size - 1; i++) {
+	for (i = 0; i < size-1; i++) {
 		if (src[i] == '\0') {
 			break;
 		} else {
@@ -108,6 +109,7 @@ size_t strlcpy(char *dst, const char *src, size_t size) {
 
 	dst[i] = '\0';
 	return strlen(src);
+
 }
 #endif /* HAVE_STRLCPY */
 
@@ -121,7 +123,9 @@ size_t strlcpy(char *dst, const char *src, size_t size) {
  * Returns strlen(src) + MIN(siz, strlen(initial dst)).
  * If retval >= siz, truncation occurred.
  */
-size_t strlcat(char *dst, const char *src, size_t siz) {
+size_t
+strlcat(char *dst, const char *src, size_t siz)
+{
 	char *d = dst;
 	const char *s = src;
 	size_t n = siz;
@@ -134,19 +138,17 @@ size_t strlcat(char *dst, const char *src, size_t siz) {
 	n = siz - dlen;
 
 	if (n == 0)
-		return (dlen + strlen(s));
+		return(dlen + strlen(s));
 	while (*s != '\0') {
 		if (n != 1) {
 			*d++ = *s;
 			n--;
 		}
-
 		s++;
 	}
-
 	*d = '\0';
 
-	return (dlen + (s - src)); /* count does not include NUL */
+	return(dlen + (s - src));	/* count does not include NUL */
 }
 #endif /* HAVE_STRLCAT */
 
@@ -154,9 +156,10 @@ size_t strlcat(char *dst, const char *src, size_t siz) {
 /* From NetBSD - daemonise a process */
 
 int daemon(int nochdir, int noclose) {
+
 	int fd;
 
-	switch (fork( )) {
+	switch (fork()) {
 		case -1:
 			return (-1);
 		case 0:
@@ -165,7 +168,7 @@ int daemon(int nochdir, int noclose) {
 			_exit(0);
 	}
 
-	if (setsid( ) == -1)
+	if (setsid() == -1)
 		return -1;
 
 	if (!nochdir)
@@ -175,11 +178,9 @@ int daemon(int nochdir, int noclose) {
 		(void)dup2(fd, STDIN_FILENO);
 		(void)dup2(fd, STDOUT_FILENO);
 		(void)dup2(fd, STDERR_FILENO);
-
 		if (fd > STDERR_FILENO)
 			(void)close(fd);
 	}
-
 	return 0;
 }
 #endif /* HAVE_DAEMON */
@@ -187,12 +188,12 @@ int daemon(int nochdir, int noclose) {
 #ifndef HAVE_BASENAME
 
 char *basename(const char *path) {
-	char *foo = strrchr(path, '/');
 
-	if (!foo) {
+	char *foo = strrchr(path, '/');
+	if (!foo)
+	{
 		return path;
 	}
-
 	return ++foo;
 }
 
@@ -203,34 +204,33 @@ char *basename(const char *path) {
 /*
  * Get a list of shells from /etc/shells, if it exists.
  */
-char *getusershell( ) {
+char * getusershell() {
 	char *ret;
 
 	if (curshell == NULL)
-		curshell = initshells( );
+		curshell = initshells();
 	ret = *curshell;
-
 	if (ret != NULL)
 		curshell++;
 	return (ret);
 }
 
-void endusershell( ) {
+void endusershell() {
+
 	if (shells != NULL)
 		free(shells);
 	shells = NULL;
-
 	if (strings != NULL)
 		free(strings);
 	strings = NULL;
 	curshell = NULL;
 }
 
-void setusershell( ) {
-	curshell = initshells( );
+void setusershell() {
+	curshell = initshells();
 }
 
-static char **initshells( ) {
+static char **initshells() {
 	static const char *okshells[] = { COMPAT_USER_SHELLS, NULL };
 	register char **sp, *cp;
 	register FILE *fp;
@@ -240,48 +240,40 @@ static char **initshells( ) {
 	if (shells != NULL)
 		free(shells);
 	shells = NULL;
-
 	if (strings != NULL)
 		free(strings);
 	strings = NULL;
-
 	if ((fp = fopen("/etc/shells", "rc")) == NULL)
-		return (char **)okshells;
+		return (char **) okshells;
 	if (fstat(fileno(fp), &statb) == -1) {
 		(void)fclose(fp);
-		return (char **)okshells;
+		return (char **) okshells;
 	}
-
 	if ((strings = malloc((u_int)statb.st_size + 1)) == NULL) {
 		(void)fclose(fp);
-		return (char **)okshells;
+		return (char **) okshells;
 	}
-
-	shells = calloc((unsigned)statb.st_size / 3, sizeof(char *));
-
+	/* Shortest entry is "/\n", plus a NULL terminator */
+	shells = calloc((unsigned)statb.st_size / 2 + 2, sizeof (char *));
 	if (shells == NULL) {
 		(void)fclose(fp);
 		free(strings);
 		strings = NULL;
-		return (char **)okshells;
+		return (char **) okshells;
 	}
-
 	sp = shells;
 	cp = strings;
 	flen = statb.st_size;
-
 	while (fgets(cp, flen - (cp - strings), fp) != NULL) {
 		while (*cp != '#' && *cp != '/' && *cp != '\0')
 			cp++;
 		if (*cp == '#' || *cp == '\0')
 			continue;
 		*sp++ = cp;
-
 		while (!ascii_isspace(*cp) && *cp != '#' && *cp != '\0')
 			cp++;
 		*cp++ = '\0';
 	}
-
 	*sp = NULL;
 	(void)fclose(fp);
 	return (shells);
@@ -297,7 +289,6 @@ uint64_t htole64(uint64_t inp) {
 		uint64_t v;
 		uint8_t bytes[8];
 	} out;
-
 	STORE64L(inp, out.bytes);
 	return out.v;
 }
@@ -311,7 +302,6 @@ uint32_t htole32(uint32_t inp) {
 		uint32_t v;
 		uint8_t bytes[4];
 	} out;
-
 	STORE32L(inp, out.bytes);
 	return out.v;
 }

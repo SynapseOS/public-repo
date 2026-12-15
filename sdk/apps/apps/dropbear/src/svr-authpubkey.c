@@ -75,17 +75,19 @@
  * An addition limit DROPBEAR_MAX_LINE_LENGTH (10000) will stop file parsing entirely */
 #define MAX_AUTHKEYS_LINE 3000
 
-static char* authorized_keys_filepath(void);
-static int checkpubkey(const char* keyalgo, unsigned int keyalgolen, const unsigned char* keyblob,
-                       unsigned int keybloblen, struct PubKeyOptions** ret_options);
+static char * authorized_keys_filepath(void);
+static int checkpubkey(const char* keyalgo, unsigned int keyalgolen,
+		const unsigned char* keyblob, unsigned int keybloblen,
+		struct PubKeyOptions **ret_options);
 static int checkpubkeyperms(void);
 static void send_msg_userauth_pk_ok(const char* sigalgo, unsigned int sigalgolen,
-                                    const unsigned char* keyblob, unsigned int keybloblen);
-static int checkfileperm(char* filename);
+		const unsigned char* keyblob, unsigned int keybloblen);
+static int checkfileperm(char * filename);
 
 /* process a pubkey auth request, sending success or failure message as
  * appropriate */
 void svr_auth_pubkey(int valid_user) {
+
 	unsigned char testkey; /* whether we're just checking if a key is usable */
 	char* sigalgo = NULL;
 	unsigned int sigalgolen;
@@ -94,13 +96,13 @@ void svr_auth_pubkey(int valid_user) {
 	unsigned char* keyblob = NULL;
 	unsigned int keybloblen;
 	unsigned int sign_payload_length;
-	buffer* signbuf = NULL;
-	sign_key* key = NULL;
+	buffer * signbuf = NULL;
+	sign_key * key = NULL;
 	char* fp = NULL;
 	enum signature_type sigtype;
 	enum signkey_type keytype;
 	int auth_failure = 1;
-	struct PubKeyOptions* pubkey_options = NULL;
+	struct PubKeyOptions *pubkey_options = NULL;
 
 	TRACE(("enter pubkeyauth"))
 
@@ -122,7 +124,6 @@ void svr_auth_pubkey(int valid_user) {
 	}
 
 	sigtype = signature_type_from_name(sigalgo, sigalgolen);
-
 	if (sigtype == DROPBEAR_SIGNATURE_NONE) {
 		send_msg_userauth_failure(0, 0);
 		goto out;
@@ -131,35 +132,6 @@ void svr_auth_pubkey(int valid_user) {
 	keytype = signkey_type_from_signature(sigtype);
 	keyalgo = signkey_name_from_type(keytype, &keyalgolen);
 
-#if DROPBEAR_PLUGIN
-	if (svr_ses.plugin_instance != NULL) {
-		char* options_buf;
-
-		if (svr_ses.plugin_instance->checkpubkey(svr_ses.plugin_instance, &ses.plugin_session,
-		                                         keyalgo, keyalgolen, keyblob, keybloblen,
-		                                         ses.authstate.username) == DROPBEAR_SUCCESS) {
-			/* Success */
-			auth_failure = 0;
-
-			/* Options provided? */
-			options_buf = ses.plugin_session->get_options(ses.plugin_session);
-
-			if (options_buf) {
-				struct buf temp_buf = { .data = (unsigned char*)options_buf,
-					                    .len = strlen(options_buf),
-					                    .pos = 0,
-					                    .size = 0 };
-				pubkey_options = svr_parse_pubkey_options(&temp_buf, 0, "plugin");
-
-				if (pubkey_options == NULL) {
-					/* Fail immediately as the plugin provided wrong options */
-					send_msg_userauth_failure(0, 0);
-					goto out;
-				}
-			}
-		}
-	}
-#endif
 	/* check if the key is valid */
 	if (auth_failure) {
 		int status = checkpubkey(keyalgo, keyalgolen, keyblob, keybloblen, &pubkey_options);
@@ -172,7 +144,8 @@ void svr_auth_pubkey(int valid_user) {
 		 * Start counting failures (incrfail) only when it's reaching
 		 * the limit.
 		 */
-		unsigned int free_query_limit = MAX(0, MAX_PUBKEY_QUERIES - (int)svr_opts.maxauthtries);
+		unsigned int free_query_limit =
+			MAX(0, MAX_PUBKEY_QUERIES - (int)svr_opts.maxauthtries);
 		int incrfail = ses.authstate.serv_pubkey_query_count >= free_query_limit;
 		send_msg_userauth_failure(0, incrfail);
 		ses.authstate.serv_pubkey_query_count++;
@@ -188,8 +161,7 @@ void svr_auth_pubkey(int valid_user) {
 	/* now we can actually verify the signature */
 
 	/* get the key */
-	key = new_sign_key( );
-
+	key = new_sign_key();
 	if (buf_get_pub_key(ses.payload, key, &keytype) == DROPBEAR_FAILURE) {
 		send_msg_userauth_failure(0, 1);
 		goto out;
@@ -201,7 +173,6 @@ void svr_auth_pubkey(int valid_user) {
 	if (pubkey_options->no_touch_required_flag) {
 		key->sk_flags_mask &= ~SSH_SK_USER_PRESENCE_REQD;
 	}
-
 	if (pubkey_options->verify_required_flag) {
 		key->sk_flags_mask |= SSH_SK_USER_VERIFICATION_REQD;
 	}
@@ -217,49 +188,44 @@ void svr_auth_pubkey(int valid_user) {
 
 	/* The entire contents of the payload prior. */
 	buf_setpos(ses.payload, ses.payload_beginning);
-	buf_putbytes(signbuf, buf_getptr(ses.payload, sign_payload_length), sign_payload_length);
+	buf_putbytes(signbuf,
+		buf_getptr(ses.payload, sign_payload_length),
+		sign_payload_length);
 	buf_incrpos(ses.payload, sign_payload_length);
 
 	buf_setpos(signbuf, 0);
 
 	/* ... and finally verify the signature */
 	fp = sign_key_fingerprint(keyblob, keybloblen);
-
 	if (buf_verify(ses.payload, key, sigtype, signbuf) == DROPBEAR_SUCCESS) {
 		if (ses.authstate.pubkey_options == NULL) {
 			ses.authstate.pubkey_options = pubkey_options;
 			pubkey_options = NULL;
 		}
-
 		if (svr_opts.multiauthmethod && (ses.authstate.authtypes & ~AUTH_TYPE_PUBKEY)) {
 			/* successful pubkey authentication, but extra auth required */
-			dropbear_log(
-			    LOG_NOTICE,
-			    "Pubkey auth succeeded for '%s' with %s key %s from %s, extra auth required",
-			    ses.authstate.pw_name, signkey_name_from_type(keytype, NULL), fp,
-			    svr_ses.addrstring);
-			ses.authstate.authtypes &=
-			    ~AUTH_TYPE_PUBKEY; /* pubkey auth ok, delete the method flag */
+			dropbear_log(LOG_NOTICE,
+					"Pubkey auth succeeded for '%s' with %s key %s from %s, extra auth required",
+					ses.authstate.pw_name,
+					signkey_name_from_type(keytype, NULL), fp,
+					svr_ses.addrstring);
+			ses.authstate.authtypes &= ~AUTH_TYPE_PUBKEY; /* pubkey auth ok, delete the method flag */
 			send_msg_userauth_failure(1, 0); /* Send partial success */
 		} else {
 			/* successful authentication */
-			dropbear_log(LOG_NOTICE, "Pubkey auth succeeded for '%s' with %s key %s from %s",
-			             ses.authstate.pw_name, signkey_name_from_type(keytype, NULL), fp,
-			             svr_ses.addrstring);
-			send_msg_userauth_success( );
+			dropbear_log(LOG_NOTICE,
+					"Pubkey auth succeeded for '%s' with %s key %s from %s",
+					ses.authstate.pw_name,
+					signkey_name_from_type(keytype, NULL), fp,
+					svr_ses.addrstring);
+			send_msg_userauth_success();
 		}
-#if DROPBEAR_PLUGIN
-		if ((ses.plugin_session != NULL) && (svr_ses.plugin_instance->auth_success != NULL)) {
-			/* Was authenticated through the external plugin. tell plugin that signature verification was ok */
-			svr_ses.plugin_instance->auth_success(ses.plugin_session);
-		}
-#endif
 	} else {
-		dropbear_log(LOG_WARNING, "Pubkey auth bad signature for '%s' with key %s from %s",
-		             ses.authstate.pw_name, fp, svr_ses.addrstring);
+		dropbear_log(LOG_WARNING,
+				"Pubkey auth bad signature for '%s' with key %s from %s",
+				ses.authstate.pw_name, fp, svr_ses.addrstring);
 		send_msg_userauth_failure(0, 1);
 	}
-
 	m_free(fp);
 
 out:
@@ -267,21 +233,17 @@ out:
 	if (signbuf) {
 		buf_free(signbuf);
 	}
-
 	if (sigalgo) {
 		m_free(sigalgo);
 	}
-
 	if (key) {
 		sign_key_free(key);
 		key = NULL;
 	}
-
 	if (pubkey_options) {
 		svr_pubkey_options_cleanup(pubkey_options);
 		pubkey_options = NULL;
 	}
-
 	TRACE(("leave pubkeyauth"))
 }
 
@@ -289,26 +251,29 @@ out:
  * a straight copy of their pubkey to test, to avoid having to perform
  * expensive signing operations with a worthless key */
 static void send_msg_userauth_pk_ok(const char* sigalgo, unsigned int sigalgolen,
-                                    const unsigned char* keyblob, unsigned int keybloblen) {
+		const unsigned char* keyblob, unsigned int keybloblen) {
+
 	TRACE(("enter send_msg_userauth_pk_ok"))
-	CHECKCLEARTOWRITE( );
+	CHECKCLEARTOWRITE();
 
 	buf_putbyte(ses.writepayload, SSH_MSG_USERAUTH_PK_OK);
 	buf_putstring(ses.writepayload, sigalgo, sigalgolen);
 	buf_putstring(ses.writepayload, (const char*)keyblob, keybloblen);
 
-	encrypt_packet( );
+	encrypt_packet();
 	TRACE(("leave send_msg_userauth_pk_ok"))
+
 }
 
 /* Key options are optionally returned in ret_options.
    Should be passed with *ret_options = NULL, will only be populated
    on success return. */
-static int checkpubkey_line(buffer* line, int line_num, const char* filename, const char* algo,
-                            unsigned int algolen, const unsigned char* keyblob,
-                            unsigned int keybloblen, struct PubKeyOptions** ret_options) {
-	buffer* options_buf = NULL;
-	char* info_str = NULL;
+static int checkpubkey_line(buffer* line, int line_num, const char* filename,
+		const char* algo, unsigned int algolen,
+		const unsigned char* keyblob, unsigned int keybloblen,
+		struct PubKeyOptions ** ret_options) {
+	buffer *options_buf = NULL;
+	char *info_str = NULL;
 	unsigned int pos, len, infopos, infolen;
 	int ret = DROPBEAR_FAILURE;
 
@@ -327,31 +292,28 @@ static int checkpubkey_line(buffer* line, int line_num, const char* filename, co
 	}
 
 	/* compare the algorithm. +3 so we have enough bytes to read a space and some base64 characters too. */
-	if (line->pos + algolen + 3 > line->len) {
+	if (line->pos + algolen+3 > line->len) {
 		goto out;
 	}
 	/* check the key type */
-	if (strncmp((const char*)buf_getptr(line, algolen), algo, algolen) != 0) {
+	if (strncmp((const char *) buf_getptr(line, algolen), algo, algolen) != 0) {
 		int is_comment = 0;
-		unsigned char* options_start = NULL;
+		unsigned char *options_start = NULL;
 		int options_len = 0;
 		int escape, quoted;
 
 		/* skip over any comments or leading whitespace */
 		while (line->pos < line->len) {
 			const char c = buf_getbyte(line);
-
 			if (c == ' ' || c == '\t') {
 				continue;
 			} else if (c == '#') {
 				is_comment = 1;
 				break;
 			}
-
 			buf_decrpos(line, 1);
 			break;
 		}
-
 		if (is_comment) {
 			/* next line */
 			goto out;
@@ -366,33 +328,26 @@ static int checkpubkey_line(buffer* line, int line_num, const char* filename, co
 		/* figure out where the options are */
 		while (line->pos < line->len) {
 			const char c = buf_getbyte(line);
-
 			if (!quoted && (c == ' ' || c == '\t')) {
 				break;
 			}
-
 			escape = (!escape && c == '\\');
-
 			if (!escape && c == '"') {
 				quoted = !quoted;
 			}
-
 			options_len++;
 		}
-
 		options_buf = buf_new(options_len);
 		buf_putbytes(options_buf, options_start, options_len);
 
 		/* compare the algorithm. +3 so we have enough bytes to read a space and some base64 characters too. */
-		if (line->pos + algolen + 3 > line->len) {
+		if (line->pos + algolen+3 > line->len) {
 			goto out;
 		}
-
-		if (strncmp((const char*)buf_getptr(line, algolen), algo, algolen) != 0) {
+		if (strncmp((const char *) buf_getptr(line, algolen), algo, algolen) != 0) {
 			goto out;
 		}
 	}
-
 	buf_incrpos(line, algolen);
 
 	/* check for space (' ') character */
@@ -403,7 +358,6 @@ static int checkpubkey_line(buffer* line, int line_num, const char* filename, co
 
 	/* find the length of base64 data */
 	pos = line->pos;
-
 	for (len = 0; line->pos < line->len; len++) {
 		if (buf_getbyte(line) == ' ') {
 			break;
@@ -412,10 +366,8 @@ static int checkpubkey_line(buffer* line, int line_num, const char* filename, co
 
 	/* find out the length of the public key info, stop at the first space */
 	infopos = line->pos;
-
 	for (infolen = 0; line->pos < line->len; infolen++) {
 		const char c = buf_getbyte(line);
-
 		if (c == ' ') {
 			break;
 		}
@@ -427,7 +379,6 @@ static int checkpubkey_line(buffer* line, int line_num, const char* filename, co
 			break;
 		}
 	}
-
 	if (infolen > 0) {
 		info_str = m_malloc(infolen + 1);
 		buf_setpos(line, infopos);
@@ -440,14 +391,13 @@ static int checkpubkey_line(buffer* line, int line_num, const char* filename, co
 
 	TRACE(("checkpubkey_line: line pos = %d len = %d", line->pos, line->len))
 
-	ret = cmp_base64_key(keyblob, keybloblen, (const unsigned char*)algo, algolen, line, NULL);
+	ret = cmp_base64_key(keyblob, keybloblen, (const unsigned char *) algo, algolen, line, NULL);
 
 	/* free pubkey_info if it is filled */
 	if (ret == DROPBEAR_SUCCESS) {
 #if DROPBEAR_SVR_PUBKEY_OPTIONS_BUILT
 		if (ret_options) {
 			*ret_options = svr_parse_pubkey_options(options_buf, line_num, filename);
-
 			if (*ret_options == NULL) {
 				ret = DROPBEAR_FAILURE;
 				goto out;
@@ -463,26 +413,24 @@ out:
 	if (options_buf) {
 		buf_free(options_buf);
 	}
-
 	if (info_str) {
 		m_free(info_str);
 	}
-
 	return ret;
 }
 
 /* Returns the full path to the user's authorized_keys file in an
  * allocated string which caller must free. */
-static char* authorized_keys_filepath( ) {
+static char *authorized_keys_filepath() {
 	size_t len = 0;
 	char *pathname = NULL, *dir = NULL;
-	const char* filename = "authorized_keys";
+	const char *filename = "authorized_keys";
 
-	dir = expand_homedir_path_home(svr_opts.authorized_keys_dir, ses.authstate.pw_dir);
+	dir = expand_homedir_path_home(svr_opts.authorized_keys_dir,
+				       ses.authstate.pw_dir);
 
 	/* allocate max required pathname storage,
-	 * = dir + "/" + "authorized_keys" + '\0' */
-	;
+	 * = dir + "/" + "authorized_keys" + '\0' */;
 	len = strlen(dir) + strlen(filename) + 2;
 	pathname = m_malloc(len);
 	snprintf(pathname, len, "%s/%s", dir, filename);
@@ -493,12 +441,14 @@ static char* authorized_keys_filepath( ) {
 /* Checks whether a specified publickey (and associated algorithm) is an
  * acceptable key for authentication */
 /* Returns DROPBEAR_SUCCESS if key is ok for auth, DROPBEAR_FAILURE otherwise */
-static int checkpubkey(const char* keyalgo, unsigned int keyalgolen, const unsigned char* keyblob,
-                       unsigned int keybloblen, struct PubKeyOptions** ret_options) {
-	FILE* authfile = NULL;
-	char* filename = NULL;
+static int checkpubkey(const char* keyalgo, unsigned int keyalgolen,
+		const unsigned char* keyblob, unsigned int keybloblen,
+		struct PubKeyOptions **ret_options) {
+
+	FILE * authfile = NULL;
+	char * filename = NULL;
 	int ret = DROPBEAR_FAILURE;
-	buffer* line = NULL;
+	buffer * line = NULL;
 	int line_num;
 	uid_t origuid;
 	gid_t origgid;
@@ -507,38 +457,36 @@ static int checkpubkey(const char* keyalgo, unsigned int keyalgolen, const unsig
 
 #if DROPBEAR_SVR_MULTIUSER
 	/* access the file as the authenticating user. */
-	origuid = getuid( );
-	origgid = getgid( );
-
-	if ((setegid(ses.authstate.pw_gid)) < 0 || (seteuid(ses.authstate.pw_uid)) < 0) {
+	origuid = getuid();
+	origgid = getgid();
+	if ((setegid(ses.authstate.pw_gid)) < 0 ||
+		(seteuid(ses.authstate.pw_uid)) < 0) {
 		dropbear_exit("Failed to set euid");
 	}
 #endif
 	/* check file permissions, also whether file exists */
-	if (checkpubkeyperms( ) == DROPBEAR_FAILURE) {
+	if (checkpubkeyperms() == DROPBEAR_FAILURE) {
 		TRACE(("bad authorized_keys permissions, or file doesn't exist"))
 	} else {
 		int fd;
 		/* we don't need to check pw and pw_dir for validity, since
 		 * its been done in checkpubkeyperms. */
-		filename = authorized_keys_filepath( );
+		filename = authorized_keys_filepath();
 		fd = open(filename, O_RDONLY | O_NONBLOCK);
-
 		if (fd >= 0) {
 			authfile = fdopen(fd, "r");
-
 			if (!authfile) {
 				/* fdopen could fail with ENOMEM */
 				m_close(fd);
 			}
 		}
-
 		if (!authfile) {
 			TRACE(("checkpubkey: failed opening %s: %s", filename, strerror(errno)))
 		}
 	}
 #if DROPBEAR_SVR_MULTIUSER
-	if ((seteuid(origuid)) < 0 || (setegid(origgid)) < 0) {
+	if ((seteuid(origuid)) < 0 ||
+		(setegid(origgid)) < 0) {
 		dropbear_exit("Failed to revert euid");
 	}
 #endif
@@ -546,7 +494,6 @@ static int checkpubkey(const char* keyalgo, unsigned int keyalgolen, const unsig
 	if (authfile == NULL) {
 		goto out;
 	}
-
 	TRACE(("checkpubkey: opened authorized_keys OK"))
 
 	line = buf_new(MAX_AUTHKEYS_LINE);
@@ -559,8 +506,8 @@ static int checkpubkey(const char* keyalgo, unsigned int keyalgolen, const unsig
 			break;
 		}
 
-		ret = checkpubkey_line(line, line_num, filename, keyalgo, keyalgolen, keyblob, keybloblen,
-		                       ret_options);
+		ret = checkpubkey_line(line, line_num, filename, keyalgo, keyalgolen,
+			keyblob, keybloblen, ret_options);
 		if (ret == DROPBEAR_SUCCESS) {
 			break;
 		}
@@ -574,15 +521,14 @@ out:
 	if (authfile) {
 		fclose(authfile);
 	}
-
 	if (line) {
 		buf_free(line);
 	}
-
 	m_free(filename);
 	TRACE(("leave checkpubkey: ret=%d", ret))
 	return ret;
 }
+
 
 /* Returns DROPBEAR_SUCCESS if file permissions for pubkeys are ok,
  * DROPBEAR_FAILURE otherwise.
@@ -590,32 +536,43 @@ out:
  * root or the user, and are g-w, o-w.
  * When this path is inside the user's home dir it checks up to and including
  * the home dir, otherwise it checks every path component. */
-static int checkpubkeyperms( ) {
-	char *path = authorized_keys_filepath( ), *sep = NULL;
-	int ret = DROPBEAR_SUCCESS;
+static int checkpubkeyperms() {
+	char *path = authorized_keys_filepath(), *sep = NULL;
+	int ret = DROPBEAR_FAILURE;
 
 	TRACE(("enter checkpubkeyperms"))
 
 	/* Walk back up path checking permissions, stopping at either homedir,
 	 * or root if the path is outside of the homedir. */
-	while ((sep = strrchr(path, '/')) != NULL) {
-		if (sep == path) { /* root directory */
-			sep++;
-		}
-
-		*sep = '\0';
-
-		if (checkfileperm(path) != DROPBEAR_SUCCESS) {
-			TRACE(("checkpubkeyperms: bad perm on %s", path))
-			ret = DROPBEAR_FAILURE;
-		}
-
-		if (strcmp(path, ses.authstate.pw_dir) == 0 || strcmp(path, "/") == 0) {
+	while (1) {
+		if (strlen(path) == 0) {
+			/* top */
+			ret = DROPBEAR_SUCCESS;
 			break;
 		}
+		if (checkfileperm(path) != DROPBEAR_SUCCESS) {
+			TRACE(("checkpubkeyperms: bad perm on %s", path))
+			break;
+		}
+
+		if (strcmp(path, ses.authstate.pw_dir) == 0) {
+			/* homedir */
+			TRACE(("homedir '%s'", path));
+			ret = DROPBEAR_SUCCESS;
+			break;
+		}
+
+		sep = strrchr(path, '/');
+		if (sep == NULL) {
+			/* top directory has been checked */
+			TRACE(("top"));
+			ret = DROPBEAR_SUCCESS;
+			break;
+		}
+		/* Drop the end path segment */
+		*sep = '\0';
 	}
 
-	/* all looks ok, return success */
 	m_free(path);
 
 	TRACE(("leave checkpubkeyperms"))
@@ -625,7 +582,7 @@ static int checkpubkeyperms( ) {
 /* Checks that a file is owned by the user or root, and isn't writable by
  * group or other */
 /* returns DROPBEAR_SUCCESS or DROPBEAR_FAILURE */
-static int checkfileperm(char* filename) {
+static int checkfileperm(char * filename) {
 	struct stat filestat;
 	int badperm = 0;
 
@@ -636,7 +593,8 @@ static int checkfileperm(char* filename) {
 		return DROPBEAR_FAILURE;
 	}
 	/* check ownership - user or root only*/
-	if (filestat.st_uid != ses.authstate.pw_uid && filestat.st_uid != 0) {
+	if (filestat.st_uid != ses.authstate.pw_uid
+			&& filestat.st_uid != 0) {
 		badperm = 1;
 		TRACE(("wrong ownership"))
 	}
@@ -645,15 +603,11 @@ static int checkfileperm(char* filename) {
 		badperm = 1;
 		TRACE(("wrong perms"))
 	}
-
 	if (badperm) {
 		if (!ses.authstate.perm_warn) {
 			ses.authstate.perm_warn = 1;
-			dropbear_log(LOG_INFO,
-			             "%s must be owned by user or root, and not writable by group or others",
-			             filename);
+			dropbear_log(LOG_INFO, "%s must be owned by user or root, and not writable by group or others", filename);
 		}
-
 		TRACE(("leave checkfileperm: failure perms/owner"))
 		return DROPBEAR_FAILURE;
 	}
@@ -663,10 +617,10 @@ static int checkfileperm(char* filename) {
 }
 
 #if DROPBEAR_FUZZ
-void fuzz_checkpubkey_line(buffer* line, int line_num, char* filename, const char* algo,
-                           unsigned int algolen, const unsigned char* keyblob,
-                           unsigned int keybloblen) {
-	struct PubKeyOptions* options = NULL;
+void fuzz_checkpubkey_line(buffer* line, int line_num, char* filename,
+		const char* algo, unsigned int algolen,
+		const unsigned char* keyblob, unsigned int keybloblen) {
+	struct PubKeyOptions *options = NULL;
 	checkpubkey_line(line, line_num, filename, algo, algolen, keyblob, keybloblen, &options);
 	svr_pubkey_options_cleanup(options);
 }
