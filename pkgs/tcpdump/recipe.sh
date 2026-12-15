@@ -1,11 +1,11 @@
 # recipe.sh: Собрать tcpdump только с библиотекой целевой системы
 # Автор: Елчинян Арен Артурович, 2026
 # Подсистема: сборка пакетов
-# Первое изменение: 18.10.2026, последнее изменение: 18.10.2026
+# Первое изменение: 18.10.2026, последнее изменение: 15.12.2026
 # Статус доступа: общедоступный
 
 prepare
-ln -sfn "$BUILD_ROOT/libpcap/libpcap-1.10.5" "$work/libpcap"
+ln -sfn "$BUILD_ROOT/libpcap/libpcap-1.10.7" "$work/libpcap"
 export CFLAGS='-O2 -D__synapse__ -U__linux__' LDFLAGS=-static PKG_CONFIG=false
 
 (
@@ -17,4 +17,4 @@ export CFLAGS='-O2 -D__synapse__ -U__linux__' LDFLAGS=-static PKG_CONFIG=false
 make -C "$source" -j"$JOBS"
 copy "$source/tcpdump" bin/tcpdump
 copy "$source/LICENSE" usr/share/licenses/tcpdump/LICENSE
-copy "$BUILD_ROOT/libpcap/libpcap-1.10.5/LICENSE" usr/share/licenses/tcpdump/libpcap-LICENSE
+copy "$BUILD_ROOT/libpcap/libpcap-1.10.7/LICENSE" usr/share/licenses/tcpdump/libpcap-LICENSE
