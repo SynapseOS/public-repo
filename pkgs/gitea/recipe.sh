@@ -1,13 +1,13 @@
 # recipe.sh: Упаковать проверенный статический выпуск Gitea
 # Автор: Елчинян Арен Артурович, 2026, x86_64, Linux amd64 ABI
 # Подсистема: сервер Git
-# Первое изменение: 23.10.2026, последнее изменение: 23.10.2026
+# Первое изменение: 23.10.2026, последнее изменение: 15.12.2026
 # Статус доступа: общедоступный
 
 prepare
 
-fetch 'https://dl.gitea.com/gitea/28.2.0/gitea-28.2.0-linux-amd64.xz' \
-	'3f3c217eb56fd25e6c8c8bd36c6fc64e2fba5f6e364c30d35b3fec39292679ee' \
+fetch 'https://dl.gitea.com/gitea/28.4.0/gitea-28.4.0-linux-amd64.xz' \
+	'0b60b8efd1c7d948d927ef29e849d7263eb000c3cb2ae5d4303e3ecbdeaaa237' \
 	"$work/gitea-linux-amd64.xz"
 
 xz -dc "$work/gitea-linux-amd64.xz" > "$work/gitea"

@@ -1,9 +1,9 @@
 {
   "name": "gitea",
-  "version": "28.2.0-r1",
-  "source": "https://github.com/go-gitea/gitea/archive/refs/tags/v28.2.0.tar.gz",
-  "sha256": "08f602f6c17c4e74747302aba860a8093f98f1e5310261ec362a5f1221a5da0f",
-  "source_directory": "gitea-28.2.0",
+  "version": "28.4.0-r0",
+  "source": "https://github.com/go-gitea/gitea/archive/refs/tags/v28.4.0.tar.gz",
+  "sha256": "bde39cf81d024884e5bc289bac0e5da2ddb021e21908b11041ec3276e37e5983",
+  "source_directory": "gitea-28.4.0",
   "patches": [],
   "build_system": "recipe"
 }
