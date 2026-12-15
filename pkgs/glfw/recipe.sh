@@ -3,7 +3,7 @@
 # Автор: Елчинян Арен Артурович, 2026
 # Архитектура: x86_64, ABI: synapse-x86_64-v1
 # Подсистема: сборка пакетов
-# Первое изменение: 23.10.2026, последнее изменение: 23.10.2026
+# Первое изменение: 23.10.2026, последнее изменение: 15.12.2026
 # Статус доступа: общедоступный
 
 prepare
@@ -38,8 +38,8 @@ cmake -S "$source" -B "$work/build" -G Ninja \
 
 cmake --build "$work/build" -j"$JOBS"
 
-copy "$work/build/src/libglfw.so.3.4" usr/lib/libglfw.so
-copy "$work/build/src/libglfw.so.3.4" usr/lib/libglfw.so.3
+copy "$work/build/src/libglfw.so.3.5" usr/lib/libglfw.so
+copy "$work/build/src/libglfw.so.3.5" usr/lib/libglfw.so.3
 copy "$source/include/GLFW/glfw3.h" usr/include/GLFW/glfw3.h
 copy "$source/include/GLFW/glfw3native.h" usr/include/GLFW/glfw3native.h
 copy "$source/LICENSE.md" usr/share/licenses/glfw/LICENSE.md

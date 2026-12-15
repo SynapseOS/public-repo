@@ -1,8 +1,8 @@
 {
-  "version": "3.4.0-r1",
-  "source": "https://codeload.github.com/glfw/glfw/tar.gz/refs/tags/3.4",
-  "sha256": "c038d34200234d071fae9345bc455e4a8f2f544ab60150765d7704e08f3dac01",
-  "source_directory": "glfw-3.4",
+  "version": "3.5.1-r0",
+  "source": "https://github.com/glfw/glfw/releases/download/3.5.1/glfw-3.5.1.zip",
+  "sha256": "ea79bc5feffc254c87291980c2d0bce9acebb68c4983b79f961dcd2cb8a611a0",
+  "source_directory": "glfw-3.5.1",
   "patches": [
     "patches/synapse-shm-ftruncate.patch"
   ],
