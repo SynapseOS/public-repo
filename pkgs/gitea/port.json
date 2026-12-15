@@ -1,6 +1,6 @@
 {
   "name": "gitea",
-  "version": "28.4.0-r0",
+  "version": "28.4.0-r1",
   "source": "https://github.com/go-gitea/gitea/archive/refs/tags/v28.4.0.tar.gz",
   "sha256": "bde39cf81d024884e5bc289bac0e5da2ddb021e21908b11041ec3276e37e5983",
   "source_directory": "gitea-28.4.0",

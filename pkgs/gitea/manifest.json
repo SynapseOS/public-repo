@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "gitea",
-  "version": "28.4.0-r0",
+  "version": "28.4.0-r1",
   "description": "Gitea Git server from the upstream static release",
   "kind": "application",
   "arch": "x86_64",

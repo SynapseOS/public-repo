@@ -125,6 +125,7 @@ $(BUILD_ROOT)/go-runtime/.built: $(BUILD_ROOT)/go/.built
 go: $(BUILD_ROOT)/go-runtime/.built
 
 $(BUILD_ROOT)/caddy/.built: $(BUILD_ROOT)/go-runtime/.built
+$(BUILD_ROOT)/gitea/.built: $(BUILD_ROOT)/go-runtime/.built
 $(BUILD_ROOT)/prometheus/.built: $(BUILD_ROOT)/synapse-exporter/.built
 
 $(BUILD_ROOT)/synapse-recorder/.built: $(BUILD_ROOT)/zlib/.built
