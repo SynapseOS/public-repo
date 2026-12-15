@@ -100,7 +100,7 @@ $(SDK)/.mbedtls-ready: $(SDK)/.ready
 	@touch "$@"
 $(BUILD_ROOT)/sdl2/.built: $(ROOT)/pkgs/mindustry-desktop/SDL_synapsevideo.c
 $(BUILD_ROOT)/qt6-llvm-runtime/.built: $(ROOT)/pkgs/qt6-base/runtime.sh
-$(BUILD_ROOT)/qt6-base/.built: $(BUILD_ROOT)/weston/.built $(BUILD_ROOT)/opengl/.built $(BUILD_ROOT)/qt6-llvm-runtime/.built $(ROOT)/build/cxx-shared.sh
+$(BUILD_ROOT)/qt6-base/.built: $(BUILD_ROOT)/weston/.built $(BUILD_ROOT)/opengl/.built $(BUILD_ROOT)/qt6-llvm-runtime/.built $(BUILD_ROOT)/libcurl/.built $(ROOT)/build/cxx-shared.sh
 $(BUILD_ROOT)/qt6-wayland/.built: $(BUILD_ROOT)/qt6-base/.built
 $(BUILD_ROOT)/synapse-link/.built: $(BUILD_ROOT)/qt6-wayland/.built $(ROOT)/pkgs/qt6-base/launch.c $(ROOT)/build/cxx-shared.sh
 $(BUILD_ROOT)/wayland-pattern-test/.built: $(BUILD_ROOT)/qt6-wayland/.built \

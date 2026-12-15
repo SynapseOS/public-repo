@@ -242,17 +242,6 @@
     "sha256": "9c3030ec11ed1e93de79ed2075e2621d3f40595581df91fe75935d70b68a7b1a"
   },
   {
-    "name": "libcurl",
-    "version": "8.23.0-r0",
-    "license": "curl",
-    "branch": "edge",
-    "repository": "main",
-    "commit": "b92ab102bb2a752ea3f69911889ebd462b801121",
-    "filename": "libcurl-8.23.0-r0.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/libcurl-8.23.0-r0.apk",
-    "sha256": "8a7602f4625610c858a4583d9a731cb236a60f9fd0dd972b32dbb63a4eb94f1f"
-  },
-  {
     "name": "libdrm",
     "version": "2.4.134-r0",
     "license": "MIT",

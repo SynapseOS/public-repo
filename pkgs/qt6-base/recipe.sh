@@ -1,11 +1,41 @@
 # recipe.sh: подготовить musl Qt и собрать проверку Qt Widgets
 # Автор: Елчинян Арен Артурович, 2026, архитектура x86_64, ABI musl и Linux
 # Подсистема: графические пакеты
-# Первое изменение: 18.10.2026, последнее изменение: 10.12.2026
+# Первое изменение: 18.10.2026, последнее изменение: 15.12.2026
 # Статус доступа: общедоступный, MIT
 
 source "$port/runtime.sh"
 qt_import_assets
+rm -f -- "$work/stage/usr/lib/libcurl.so.4" "$work/metadata/libcurl.txt"
+ln -sfn libssl.so.3 "$work/stage/usr/lib/libssl.so"
+ln -sfn libcrypto.so.3 "$work/stage/usr/lib/libcrypto.so"
+
+curl_source="$work/curl-source"
+rm -rf -- "$curl_source"
+mkdir -p "$curl_source"
+tar -xf "$BUILD_ROOT/libcurl/source.tar" -C "$curl_source" --strip-components=1
+(
+	cd "$curl_source"
+	SYNAPSE_LINK_MODE=dynamic CC="$CC" CFLAGS='-O2 -Werror -fPIC -pthread' \
+		CPPFLAGS="-D_GNU_SOURCE -D__synapse__ -I$BUILD_ROOT/openssl/payload/usr/include" \
+		LDFLAGS="-L$work/stage/usr/lib -Wl,-rpath-link,$work/stage/usr/lib -pthread" \
+		PKG_CONFIG=false ac_cv_func_getifaddrs=no ac_cv_func_eventfd=no \
+		./configure --build=x86_64-linux-gnu --host=x86_64-linux-musl \
+			--prefix=/usr --enable-shared --disable-static --disable-threaded-resolver \
+			--disable-ares --disable-ipv6 --disable-ldap --disable-ldaps \
+			--disable-rtsp --disable-dict --disable-telnet --disable-tftp \
+			--disable-smb --disable-pop3 --disable-imap --disable-smtp \
+			--disable-gopher --disable-mqtt --disable-ftp \
+			--without-libpsl --without-libidn2 --without-librtmp \
+			--without-nghttp2 --without-nghttp3 --without-ngtcp2 \
+			--without-libssh2 --without-zstd --without-brotli --without-zlib \
+			--with-openssl --with-ca-bundle=/etc/ssl/certs/ca-certificates.crt \
+			--without-ca-path
+	make -j"$JOBS" -C lib
+)
+copy "$curl_source/lib/.libs/libcurl.so.4" usr/lib/qt6/runtime/libcurl.so.4
+copy "$curl_source/COPYING" usr/share/licenses/qt6-base/curl/COPYING
+copy "$ROOT/pkgs/libcurl/port.json" usr/share/licenses/qt6-base/curl/port.json
 
 # Использовать FreeType из сборки Weston с прежним SONAME
 weston_sdk="$BUILD_ROOT/weston/sdk/usr"
