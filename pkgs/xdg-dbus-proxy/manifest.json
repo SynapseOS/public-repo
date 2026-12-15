@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "xdg-dbus-proxy",
-  "version": "0.1.8-r1",
+  "version": "0.1.9-r0",
   "description": "D-Bus message filter for Flatpak sandboxes",
   "kind": "application",
   "arch": "x86_64",

@@ -1,0 +1,72 @@
+#!/bin/bash
+# netcheck-auto: периодическая проверка DNS-серверов из resolv.conf
+# Автор: Елчинян Арен Артурович, 2026
+# Архитектура: x86_64, ABI: служба SynapseOS
+# Описание: Пишет результаты опроса в /synapse/s/resolv_bench.txt, пока включена настройка
+# Подсистема: сеть
+# Первое изменение: 15.12.2026, последнее изменение: 15.12.2026
+# Доступ: коммерческий
+
+interval=60
+log=/synapse/s/resolv_bench.txt
+config=/etc/settings.ini
+resolv=/etc/resolv.conf
+
+# Прочитать значение Network.DnsCheck из settings.ini без запуска settings
+read_enabled() {
+    [[ -f $config ]] || return 1
+    local value
+    value=$(sed -n '/^\[Network\]/,/^\[/p' "$config" |
+        sed -n 's/^[[:space:]]*DnsCheck[[:space:]]*=[[:space:]]*//p' | head -1)
+    value=${value%%[[:space:]]*}
+    [[ $value == 1 ]]
+}
+
+# Опросить один сервер случайным именем в зоне .invalid и записать строку результата
+dns_check() {
+    local server=$1 name=$2
+    local start end rtt
+    local out result stamp
+
+    start=${EPOCHREALTIME/./}
+    out=$(/bin/nslookup -timeout=3 -type=A "$name" "$server" 2>&1)
+    end=${EPOCHREALTIME/./}
+    rtt=$(( (end - start) / 1000 ))
+    stamp=$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date '+%Y-%m-%dT%H:%M:%S')
+
+    case $out in
+        *"DNS timeout"*|*"malformed"*)
+            result=timeout
+            ;;
+        *"DNS NXDOMAIN"*|*"DNS SERVFAIL"*|*"DNS REFUSED"*|*"no A/AAAA"*)
+            result=answered
+            ;;
+        *"Server:"*)
+            result=ok
+            ;;
+        *)
+            result=error
+            ;;
+    esac
+
+    printf '%s server=%s name=%s result=%s rtt_ms=%s\n' \
+        "$stamp" "$server" "$name" "$result" "$rtt" >> "$log"
+}
+
+while :; do
+    if read_enabled && [[ -f $resolv ]]; then
+        mkdir -p "${log%/*}"
+        servers=$(sed -n 's/^[[:space:]]*nameserver[[:space:]]\{1,\}\([^[:space:]]*\).*/\1/p' \
+            "$resolv" | head -3)
+        name="chk$RANDOM$RANDOM.invalid"
+        for server in $servers; do
+            dns_check "$server" "$name"
+        done
+
+        if [[ -f $log ]] && (( $(wc -l < "$log") > 100 )); then
+            tail -100 "$log" > "$log.tmp" && mv "$log.tmp" "$log"
+        fi
+    fi
+
+    sleep "$interval"
+done

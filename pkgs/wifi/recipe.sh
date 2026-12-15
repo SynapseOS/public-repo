@@ -15,3 +15,7 @@ mkdir -p "$payload/etc/services"
 printf '%s\n' 'exec /bin/bash /usr/libexec/wifi-auto' > "$payload/etc/services/wifi"
 chmod 700 "$payload/etc/services/wifi"
 chmod 755 "$payload/usr/libexec/wifi-auto"
+copy "$port/files/netcheck" usr/libexec/netcheck-auto
+printf '%s\n' 'exec /bin/bash /usr/libexec/netcheck-auto' > "$payload/etc/services/netcheck"
+chmod 700 "$payload/etc/services/netcheck"
+chmod 755 "$payload/usr/libexec/netcheck-auto"

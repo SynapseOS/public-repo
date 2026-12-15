@@ -1,14 +1,14 @@
 [
   {
     "name": "libffi",
-    "version": "3.8.2-r1",
+    "version": "3.8.3-r0",
     "license": "MIT",
     "branch": "edge",
     "repository": "main",
-    "commit": "aa6e8637fb04989a94a2584544a9a161b17d42a0",
-    "filename": "libffi-3.8.2-r1.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/libffi-3.8.2-r1.apk",
-    "sha256": "9b6d50397c6530786b42d380a1a5944ffe6d6e60ad79651f6e586a3df14a4b1b"
+    "commit": "86f26638c2b56601a432a7e36a43f50d5e5a1afc",
+    "filename": "libffi-3.8.3-r0.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/libffi-3.8.3-r0.apk",
+    "sha256": "2a188dc1efb1bc987f8284123262a1592d28a01e4acc82cdf7147ce31222083f"
   },
   {
     "name": "libgcc",
@@ -56,14 +56,14 @@
   },
   {
     "name": "xz-libs",
-    "version": "5.8.4-r0",
+    "version": "5.8.5-r0",
     "license": "GPL-2.0-or-later AND 0BSD AND Public-Domain AND LGPL-2.1-or-later",
     "branch": "edge",
     "repository": "main",
-    "commit": "950af2f9ad0e4518d167e8ce0b41e7be0a7a730e",
-    "filename": "xz-libs-5.8.4-r0.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/xz-libs-5.8.4-r0.apk",
-    "sha256": "c32448d77e4b41bc48ffd5bc66ff4ba7a3e17bd4278238d90d6a30f82194cf49"
+    "commit": "007fb123e41729b07f96878c580a7763cf45cb8d",
+    "filename": "xz-libs-5.8.5-r0.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/xz-libs-5.8.5-r0.apk",
+    "sha256": "0c4e24ef67c6e396fe0caebba7b853452e564b5b95ca41828af5f354f53b180e"
   },
   {
     "name": "zlib",

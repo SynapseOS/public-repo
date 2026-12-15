@@ -67,14 +67,14 @@
   },
   {
     "name": "duktape-libs",
-    "version": "2.7.0-r3",
+    "version": "2.7.0-r4",
     "license": "MIT",
     "branch": "edge",
     "repository": "community",
-    "commit": "a9e2a2dc46f377eb25884f7fea9834492de7f518",
-    "filename": "duktape-libs-2.7.0-r3.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/community/x86_64/duktape-libs-2.7.0-r3.apk",
-    "sha256": "ad9c7bf4ce34a30cc94c38cde7428eaf083472038adb79ca901f57a05b8e824a"
+    "commit": "0f7f51000b550f37eec1ae4335dd2bc4bc7ba5e5",
+    "filename": "duktape-libs-2.7.0-r4.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/community/x86_64/duktape-libs-2.7.0-r4.apk",
+    "sha256": "77f224d3a6cba1296e19e170367e80a010bd6603c493804ebf4dffaaf8da4090"
   },
   {
     "name": "font-opensans",
@@ -199,14 +199,14 @@
   },
   {
     "name": "libblkid",
-    "version": "2.42.4-r3",
+    "version": "2.42.4-r4",
     "license": "LGPL-2.1-or-later",
     "branch": "edge",
     "repository": "main",
-    "commit": "087ea48145e24307010ba91f403c5ff8f402568c",
-    "filename": "libblkid-2.42.4-r3.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/libblkid-2.42.4-r3.apk",
-    "sha256": "8d8dba04a09fb82112933432d3e254b6a11a4f12022da3845eb4a50772a7e03a"
+    "commit": "4ef340e38d3a885262fa916eb8ff18737663704b",
+    "filename": "libblkid-2.42.4-r4.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/libblkid-2.42.4-r4.apk",
+    "sha256": "75ae73f8c363e34e6637fa9156df26fa5b0430365e131af21a2fc71a4d921250"
   },
   {
     "name": "libbsd",
@@ -309,14 +309,14 @@
   },
   {
     "name": "libffi",
-    "version": "3.8.2-r1",
+    "version": "3.8.3-r0",
     "license": "MIT",
     "branch": "edge",
     "repository": "main",
-    "commit": "aa6e8637fb04989a94a2584544a9a161b17d42a0",
-    "filename": "libffi-3.8.2-r1.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/libffi-3.8.2-r1.apk",
-    "sha256": "9b6d50397c6530786b42d380a1a5944ffe6d6e60ad79651f6e586a3df14a4b1b"
+    "commit": "86f26638c2b56601a432a7e36a43f50d5e5a1afc",
+    "filename": "libffi-3.8.3-r0.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/libffi-3.8.3-r0.apk",
+    "sha256": "2a188dc1efb1bc987f8284123262a1592d28a01e4acc82cdf7147ce31222083f"
   },
   {
     "name": "libgcc",
@@ -386,14 +386,14 @@
   },
   {
     "name": "libmd",
-    "version": "1.3.0-r0",
-    "license": "BSD-3-Clause AND BSD-2-Clause AND ISC AND Beerware AND Public Domain",
+    "version": "1.3.0-r1",
+    "license": "BSD-3-Clause AND BSD-2-Clause AND ISC AND Beerware AND LicenseRef-Public-Domain",
     "branch": "edge",
     "repository": "main",
-    "commit": "b9f624c71024df38a4cd84bc84b51fc3498f15a7",
-    "filename": "libmd-1.3.0-r0.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/libmd-1.3.0-r0.apk",
-    "sha256": "0d49d6bb91fafb818fccd9df25927ed51a308c944df2ffdbb505b364c9042df8"
+    "commit": "9b11603581de8019ba5d7d4b2c81178b6022d14c",
+    "filename": "libmd-1.3.0-r1.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/libmd-1.3.0-r1.apk",
+    "sha256": "9bda6f9e3f7e061ea053e48bd958b86f4dcd2c3250dc200c60e1ad657d52df65"
   },
   {
     "name": "libmng",
@@ -408,14 +408,14 @@
   },
   {
     "name": "libmount",
-    "version": "2.42.4-r3",
+    "version": "2.42.4-r4",
     "license": "LGPL-2.1-or-later",
     "branch": "edge",
     "repository": "main",
-    "commit": "087ea48145e24307010ba91f403c5ff8f402568c",
-    "filename": "libmount-2.42.4-r3.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/libmount-2.42.4-r3.apk",
-    "sha256": "a00a33f48275be8fc56011524c9ea0451be7de8d146d908a1d94dd7068ca2d23"
+    "commit": "4ef340e38d3a885262fa916eb8ff18737663704b",
+    "filename": "libmount-2.42.4-r4.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/libmount-2.42.4-r4.apk",
+    "sha256": "8f6f0787a0758f7c92d73d45d7f830d589e24e1d140d49bd9d6b2de3fdcb3a75"
   },
   {
     "name": "libpciaccess",
@@ -518,14 +518,14 @@
   },
   {
     "name": "libudev-zero",
-    "version": "1.0.5-r0",
+    "version": "1.0.5-r1",
     "license": "ISC",
     "branch": "edge",
     "repository": "community",
-    "commit": "379245f90cbe864d08fc6d72cb97336576a3005b",
-    "filename": "libudev-zero-1.0.5-r0.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/community/x86_64/libudev-zero-1.0.5-r0.apk",
-    "sha256": "b998314ee0a312bddd6be0b0870dd987470717a89d74aab486bebc2712917e5a"
+    "commit": "0964a78c3f18309e3bed857d20a16f9d4e0c2e91",
+    "filename": "libudev-zero-1.0.5-r1.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/community/x86_64/libudev-zero-1.0.5-r1.apk",
+    "sha256": "8deecb68bb4a487b51dae8d4512727b42a9ea4189af5aea9d324b6f3a12e6771"
   },
   {
     "name": "libunistring",
@@ -782,14 +782,14 @@
   },
   {
     "name": "qt6-qtbase",
-    "version": "6.12.0-r0",
+    "version": "6.12.1-r0",
     "license": "LGPL-2.1-only AND LGPL-3.0-only AND GPL-3.0-only AND Qt-GPL-exception-1.0",
     "branch": "edge",
     "repository": "community",
-    "commit": "f62329886b5ff40d10879035728e7e0038c082d6",
-    "filename": "qt6-qtbase-6.12.0-r0.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/community/x86_64/qt6-qtbase-6.12.0-r0.apk",
-    "sha256": "f980ba00e5f4ae83436fe0841345038ffe1c4b8f4c88143cbdb4b8c28fd38b26"
+    "commit": "94453404b05565638bf79c4ae50d1d59176e54c6",
+    "filename": "qt6-qtbase-6.12.1-r0.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/community/x86_64/qt6-qtbase-6.12.1-r0.apk",
+    "sha256": "b2d391a5d5d7af3e33e7f604e04dd336f96ea295d1519eeaecef48dc713fd258"
   },
   {
     "name": "qt6-qtbase-wayland",
@@ -804,58 +804,58 @@
   },
   {
     "name": "qt6-qtbase-x11",
-    "version": "6.12.0-r0",
+    "version": "6.12.1-r0",
     "license": "LGPL-2.1-only AND LGPL-3.0-only AND GPL-3.0-only AND Qt-GPL-exception-1.0",
     "branch": "edge",
     "repository": "community",
-    "commit": "f62329886b5ff40d10879035728e7e0038c082d6",
-    "filename": "qt6-qtbase-x11-6.12.0-r0.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/community/x86_64/qt6-qtbase-x11-6.12.0-r0.apk",
-    "sha256": "92e6a1a4b3feb00bfa702f7076a5416b2ee0729e4ae75229b6422a8b29503f15"
+    "commit": "94453404b05565638bf79c4ae50d1d59176e54c6",
+    "filename": "qt6-qtbase-x11-6.12.1-r0.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/community/x86_64/qt6-qtbase-x11-6.12.1-r0.apk",
+    "sha256": "db8ca3b64fd3459fec958842e24b53462edc340b4c35cd0dab3e23ee9d6a18c2"
   },
   {
     "name": "qt6-qtdeclarative",
-    "version": "6.12.0-r2",
+    "version": "6.12.1-r0",
     "license": "LGPL-2.1-only AND LGPL-3.0-only AND GPL-3.0-only AND Qt-GPL-exception-1.0",
     "branch": "edge",
     "repository": "community",
-    "commit": "22234f7044e01b73ad47ca9655dcd3c7dca648d5",
-    "filename": "qt6-qtdeclarative-6.12.0-r2.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/community/x86_64/qt6-qtdeclarative-6.12.0-r2.apk",
-    "sha256": "68df3f8a4f736ca694dd8f9e7f34f54fb379526af3f140e1d97319cda8c4cb63"
+    "commit": "94453404b05565638bf79c4ae50d1d59176e54c6",
+    "filename": "qt6-qtdeclarative-6.12.1-r0.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/community/x86_64/qt6-qtdeclarative-6.12.1-r0.apk",
+    "sha256": "7370722e78d758872b749a10f930213f71c65e0e1d85d41f4afd24152646f485"
   },
   {
     "name": "qt6-qtimageformats",
-    "version": "6.12.0-r0",
+    "version": "6.12.1-r0",
     "license": "LGPL-2.1-only AND LGPL-3.0-only AND GPL-3.0-only AND Qt-GPL-exception-1.0",
     "branch": "edge",
     "repository": "community",
-    "commit": "6a90a193c394ac5e57468bbf61e7176aa894927e",
-    "filename": "qt6-qtimageformats-6.12.0-r0.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/community/x86_64/qt6-qtimageformats-6.12.0-r0.apk",
-    "sha256": "28130619a79feeef65ab75a063575eadf8f4f5d49445440c8dcb81c87a100607"
+    "commit": "94453404b05565638bf79c4ae50d1d59176e54c6",
+    "filename": "qt6-qtimageformats-6.12.1-r0.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/community/x86_64/qt6-qtimageformats-6.12.1-r0.apk",
+    "sha256": "59738e3067fce6ebdaa5565db5199835c5bf469b8a7ef8d4f27e50943aed26a7"
   },
   {
     "name": "qt6-qtsvg",
-    "version": "6.12.0-r0",
+    "version": "6.12.1-r0",
     "license": "LGPL-2.1-only AND LGPL-3.0-only AND GPL-3.0-only AND Qt-GPL-exception-1.0",
     "branch": "edge",
     "repository": "community",
-    "commit": "6a90a193c394ac5e57468bbf61e7176aa894927e",
-    "filename": "qt6-qtsvg-6.12.0-r0.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/community/x86_64/qt6-qtsvg-6.12.0-r0.apk",
-    "sha256": "71006bee79fe5f952894a2ce85de63582b1a076941ae6c6b687489205e9cedea"
+    "commit": "94453404b05565638bf79c4ae50d1d59176e54c6",
+    "filename": "qt6-qtsvg-6.12.1-r0.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/community/x86_64/qt6-qtsvg-6.12.1-r0.apk",
+    "sha256": "deedcc5440f14bbb25362c42ceaf14522489ab00441102578ef4f86e7b67b65c"
   },
   {
     "name": "qt6-qtwayland",
-    "version": "6.12.0-r0",
+    "version": "6.12.1-r0",
     "license": "LGPL-2.1-only AND LGPL-3.0-only AND GPL-3.0-only AND Qt-GPL-exception-1.0",
     "branch": "edge",
     "repository": "community",
-    "commit": "14246af2c056503698b604a2c56f0d7fd9efabcc",
-    "filename": "qt6-qtwayland-6.12.0-r0.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/community/x86_64/qt6-qtwayland-6.12.0-r0.apk",
-    "sha256": "e4d962ccc614148d1bbcfd15d3b2d278c56fab53c6c82f39d367ab488d7015f0"
+    "commit": "94453404b05565638bf79c4ae50d1d59176e54c6",
+    "filename": "qt6-qtwayland-6.12.1-r0.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/community/x86_64/qt6-qtwayland-6.12.1-r0.apk",
+    "sha256": "7a06d7926871f8e0413a4d8fa2be97877a3f2d2773ac955ae31f453910ea87e8"
   },
   {
     "name": "spirv-tools",
@@ -958,14 +958,14 @@
   },
   {
     "name": "xz-libs",
-    "version": "5.8.4-r0",
+    "version": "5.8.5-r0",
     "license": "GPL-2.0-or-later AND 0BSD AND Public-Domain AND LGPL-2.1-or-later",
     "branch": "edge",
     "repository": "main",
-    "commit": "950af2f9ad0e4518d167e8ce0b41e7be0a7a730e",
-    "filename": "xz-libs-5.8.4-r0.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/xz-libs-5.8.4-r0.apk",
-    "sha256": "c32448d77e4b41bc48ffd5bc66ff4ba7a3e17bd4278238d90d6a30f82194cf49"
+    "commit": "007fb123e41729b07f96878c580a7763cf45cb8d",
+    "filename": "xz-libs-5.8.5-r0.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/main/x86_64/xz-libs-5.8.5-r0.apk",
+    "sha256": "0c4e24ef67c6e396fe0caebba7b853452e564b5b95ca41828af5f354f53b180e"
   },
   {
     "name": "zlib",
@@ -991,13 +991,13 @@
   },
   {
     "name": "qt6-qtbase-dev",
-    "version": "6.12.0-r0",
+    "version": "6.12.1-r0",
     "license": "LGPL-2.1-only AND LGPL-3.0-only AND GPL-3.0-only AND Qt-GPL-exception-1.0",
     "branch": "edge",
     "repository": "community",
-    "commit": "f62329886b5ff40d10879035728e7e0038c082d6",
-    "filename": "qt6-qtbase-dev-6.12.0-r0.apk",
-    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/community/x86_64/qt6-qtbase-dev-6.12.0-r0.apk",
-    "sha256": "99fff38828354bc208862d84a5425ff086c7883597624a6bd215bf46e3ed9cce"
+    "commit": "94453404b05565638bf79c4ae50d1d59176e54c6",
+    "filename": "qt6-qtbase-dev-6.12.1-r0.apk",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/edge/community/x86_64/qt6-qtbase-dev-6.12.1-r0.apk",
+    "sha256": "77434acfb7b4944f07183e1101ec380d1d5cc3a194748cc5026b3031a57baffa"
   }
 ]

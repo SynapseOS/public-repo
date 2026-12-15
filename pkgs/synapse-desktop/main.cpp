@@ -13,6 +13,7 @@
 #if __has_include(<synapse/display-inventory.h>)
 #include <synapse/display-inventory.h>
 #endif
+#include <algorithm>
 #include <ctime>
 #include <QApplication>
 #include <QCheckBox>
@@ -176,6 +177,145 @@ static QHash<QString, QString> flatpakFields(const QString &path) {
 static QStringList flatpakExportPaths() {
 	return {QDir::homePath() + QStringLiteral("/.local/share/flatpak/exports/share/applications"),
 	        QStringLiteral("/var/lib/flatpak/exports/share/applications")};
+}
+
+// Программа из обычного .desktop файла
+struct DesktopAppEntry {
+	QString title;
+	QString group;
+	QString iconName;
+	QString program;
+	QStringList arguments;
+};
+
+// Разобрать команду Exec, убрав коды подстановки полей
+static QStringList desktopExecArguments(const QString &exec) {
+	QStringList command = QProcess::splitCommand(exec);
+	QStringList result;
+
+	for (const QString &part : command) {
+		if (part == QStringLiteral("%%")) {
+			result.append(QStringLiteral("%"));
+		} else if (!part.startsWith(QLatin1Char('%'))) {
+			result.append(part);
+		}
+	}
+
+	return result;
+}
+
+// Отнести XDG-категории .desktop файла к группе меню
+static QString desktopGroup(const QString &categories) {
+	const QStringList parts = categories.split(QLatin1Char(';'), Qt::SkipEmptyParts);
+
+	for (const QString &part : parts) {
+		if (part == QStringLiteral("Game")) {
+			return QStringLiteral("Игры");
+		}
+	}
+
+	for (const QString &part : parts) {
+		if (part.startsWith(QStringLiteral("Audio")) || part.startsWith(QStringLiteral("Video"))) {
+			return QStringLiteral("Мультимедиа");
+		}
+	}
+
+	for (const QString &part : parts) {
+		if (part.startsWith(QStringLiteral("Office"))) {
+			return QStringLiteral("Офис");
+		}
+
+		if (part.startsWith(QStringLiteral("Development"))) {
+			return QStringLiteral("Разработка");
+		}
+
+		if (part.startsWith(QStringLiteral("Network"))) {
+			return QStringLiteral("Сеть");
+		}
+	}
+
+	return QStringLiteral("Система");
+}
+
+// Собрать программы из .desktop файлов стандартных каталогов приложений
+static QList<DesktopAppEntry> scanDesktopEntries() {
+	QList<DesktopAppEntry> entries;
+	QSet<QString> seen;
+
+	const QStringList directories =
+	    QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation);
+
+	for (const QString &directory : directories) {
+		const QDir dir(directory);
+		const QFileInfoList files = dir.entryInfoList({QStringLiteral("*.desktop")}, QDir::Files,
+		                                            QDir::Name);
+
+		for (const QFileInfo &info : files) {
+			const QHash<QString, QString> fields = flatpakFields(info.absoluteFilePath());
+			if (fields.value(QStringLiteral("Type")) != QStringLiteral("Application") ||
+			    fields.value(QStringLiteral("NoDisplay")) == QStringLiteral("true") ||
+			    fields.value(QStringLiteral("Hidden")) == QStringLiteral("true") ||
+			    fields.value(QStringLiteral("Terminal")) == QStringLiteral("true")) {
+				continue;
+			}
+
+			const QString tryExec = fields.value(QStringLiteral("TryExec"));
+			if (!tryExec.isEmpty() && !QFileInfo(tryExec).isExecutable()) {
+				continue;
+			}
+
+			const QStringList command = desktopExecArguments(fields.value(QStringLiteral("Exec")));
+			if (command.isEmpty()) {
+				continue;
+			}
+
+			QString program = command.first();
+			if (!program.contains(QLatin1Char('/'))) {
+				program = QStandardPaths::findExecutable(program);
+				if (program.isEmpty()) {
+					continue;
+				}
+			}
+
+			if (!QFileInfo(program).isExecutable()) {
+				continue;
+			}
+
+			const QStringList arguments = command.mid(1);
+			bool covered = false;
+			for (const ApplicationEntry &builtin : applications) {
+				const QString builtinArgument = builtin.argument == nullptr ?
+				    QString() : QString::fromUtf8(builtin.argument);
+				if (program == QLatin1String(builtin.path) &&
+				    (builtin.argument == nullptr ? arguments.isEmpty() :
+				     arguments == QStringList{builtinArgument})) {
+					covered = true;
+					break;
+				}
+			}
+
+			if (covered) {
+				continue;
+			}
+
+			QString key = program + QLatin1Char(' ') + arguments.join(QLatin1Char(' '));
+			if (seen.contains(key)) {
+				continue;
+			}
+
+			seen.insert(key);
+			DesktopAppEntry entry;
+			entry.title = fields.value(QStringLiteral("Name"),
+			                            info.completeBaseName());
+			entry.group = desktopGroup(fields.value(QStringLiteral("Categories")));
+			entry.iconName = fields.value(QStringLiteral("Icon"));
+			entry.program = program;
+			entry.arguments = arguments;
+			entries.append(entry);
+		}
+	}
+
+	return entries;
 }
 
 // Собрать существующие каталоги значков Flatpak один раз для списка программ
@@ -666,11 +806,14 @@ public:
 		category->setUniformItemSizes(true);
 		category->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 		category->addItems({QStringLiteral("Все программы"), QStringLiteral("Система"),
-		                    QStringLiteral("Мультимедиа"), QStringLiteral("Игры"), QStringLiteral("Flatpak")});
-		const char *categoryIcons[] = {"applications-all", "applications-system", "applications-multimedia",
-		                               "applications-games", "folder-download"};
+		                    QStringLiteral("Офис"), QStringLiteral("Мультимедиа"), QStringLiteral("Игры"),
+		                    QStringLiteral("Разработка"), QStringLiteral("Сеть"), QStringLiteral("Flatpak")});
+		const char *categoryIcons[] = {"applications-all", "applications-system", "x-office-document",
+		                               "applications-multimedia", "applications-games", "applications-development",
+		                               "network-workgroup", "folder-download"};
 		const QStyle::StandardPixmap fallbackIcons[] = {QStyle::SP_ComputerIcon, QStyle::SP_ComputerIcon,
-		    QStyle::SP_MediaPlay, QStyle::SP_ComputerIcon, QStyle::SP_DirIcon};
+		    QStyle::SP_FileDialogDetailedView, QStyle::SP_MediaPlay, QStyle::SP_ComputerIcon,
+		    QStyle::SP_FileDialogNewFolder, QStyle::SP_DirIcon, QStyle::SP_DirIcon};
 		for (int index = 0; index < category->count(); ++index) {
 			QListWidgetItem *item = category->item(index);
 			item->setIcon(QIcon::fromTheme(QString::fromLatin1(categoryIcons[index]),
@@ -778,6 +921,7 @@ private:
 	QListWidget *list = nullptr;
 	QLabel *count = nullptr;
 	QList<FlatpakEntry> flatpakEntries;
+	QList<DesktopAppEntry> desktopEntries;
 	std::array<ExportStamp, 2> exportStamps = {};
 	bool exportsReady = false;
 
@@ -890,8 +1034,45 @@ private:
 			item->setData(Qt::UserRole, index);
 		}
 
+		desktopEntries = scanDesktopEntries();
+		std::sort(desktopEntries.begin(), desktopEntries.end(),
+		          [](const DesktopAppEntry &a, const DesktopAppEntry &b) {
+			return QString::localeAwareCompare(a.title, b.title) < 0;
+		          });
+
+		for (int index = 0; index < desktopEntries.size(); index++) {
+			const DesktopAppEntry &entry = desktopEntries[index];
+			if (!entry.title.contains(query, Qt::CaseInsensitive) ||
+			    (category->currentRow() != 0 && category->currentItem()->text() != entry.group)) {
+				continue;
+			}
+
+			QIcon icon;
+			if (!entry.iconName.isEmpty()) {
+				if (entry.iconName.contains(QLatin1Char('/'))) {
+					icon = QIcon(entry.iconName);
+				} else {
+					icon = QIcon::fromTheme(entry.iconName);
+				}
+			}
+			if (icon.isNull()) {
+				const QString fallback = entry.group == QStringLiteral("Игры") ?
+				    QStringLiteral("applications-games") :
+				    (entry.group == QStringLiteral("Мультимедиа") ? QStringLiteral("applications-multimedia") :
+				     QStringLiteral("application-x-executable"));
+				icon = QIcon::fromTheme(fallback,
+				    QApplication::style()->standardIcon(QStyle::SP_FileIcon));
+			}
+
+			QListWidgetItem *item = new QListWidgetItem(icon, entry.title, list);
+			item->setToolTip(QStringLiteral("%1\n%2").arg(entry.title, entry.group));
+			item->setSizeHint(QSize(0, 44));
+			item->setData(Qt::UserRole, index);
+			item->setData(Qt::UserRole + 3, QStringLiteral("desktop"));
+		}
+
 		if (!QFileInfo(QStringLiteral("/bin/flatpak")).isExecutable() ||
-		    (category->currentRow() != 0 && category->currentRow() != 4)) {
+		    (category->currentRow() != 0 && category->currentRow() != 7)) {
 			count->setText(QStringLiteral("Доступно программ: %1").arg(list->count()));
 			return;
 		}
@@ -917,6 +1098,47 @@ private:
 
 	// Запустить выбранную программу отдельным процессом
 	void launch(QListWidgetItem *item) {
+		if (item->data(Qt::UserRole + 3).toString() == QStringLiteral("desktop")) {
+			const int desktopIndex = item->data(Qt::UserRole).toInt();
+			if (desktopIndex < 0 || desktopIndex >= desktopEntries.size()) {
+				return;
+			}
+
+			const DesktopAppEntry &entry = desktopEntries[desktopIndex];
+			QProcess process;
+			QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+			if (!environment.contains(QStringLiteral("DBUS_SESSION_BUS_ADDRESS"))) {
+				const QString runtime = environment.value(QStringLiteral("XDG_RUNTIME_DIR"));
+				const QString bus = runtime.isEmpty() ?
+				                    QStringLiteral("/var/run/labwc-runtime/bus") :
+				                    runtime + QStringLiteral("/bus");
+				environment.insert(QStringLiteral("DBUS_SESSION_BUS_ADDRESS"),
+				                   QStringLiteral("unix:path=") + bus);
+			}
+
+			if (renderSettings().value(QStringLiteral("vulkan")).toString() == QStringLiteral("intel")) {
+				if (!intelVulkanAvailable()) {
+					QMessageBox::warning(this, QStringLiteral("SynapseOS"),
+					    QStringLiteral("Рендер Intel Vulkan недоступен. Проверьте драйвер или выберите системный режим."));
+					return;
+				}
+				environment.remove(QStringLiteral("VK_ADD_DRIVER_FILES"));
+				environment.remove(QStringLiteral("VK_ICD_FILENAMES"));
+				environment.insert(QStringLiteral("VK_DRIVER_FILES"), intelVulkanManifest());
+			}
+			process.setProcessEnvironment(environment);
+			process.setProgram(entry.program);
+			process.setArguments(entry.arguments);
+			if (!process.startDetached()) {
+				QMessageBox::warning(this, QStringLiteral("SynapseOS"),
+				                     QStringLiteral("Не удалось запустить %1").arg(entry.title));
+				return;
+			}
+
+			close();
+			return;
+		}
+
 		bool isBuiltIn = false;
 		int index = item->data(Qt::UserRole).toInt(&isBuiltIn);
 		if (!isBuiltIn) {
@@ -3576,6 +3798,17 @@ private:
 		QPushButton *apply = new QPushButton(QStringLiteral("Сохранить настройки сети"), page);
 		layout->addWidget(apply);
 		layout->addWidget(new QLabel(QStringLiteral("Настройки сети применяются после перезагрузки."), page));
+
+		QCheckBox *dnsCheck = new QCheckBox(
+		    QStringLiteral("Периодически проверять DNS-серверы и записывать результаты"), page);
+		dnsCheck->setChecked(readSetting(QStringLiteral("Network.DnsCheck")) == QStringLiteral("1"));
+		dnsCheck->setToolTip(QStringLiteral(
+		    "Раз в минуту опрашивает серверы из /etc/resolv.conf и пишет результат "
+		    "в /synapse/s/resolv_bench.txt"));
+		layout->addWidget(dnsCheck);
+		connect(dnsCheck, &QCheckBox::toggled, this, [this, dnsCheck](bool checked) {
+			writeSetting(this, QStringLiteral("Network.DnsCheck"), checked ? QStringLiteral("1") : QStringLiteral("0"));
+		});
 		layout->addStretch();
 		connect(apply, &QPushButton::clicked, this, [this, mode, address, subnet, gateway, dns, dnsSecond]() {
 			if (!writeSetting(this, QStringLiteral("Network.Mode"), mode->currentData().toString())) {

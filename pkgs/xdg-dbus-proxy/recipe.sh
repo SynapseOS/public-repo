@@ -8,8 +8,10 @@
 
 prepare
 export SYNAPSE_LINK_MODE=dynamic
+export LC_ALL=C
+export LANG=C
 
-sysroot=$(mktemp -d "${TMPDIR:-/tmp}/synapse-dbus-proxy-sysroot.XXXXXX")
+sysroot=$(mktemp -d /tmp/synapse-dbus-proxy-sysroot.XXXXXX)
 trap 'rm -rf -- "$sysroot"' EXIT
 mkdir -p "$sysroot/usr/include" "$sysroot/usr/lib/pkgconfig"
 

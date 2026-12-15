@@ -102,7 +102,7 @@ static int syn_read(pcap_t *p, int max, pcap_handler callback, u_char *user) {
 
 		unsigned char *data = s->record + sizeof(h);
 
-		if (p->fcode.bf_insns && !pcapint_filter(p->fcode.bf_insns, data, h.wirelen, h.caplen))
+		if (p->fcode.bf_insns && !pcapint_filter(p->fcode.bf_insns, p->fcode.bf_len, data, h.wirelen, h.caplen))
 			continue;
 		struct pcap_pkthdr ph;
 		ph.ts.tv_sec = h.timestamp_us / 1000000;

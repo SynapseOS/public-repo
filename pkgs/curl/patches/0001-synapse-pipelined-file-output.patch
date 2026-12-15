@@ -221,8 +221,8 @@
  
 --- a/src/tool_operate.c
 +++ b/src/tool_operate.c
-@@ -756,6 +756,10 @@
-       curlx_close(per->infd);
+@@ -813,6 +813,10 @@
+   }
  
    if(!per->skip) {
 +#ifdef __synapse__
@@ -231,4 +231,3 @@
 +#endif
      result = post_check_result(per, result);
      result = post_output_handling(per, result);
- 

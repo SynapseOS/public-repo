@@ -1,9 +1,9 @@
 {
   "name": "libpcap",
-  "source": "https://www.tcpdump.org/release/libpcap-1.10.5.tar.xz",
-  "sha256": "84fa89ac6d303028c1c5b754abff77224f45eca0a94eb1a34ff0aa9ceece3925",
-  "source_directory": "libpcap-1.10.5",
-  "version": "1.10.5-r3",
+  "source": "https://www.tcpdump.org/release/libpcap-1.10.7.tar.xz",
+  "sha256": "68fa62cffb974f4275641ce14c2e2d75739251f30e00e6a0900903b247d76a03",
+  "source_directory": "libpcap-1.10.7",
+  "version": "1.10.7-r0",
   "patches": [],
   "description": "libpcap for SynapseOS native packet capture",
   "build_system": "recipe"

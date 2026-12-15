@@ -5,7 +5,7 @@
 // Проверяем известные ключи и сохраняем остальные строки INI без изменений
 // Подсистема: общая конфигурация пользовательских программ
 // Первое изменение в истории Git: 12.10.2026
-// Последнее изменение: 14.12.2026
+// Последнее изменение: 15.12.2026
 // Доступ: общедоступный
 
 #define _GNU_SOURCE
@@ -45,6 +45,8 @@ const struct setting_spec setting_specs[] = {
           "reboot"),
     FIELD(SYS, "Network", "Gateway", "Gateway", "Шлюз", "", NULL, SET_TEXT, 0, 0,
           "reboot"),
+    FIELD(SYS, "Network", "DnsCheck", "Periodic DNS check", "Периодическая проверка DNS",
+          "0", NULL, SET_BOOL, 0, 1, "live"),
     FIELD(SYS, "DNS", "1", "DNS server 1", "Сервер DNS 1", "77.88.8.8", NULL, SET_TEXT,
           0, 0, "reboot"),
     FIELD(SYS, "DNS", "2", "DNS server 2", "Сервер DNS 2", "62.76.76.62", NULL,
