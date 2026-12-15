@@ -10,5 +10,5 @@
 :8080 {
 	header X-SynapseOS-Server "Caddy v2.11.9"
 	header Content-Type "text/html; charset=utf-8"
-	respond "<!doctype html><meta charset=utf-8><title>Caddy on SynapseOS</title><h1>Caddy v2.11.9</h1><p>Running inside SynapseOS in QEMU/KVM.</p><p>Built from source with Go 1.27.3.</p><p>HTTP is working.</p>"
+	respond "<!doctype html><meta charset=utf-8><title>Caddy on SynapseOS</title><h1>Caddy v2.11.9</h1><p>Running inside SynapseOS in QEMU/KVM.</p><p>Built from source with Go 1.27.5.</p><p>HTTP is working.</p>"
 }

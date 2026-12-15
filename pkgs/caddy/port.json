@@ -1,6 +1,6 @@
 {
   "name": "caddy",
-  "version": "2.11.9-r1",
+  "version": "2.11.9-r2",
   "source": "https://codeload.github.com/caddyserver/caddy/tar.gz/refs/tags/v2.11.9",
   "sha256": "fefbe1f72b7a7e244f348c20eba377bb1e6964f51594229d2f38c49eaa2aa9a4",
   "source_directory": "caddy-2.11.9",
