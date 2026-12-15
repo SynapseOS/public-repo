@@ -1,13 +1,13 @@
 # recipe.sh: Собрать Git с HTTPS и без рабочих потоков
 # Автор: Елчинян Арен Артурович, 2026
 # Подсистема: сборка пакетов
-# Первое изменение: 18.10.2026, последнее изменение: 18.10.2026
+# Первое изменение: 18.10.2026, последнее изменение: 15.12.2026
 # Статус доступа: общедоступный
 
 prepare
 ssl="$BUILD_ROOT/openssl/payload/usr"
 zlib="$BUILD_ROOT/zlib/payload/usr"
-curl="$BUILD_ROOT/curl/curl-8.23.0"
+curl="$BUILD_ROOT/curl/curl-8.24.0"
 arguments=("CC=$CC" 'CFLAGS=-O2 -D_GNU_SOURCE -D__synapse__ -ffunction-sections -fdata-sections'
 	'LDFLAGS=-static -Wl,--gc-sections' prefix=/usr gitexecdir=/usr/libexec/git-core "ZLIB_PATH=$zlib"
 	"CURL_CFLAGS=-I$curl/include" "CURL_LIBCURL=$curl/lib/.libs/libcurl.a $ssl/lib/libssl.a $ssl/lib/libcrypto.a"
