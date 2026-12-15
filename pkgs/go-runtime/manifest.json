@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "go-runtime",
-  "version": "1.27.3-r1",
+  "version": "1.27.5-r0",
   "description": "Go standard library sources for Linux amd64 without cgo",
   "kind": "library",
   "arch": "x86_64",

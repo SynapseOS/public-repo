@@ -1,15 +1,17 @@
 # recipe.sh: Собрать компилятор Go из закреплённых исходников
 # Автор: Елчинян Арен Артурович, 2026, x86_64, Linux amd64 ABI
-# Подсистема: Go, первое изменение: 22.10.2026, последнее изменение: 22.10.2026
+# Подсистема: Go, первое изменение: 22.10.2026, последнее изменение: 15.12.2026
 # Статус доступа: общедоступный
 
 prepare
-fetch 'https://go.dev/dl/go1.27.3.linux-amd64.tar.gz' \
-	'65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40' "$work/bootstrap.tar.gz"
+fetch 'https://go.dev/dl/go1.27.5.linux-amd64.tar.gz' \
+	'174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91' "$work/bootstrap.tar.gz"
 
-if [[ ! -x $work/bootstrap/bin/go ]]; then
+if [[ ! -x $work/bootstrap/bin/go ]] || \
+   [[ $("$work/bootstrap/bin/go" version) != 'go version go1.27.5 linux/amd64' ]]; then
 	mkdir -p "$work/bootstrap-new"
 	bsdtar -xf "$work/bootstrap.tar.gz" -C "$work/bootstrap-new" --strip-components=1
+	rm -rf -- "$work/bootstrap"
 	mv "$work/bootstrap-new" "$work/bootstrap"
 fi
 
