@@ -1,9 +1,9 @@
 {
   "name": "prometheus",
-  "version": "3.14.0-r1",
-  "source": "https://github.com/prometheus/prometheus/releases/download/v3.14.0/prometheus-3.14.0.linux-amd64.tar.gz",
-  "sha256": "f665c6da19eb7ba399c915d30c7d9793c9b417bf8a749b504bc470678631478d",
-  "source_directory": "prometheus-3.14.0.linux-amd64",
+  "version": "3.17.0-r0",
+  "source": "https://codeload.github.com/prometheus/prometheus/tar.gz/refs/tags/v3.17.0",
+  "sha256": "a55fa2e4434299eea144768fa77a6eef0d3bda52db35927e5b2d48d9bf2383d1",
+  "source_directory": "prometheus-3.17.0",
   "patches": [],
   "build_system": "recipe"
 }

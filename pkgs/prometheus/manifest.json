@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "prometheus",
-  "version": "3.14.0-r3",
+  "version": "3.17.0-r0",
   "description": "Prometheus server with embedded web interface from the upstream release",
   "kind": "application",
   "arch": "x86_64",
