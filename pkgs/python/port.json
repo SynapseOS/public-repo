@@ -1,9 +1,9 @@
 {
   "name": "python",
-  "version": "3.13.16-r7",
-  "source": "https://www.python.org/ftp/python/3.13.16/Python-3.13.16.tar.xz",
-  "sha256": "f4b1bfb3c79b5bb11b8d228a12504163b4c0dab4d679828d8f5f26b6cb6ab35d",
-  "source_directory": "Python-3.13.16",
+  "version": "3.13.18-r0",
+  "source": "https://www.python.org/ftp/python/3.13.18/Python-3.13.18.tar.xz",
+  "sha256": "abb0102e6d4ae027509bcb82327d9dd85515b44a3ba8ad538cfc5e9847029f68",
+  "source_directory": "Python-3.13.18",
   "patches": [],
   "description": "CPython 3 with static builtin modules and standard library",
   "openssl": {
@@ -12,9 +12,9 @@
     "source_directory": "openssl-3.5.10"
   },
   "pip_bootstrap": {
-    "version": "26.2.1",
-    "archive_member": "Lib/ensurepip/_bundled/pip-26.2.1-py3-none-any.whl",
-    "sha256": "71138adf1f4ca900cdb7d289c21b7494329f2332b6d85f0e1c42108c0384ed3e"
+    "version": "26.2.2",
+    "archive_member": "Lib/ensurepip/_bundled/pip-26.2.2-py3-none-any.whl",
+    "sha256": "fd7f4dfa8190e014013b9f08f3e973f4e4c26ffd179a204895533a7254813a70"
   },
   "build_system": "recipe"
 }
