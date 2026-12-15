@@ -1,6 +1,6 @@
 {
   "name": "libqmi",
-  "version": "1.38.0-r1",
+  "version": "1.38.0-r2",
   "source": "https://codeload.github.com/linux-mobile-broadband/libqmi/tar.gz/refs/tags/1.38.0",
   "sha256": "8ee3b3a9002f2b45c825deade85710db006e01674f5f9359d351c192cc926015",
   "source_directory": "libqmi-1.38.0",

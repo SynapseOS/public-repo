@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "dpkg-deb",
-  "version": "1.22.22-r1",
+  "version": "1.22.22-r2",
   "description": "Read and inspect Debian package archives",
   "kind": "tool",
   "arch": "x86_64",
