@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "appstream",
-  "version": "1.1.2-r3",
+  "version": "1.1.2-r4",
   "description": "AppStream metadata library for Flatpak",
   "kind": "library",
   "arch": "x86_64",
@@ -11,7 +11,7 @@
     "libcurl >= 8.23.0-r2",
     "libxml2 >= 2.14.6-r1",
     "libfyaml >= 0.9.6-r1",
-    "libxmlb >= 0.3.29-r1"
+    "libxmlb >= 0.3.30-r0"
   ],
   "conflicts": [],
   "files": []
