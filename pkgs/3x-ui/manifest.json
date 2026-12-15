@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "3x-ui",
-  "version": "3.11.0-r1",
+  "version": "3.12.0-r0",
   "description": "3x-ui management panel with Xray-core and a SynapseOS service",
   "kind": "application",
   "arch": "x86_64",
