@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "alertmanager",
-  "version": "0.34.1-r5",
+  "version": "0.35.1-r0",
   "description": "Prometheus Alertmanager from the upstream static release",
   "kind": "application",
   "arch": "x86_64",

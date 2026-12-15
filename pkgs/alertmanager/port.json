@@ -1,9 +1,9 @@
 {
   "name": "alertmanager",
-  "version": "0.34.1-r1",
-  "source": "https://github.com/prometheus/alertmanager/releases/download/v0.34.1/alertmanager-0.34.1.linux-amd64.tar.gz",
-  "sha256": "265b9d1e55ef0d5306a436018af6d2b686c2ce051f03d968f7464ecb1372a7e8",
-  "source_directory": "alertmanager-0.34.1.linux-amd64",
+  "version": "0.35.1-r0",
+  "source": "https://codeload.github.com/prometheus/alertmanager/tar.gz/refs/tags/v0.35.1",
+  "sha256": "6522f9e6966114e8018ac0c2f2f7d9ccdfc955ed1d263af9e38016409419309e",
+  "source_directory": "alertmanager-0.35.1",
   "patches": [],
   "build_system": "recipe"
 }
