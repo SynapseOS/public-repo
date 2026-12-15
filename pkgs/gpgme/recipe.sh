@@ -3,7 +3,7 @@
 # Архитектура: x86_64, ABI: synapse-x86_64-v1
 # Описание: библиотека GPGME без встроенных ключей
 # Подсистема: сборка пакетов
-# Первое изменение: 25.10.2026, последнее изменение: 01.11.2026
+# Первое изменение: 25.10.2026, последнее изменение: 15.12.2026
 # Статус доступа: общедоступный
 
 prepare
@@ -54,7 +54,7 @@ libdir=${prefix}/lib
 includedir=${prefix}/include
 Name: gpgme
 Description: GnuPG Made Easy library
-Version: 2.2.0
+Version: 2.3.1
 Requires: libassuan gpg-error
 Libs: -L${libdir} -lgpgme
 Cflags: -I${includedir}

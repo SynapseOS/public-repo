@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "gpgme",
-  "version": "2.2.0-r1",
+  "version": "2.3.1-r0",
   "description": "GnuPG API for Flatpak signature verification",
   "kind": "library",
   "arch": "x86_64",
