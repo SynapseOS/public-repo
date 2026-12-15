@@ -3,7 +3,7 @@
 # Архитектура: x86_64 и AArch64, ABI: musl
 # Описание: библиотека сжатия для OSTree
 # Подсистема: сборка пакетов
-# Первое изменение: 25.10.2026, последнее изменение: 25.11.2026
+# Первое изменение: 25.10.2026, последнее изменение: 15.12.2026
 # Статус доступа: общедоступный
 
 prepare
@@ -38,7 +38,7 @@ libdir=${prefix}/lib
 includedir=${prefix}/include
 Name: liblzma
 Description: LZMA compression library
-Version: 5.8.3
+Version: 5.8.5
 Libs: -L${libdir} -llzma
 Cflags: -I${includedir}
 PC
