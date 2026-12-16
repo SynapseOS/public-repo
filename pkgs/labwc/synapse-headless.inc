@@ -4,7 +4,7 @@
 // Описание: Подключить headless output к устройству /dev/fb0
 // Подсистема: графическая оболочка
 // Первое изменение: 28.10.2026
-// Последнее изменение: 14.12.2026
+// Последнее изменение: 16.12.2026
 // Доступ: общедоступный
 
 #include <errno.h>
@@ -238,11 +238,26 @@ static uint64_t synapse_fb_nanoseconds(const struct timespec *time) {
 }
 
 // Напечатать счётчики вывода при включённом профилировании
-static void synapse_fb_report(uint64_t bytes, uint64_t copy_ns, uint64_t flush_ns) {
+enum synapse_fb_path {
+    FB_NO_DAMAGE, FB_SCANOUT, FB_CPU_COPY, FB_READBACK
+};
+
+static void synapse_fb_report(enum synapse_fb_path path, uint64_t bytes, uint64_t copy_ns, uint64_t flush_ns) {
+    static unsigned scanout, cpu_copy, readback, full_readback;
     if (!synapse_fb_metrics) {
         return;
     }
 
+    if (path == FB_SCANOUT) {
+        scanout++;
+    } else if (path == FB_CPU_COPY) {
+        cpu_copy++;
+    } else if (path == FB_READBACK) {
+        readback++;
+        if (bytes == (uint64_t)synapse_fb_width * synapse_fb_height * 4U) {
+            full_readback++;
+        }
+    }
     synapse_fb_metric_frames++;
     synapse_fb_metric_bytes += bytes;
     synapse_fb_metric_copy_ns += copy_ns;
@@ -256,11 +271,16 @@ static void synapse_fb_report(uint64_t bytes, uint64_t copy_ns, uint64_t flush_n
         synapse_fb_nanoseconds(&synapse_fb_metric_started);
     if (elapsed >= 1000000000ULL) {
         fprintf(stderr,
-            "SYNAPSE_FB frames=%llu copied_bytes=%llu copy_ms=%.3f flush_ms=%.3f elapsed_ms=%.3f\n",
+            "SYNAPSE_FB frames=%llu copied_bytes=%llu copy_ms=%.3f flush_ms=%.3f elapsed_ms=%.3f "
+            "scanout=%u cpu_copy=%u readback=%u full_readback=%u\n",
             (unsigned long long)synapse_fb_metric_frames,
             (unsigned long long)synapse_fb_metric_bytes,
             synapse_fb_metric_copy_ns / 1e6, synapse_fb_metric_flush_ns / 1e6,
-            elapsed / 1e6);
+            elapsed / 1e6, scanout, cpu_copy, readback, full_readback);
+        scanout = 0;
+        cpu_copy = 0;
+        readback = 0;
+        full_readback = 0;
         synapse_fb_metric_frames = 0;
         synapse_fb_metric_bytes = 0;
         synapse_fb_metric_copy_ns = 0;
@@ -625,7 +645,7 @@ static int synapse_fb_try_direct_scanout(struct wlr_buffer *buffer) {
         }
     }
 
-    synapse_fb_report(0, 0, 0);
+    synapse_fb_report(FB_SCANOUT, 0, 0, 0);
     return 1;
 }
 
@@ -759,7 +779,7 @@ static bool synapse_fb_present(struct wlr_output *output, const struct wlr_outpu
         if (count < 0 || count > 16) {
             full = true;
         } else if (count == 0) {
-            synapse_fb_report(0, 0, 0);
+            synapse_fb_report(FB_NO_DAMAGE, 0, 0, 0);
             return true;
         }
 
@@ -796,6 +816,7 @@ static bool synapse_fb_present(struct wlr_output *output, const struct wlr_outpu
     const bool kms = synapse_kms.fd >= 0;
     uint8_t *target = kms ? synapse_kms.pixels : synapse_fb_pixels;
     size_t target_stride = kms ? synapse_kms.stride : synapse_fb_stride;
+    enum synapse_fb_path path = direct && valid ? FB_CPU_COPY : FB_READBACK;
     uint64_t bytes_copied = 0;
     if (valid && direct) {
         int rectangles = full ? 1 : count;
@@ -846,7 +867,7 @@ static bool synapse_fb_present(struct wlr_output *output, const struct wlr_outpu
             if (synapse_fb_metrics) {
                 struct timespec flipped;
                 if (clock_gettime(CLOCK_MONOTONIC, &flipped) == 0) {
-                    synapse_fb_report(bytes_copied,
+                    synapse_fb_report(path, bytes_copied,
                         synapse_fb_nanoseconds(&copy_finished) - synapse_fb_nanoseconds(&copy_started),
                         synapse_fb_nanoseconds(&flipped) - synapse_fb_nanoseconds(&copy_finished));
                 }
@@ -886,7 +907,7 @@ static bool synapse_fb_present(struct wlr_output *output, const struct wlr_outpu
     if (synapse_fb_metrics) {
         struct timespec flushed;
         if (clock_gettime(CLOCK_MONOTONIC, &flushed) == 0) {
-            synapse_fb_report(bytes_copied,
+            synapse_fb_report(path, bytes_copied,
                 synapse_fb_nanoseconds(&copy_finished) - synapse_fb_nanoseconds(&copy_started),
                 synapse_fb_nanoseconds(&flushed) - synapse_fb_nanoseconds(&copy_finished));
         }

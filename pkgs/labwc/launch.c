@@ -379,15 +379,23 @@ static bool i915_render_ready(void) {
 static enum i915_desktop_mode prepare_i915_desktop(void) {
     FILE *file = fopen("/proc/cmdline", "r");
     if (!file) return I915_DESKTOP_OTHER;
-    bool desktop = false, i915 = false, try_iris = false;
+    bool desktop = false, i915 = false, try_iris = false, trace_frames = false;
     char word[128];
     while (fscanf(file, "%127s", word) == 1) {
+        if (!strcmp(word, "i915_trace_init")) {
+            trace_frames = true;
+        }
         if (!strcmp(word, "session=desktop")) desktop = true;
         if (!strcmp(word, "i915_pci_prepare")) i915 = true;
         if (!strcmp(word, "i915_experimental_render")) try_iris = true;
     }
     fclose(file);
-    if (!desktop || !i915) return I915_DESKTOP_OTHER;
+    if (!desktop || !i915) {
+        return I915_DESKTOP_OTHER;
+    }
+    if (trace_frames && setenv("SYNAPSE_FB_METRICS", "1", 0) != 0) {
+        perror("labwc: framebuffer metrics");
+    }
 
     char boot_id[38];
     file = fopen("/proc/sys/kernel/random/boot_id", "r");
