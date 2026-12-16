@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/sysmacros.h>
 #include <sys/stat.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
@@ -345,6 +346,24 @@ static bool prepare_x11_socket_directory(void) {
     return true;
 }
 
+// Разрешить HDA только владельцу активного сеанса и вернуть root при выходе
+static void set_native_audio_owner(uid_t uid, gid_t gid) {
+    for (unsigned index = 0; index < 64; ++index) {
+        char path[32];
+        snprintf(path, sizeof(path), "/dev/audio%u", index);
+        struct stat info;
+        if (lstat(path, &info) != 0 || !S_ISCHR(info.st_mode) ||
+                major(info.st_rdev) != 14 || minor(info.st_rdev) != 4 + 16 * index) {
+            continue;
+        }
+
+        mode_t mode = uid == 0 ? 0660 : 0600;
+        if (chmod(path, mode) != 0 || chown(path, uid, gid) != 0) {
+            fprintf(stderr, "synapse-session-manager: %s: %s\n", path, strerror(errno));
+        }
+    }
+}
+
 // Назначить framebuffer и указатели владельцу активного графического сеанса
 static bool set_device_owner(uid_t uid, gid_t gid) {
     const char *paths[] = {"/dev/fb0", "/dev/pointers", "/dev/mouse"};
@@ -356,6 +375,7 @@ static bool set_device_owner(uid_t uid, gid_t gid) {
         }
     }
 
+    set_native_audio_owner(uid, gid);
     return true;
 }
 
