@@ -577,7 +577,18 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    if (setenv("WLR_XWAYLAND", "/bin/Xwayland", 1) != 0) {
+    const char *xwayland = "/bin/Xwayland";
+    // Отдельный Xwayland в тестовом профиле оставляет штатный сервер доступным.
+    if (mode == I915_DESKTOP_PIXMAN && startup && !getenv("LIBGL_ALWAYS_SOFTWARE") &&
+        !getenv("SYNAPSE_XWL_I915_SHM") && access("/bin/Xwayland-i915", X_OK) == 0) {
+        if (setenv("SYNAPSE_XWL_I915_SHM", "1", 1) != 0) {
+            perror("labwc: configure Xwayland");
+            return 1;
+        }
+        xwayland = "/bin/Xwayland-i915";
+        trace_phase("Xwayland: request i915 DRI3 with wl_shm presentation");
+    }
+    if (setenv("WLR_XWAYLAND", xwayland, 1) != 0) {
         perror("labwc: WLR_XWAYLAND");
         return 1;
     }

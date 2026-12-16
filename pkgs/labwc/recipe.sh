@@ -4,7 +4,7 @@
 # Описание: Использовать системный Wayland SDK и закрытые библиотеки пакета
 # Подсистема: сборка пакетов
 # Первое изменение: 28.10.2026
-# Последнее изменение: 15.12.2026
+# Последнее изменение: 16.12.2026
 # Доступ: общедоступный
 
 prepare
@@ -536,6 +536,270 @@ if grep -q "dri_dep.get_variable(pkgconfig : 'dridriverdir')" "$xwayland/include
 @@ -207,1 +207,1 @@
 -    conf_data.set_quoted('DRI_DRIVER_PATH', dri_dep.get_variable(pkgconfig : 'dridriverdir'))
 +    conf_data.set_quoted('DRI_DRIVER_PATH', '/usr/lib/dri')
+PATCH
+fi
+
+# DRI3 для X11 при программной композиции. Только по запросу тестового сеанса.
+if ! grep -q 'Bool synapse_readback;' "$xwayland/hw/xwayland/xwayland-screen.h"; then
+	patch --batch --fuzz=0 -d "$xwayland" -p1 <<'PATCH'
+--- a/hw/xwayland/xwayland-screen.h
++++ b/hw/xwayland/xwayland-screen.h
+@@ -102,6 +102,7 @@
+     struct wl_compositor *compositor;
+     struct zwp_tablet_manager_v2 *tablet_manager;
+     struct wl_shm *shm;
++    Bool synapse_readback;
+     struct xdg_wm_base *xdg_wm_base;
+     struct zwp_relative_pointer_manager_v1 *relative_pointer_manager;
+     struct zwp_pointer_constraints_v1 *pointer_constraints;
+--- a/hw/xwayland/xwayland-glamor.c
++++ b/hw/xwayland/xwayland-glamor.c
+@@ -228,8 +228,12 @@
+     }
+
+     if (!xwl_glamor_has_wl_interfaces(xwl_screen)) {
+-        ErrorF("Xwayland glamor: GBM Wayland interfaces not available\n");
+-        return FALSE;
++        const char *request = getenv("SYNAPSE_XWL_I915_SHM");
++        if (!request || strcmp(request, "1") || !xwl_screen->shm || xwl_screen->dmabuf) {
++            ErrorF("Xwayland glamor: GBM Wayland interfaces not available\n");
++            return FALSE;
++        }
++        xwl_screen->synapse_readback = TRUE;
+     }
+
+     if (!xwl_glamor_gbm_init_egl(xwl_screen)) {
+--- a/hw/xwayland/xwayland-shm.h
++++ b/hw/xwayland/xwayland-shm.h
+@@ -32,6 +32,7 @@
+ #include "scrnintstr.h"
+ #include "pixmapstr.h"
+
++struct wl_buffer *xwl_shm_readback(PixmapPtr, struct wl_buffer *, void **, size_t *);
+ Bool xwl_shm_create_screen_resources(ScreenPtr screen);
+ PixmapPtr xwl_shm_create_pixmap(ScreenPtr screen, int width, int height,
+                                 int depth, unsigned int hint);
+--- a/hw/xwayland/xwayland-shm.c
++++ b/hw/xwayland/xwayland-shm.c
+@@ -241,6 +241,52 @@
+     xwl_pixmap_buffer_release_cb,
+ };
+
++/* Pixman consumes only wl_shm. Keep one mapping per swapchain pixmap;
++ * its original wl_buffer.release callback controls reuse. */
++struct wl_buffer *
++xwl_shm_readback(PixmapPtr pixmap, struct wl_buffer *buffer,
++                 void **pixels, size_t *length)
++{
++    DrawablePtr d = &pixmap->drawable;
++    struct xwl_screen *screen = xwl_screen_get(d->pScreen);
++    size_t stride = (size_t)d->width * 4;
++    size_t size = stride * d->height;
++
++    if (!size || size > INT32_MAX || d->bitsPerPixel != 32 ||
++        (d->depth != 24 && d->depth != 32))
++        return NULL;
++
++    if (!buffer) {
++        struct wl_shm_pool *pool;
++        int fd = os_create_anonymous_file(size);
++        void *map;
++
++        if (fd < 0)
++            return NULL;
++        map = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
++        pool = map == MAP_FAILED ? NULL : wl_shm_create_pool(screen->shm, fd, size);
++        close(fd);
++        if (pool) {
++            buffer = wl_shm_pool_create_buffer(pool, 0, d->width, d->height,
++                                               stride, shm_format_for_depth(d->depth));
++            wl_shm_pool_destroy(pool);
++        }
++        if (!buffer || wl_buffer_add_listener(buffer, &xwl_shm_buffer_listener, pixmap)) {
++            if (buffer)
++                wl_buffer_destroy(buffer);
++            if (map != MAP_FAILED)
++                munmap(map, size);
++            return NULL;
++        }
++        *pixels = map;
++        *length = size;
++    }
++    if (*length != size)
++        return NULL;
++    d->pScreen->GetImage(d, 0, 0, d->width, d->height, ZPixmap, ~0UL, *pixels);
++    return buffer;
++}
++
+ PixmapPtr
+ xwl_shm_create_pixmap(ScreenPtr screen,
+                       int width, int height, int depth, unsigned int hint)
+--- a/hw/xwayland/xwayland-glamor-gbm.c
++++ b/hw/xwayland/xwayland-glamor-gbm.c
+@@ -81,7 +81,12 @@
+     uint32_t capabilities;
+ };
+
++#include "xwayland-shm.h"
++#include <sys/mman.h>
++
+ struct xwl_pixmap {
++    void *shm_pixels;
++    size_t shm_bytes;
+     struct wl_buffer *buffer;
+     EGLImage image;
+     unsigned int texture;
+@@ -437,6 +442,8 @@
+
+     if (xwl_pixmap && pixmap->refcnt == 1) {
+         xwl_pixmap_del_buffer_release_cb(pixmap);
++        if (xwl_pixmap->shm_pixels)
++            munmap(xwl_pixmap->shm_pixels, xwl_pixmap->shm_bytes);
+         if (xwl_pixmap->buffer)
+             wl_buffer_destroy(xwl_pixmap->buffer);
+
+@@ -543,6 +550,14 @@
+     if (xwl_pixmap == NULL)
+        return NULL;
+
++    if (xwl_screen->synapse_readback) {
++        struct wl_buffer *shm = xwl_shm_readback(pixmap, xwl_pixmap->buffer,
++                                                  &xwl_pixmap->shm_pixels,
++                                                  &xwl_pixmap->shm_bytes);
++        if (shm)
++            xwl_pixmap->buffer = shm;
++        return shm;
++    }
+     if (xwl_pixmap->buffer) {
+         /* Buffer already exists. */
+         return xwl_pixmap->buffer;
+@@ -625,8 +640,9 @@
+     if (xwl_gbm->device_name)
+         free(xwl_gbm->device_name);
+     drmFreeDevice(&xwl_gbm->device);
+-    if (xwl_gbm->drm_fd)
++    if (xwl_screen->synapse_readback ? xwl_gbm->drm_fd >= 0 : xwl_gbm->drm_fd != 0)
+         close(xwl_gbm->drm_fd);
++    xwl_screen->synapse_readback = FALSE;
+     if (xwl_gbm->drm)
+         wl_drm_destroy(xwl_gbm->drm);
+     if (xwl_gbm->gbm)
+@@ -1648,6 +1664,29 @@
+     return TRUE;
+ }
+
++/* Check that the exported descriptor really crosses DRM file boundaries. */
++static Bool
++xwl_synapse_prime_check(struct xwl_gbm_private *gbm)
++{
++    struct gbm_bo *bo = gbm_bo_create(gbm->gbm, 64, 64, GBM_FORMAT_XRGB8888,
++                                      GBM_BO_USE_RENDERING);
++    uint32_t handle = 0;
++    int peer, fd;
++    Bool ok;
++
++    if (!bo)
++        return FALSE;
++    peer = open(gbm->device_name, O_RDWR | O_CLOEXEC);
++    fd = gbm_bo_get_fd(bo);
++    ok = peer >= 0 && fd >= 0 && drmPrimeFDToHandle(peer, fd, &handle) == 0 && handle;
++    if (fd >= 0)
++        close(fd);
++    if (peer >= 0)
++        close(peer);
++    gbm_bo_destroy(bo);
++    return ok;
++}
++
+ Bool
+ xwl_glamor_gbm_init_egl(struct xwl_screen *xwl_screen)
+ {
+@@ -1656,7 +1695,28 @@
+     const GLubyte *renderer;
+     const char *gbm_backend_name, *egl_vendor;
+
+-    if (!xwl_gbm->drm && !xwl_glamor_gbm_init_main_dev(xwl_screen))
++    if (xwl_screen->synapse_readback) {
++        drmVersionPtr version;
++        xwl_gbm->drm_fd = -1;
++        xwl_gbm->device_name = strdup("/dev/dri/renderD128");
++        if (!xwl_gbm->device_name)
++            goto error;
++        xwl_gbm->drm_fd = open(xwl_gbm->device_name, O_RDWR | O_CLOEXEC);
++        if (xwl_gbm->drm_fd < 0) {
++            ErrorF("Xwayland: i915 render node unavailable\n");
++            goto error;
++        }
++        version = drmGetVersion(xwl_gbm->drm_fd);
++        if (version) {
++            xwl_gbm->fd_render_node = version->name && !strcmp(version->name, "i915") &&
++                drmGetNodeTypeFromFd(xwl_gbm->drm_fd) == DRM_NODE_RENDER;
++            drmFreeVersion(version);
++        }
++        if (!xwl_gbm->fd_render_node) {
++            ErrorF("Xwayland: expected i915 render node\n");
++            goto error;
++        }
++    } else if (!xwl_gbm->drm && !xwl_glamor_gbm_init_main_dev(xwl_screen))
+         return FALSE;
+
+     if (!xwl_gbm->fd_render_node && !xwl_gbm->drm_authenticated) {
+@@ -1667,6 +1727,11 @@
+     xwl_gbm->gbm = gbm_create_device(xwl_gbm->drm_fd);
+     if (!xwl_gbm->gbm) {
+         ErrorF("couldn't create gbm device\n");
++        goto error;
++    }
++
++    if (xwl_screen->synapse_readback && !xwl_synapse_prime_check(xwl_gbm)) {
++        ErrorF("Xwayland: PRIME round trip failed\n");
+         goto error;
+     }
+
+@@ -1727,7 +1792,7 @@
+     /* NVIDIA driver does not support implicit sync */
+     xwl_gbm->implicit_sync = !strstr(egl_vendor, "NVIDIA");
+ #ifdef DRI3
+-    if (xwl_gbm_supports_syncobjs(xwl_screen) &&
++    if (!xwl_screen->synapse_readback && xwl_gbm_supports_syncobjs(xwl_screen) &&
+         epoxy_has_egl_extension(xwl_screen->egl_display,
+                                 "ANDROID_native_fence_sync"))
+         xwl_gbm->supports_syncobjs = TRUE;
+@@ -1783,6 +1848,9 @@
+ skip_drm_auth:
+     xwl_screen->screen->CreatePixmap = xwl_glamor_gbm_create_pixmap;
+     xwl_screen->screen->DestroyPixmap = xwl_glamor_gbm_destroy_pixmap;
++    if (xwl_screen->synapse_readback)
++        ErrorF("Xwayland: DRI3 via i915, wl_shm output, GL renderer=%s\n",
++               (const char *)glGetString(GL_RENDERER));
+
+     return TRUE;
+ error:
+--- a/hw/xwayland/xwayland-present.c
++++ b/hw/xwayland/xwayland-present.c
+@@ -749,6 +749,9 @@
+     if (!xwl_window)
+         return FALSE;
+
++    if (xwl_screen_get(screen)->synapse_readback)
++        return FALSE;
++
+     xwl_present_maybe_set_reason(xwl_window, reason);
+
+     if (!crtc)
+--- a/hw/xwayland/xwayland-dmabuf.c
++++ b/hw/xwayland/xwayland-dmabuf.c
+@@ -238,6 +238,10 @@
+
+     /* Explicitly zero the count as the caller may ignore the return value */
+     *num_formats = 0;
++    if (xwl_screen->synapse_readback) {
++        *formats = NULL;
++        return TRUE;
++    }
+
+     if (!xwl_screen->dmabuf)
+         return FALSE;
 PATCH
 fi
 
