@@ -63,13 +63,18 @@ export __GLX_VENDOR_LIBRARY_NAME=mesa
 
 # Дождаться ответа Xwayland в пределах общего срока проверки GLX
 run_glx_probe() {
-	local output child timer done_pid rc attempt=0 remaining deadline=$((SECONDS + 15))
+	local output child timer done_pid rc syscall retry=1 attempt=0 remaining deadline=$((SECONDS + 15))
 	probe=
-	output=$(mktemp /tmp/glx-probe.XXXXXXXX) || return 1
 	while (( (remaining = deadline - SECONDS) > 0 )); do
+		# Не читать вывод предыдущего процесса, если он задержался в ядре.
+		output=$(mktemp /tmp/glx-probe.XXXXXXXX) || return 1
 		attempt=$((attempt + 1))
 		/bin/glibc-glxinfo -B >"$output" 2>&1 &
 		child=$!
+		# Оставить время для одного нового соединения в общем бюджете 15 с.
+		if (( retry && remaining > 10 )); then
+			remaining=10
+		fi
 		sleep "$remaining" &
 		timer=$!
 		if wait -n -p done_pid "$child" "$timer" 2>/dev/null; then
@@ -78,22 +83,32 @@ run_glx_probe() {
 			rc=$?
 		fi
 		if [[ ${done_pid:-} != "$child" ]]; then
+			syscall=unknown
+			if [[ -r /proc/$child/syscall ]]; then
+				read -r syscall _ 2>/dev/null < "/proc/$child/syscall" || syscall=unknown
+				[[ $syscall =~ ^([0-9]+|running)$ ]] || syscall=unknown
+			fi
+			printf 'GLX probe incomplete attempt=%s pid=%s syscall=%s budget_s=%s wait_rc=%s\n' \
+				"$attempt" "$child" "$syscall" "$remaining" "$rc" >&2
 			kill -KILL "$child" 2>/dev/null || :
 			kill "$timer" 2>/dev/null || :
-			rc=124
+			rm -f "$output"
+			if [[ ${done_pid:-} == "$timer" ]] && (( retry && SECONDS < deadline )); then
+				retry=0
+				continue
+			fi
 			break
 		fi
 		kill "$timer" 2>/dev/null || :
 		wait "$timer" 2>/dev/null || :
 		probe=$(<"$output")
+		rm -f "$output"
 		if (( rc == 0 )) || [[ $probe != *'unable to open display'* ]]; then
-			rm -f "$output"
 			return "$rc"
 		fi
 		printf 'Waiting for Xwayland display=%s attempt=%s\n' "${DISPLAY:-unset}" "$attempt" >&2
 		sleep 1 || break
 	done
-	rm -f "$output"
 	printf 'GLX readiness timeout after 15s (attempts=%s)\n' "$attempt" >&2
 	return 124
 }

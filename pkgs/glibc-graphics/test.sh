@@ -56,6 +56,13 @@ cat > "$test_dir/glxinfo" <<'PROBE'
 #!/bin/bash
 case "$PROBE_MODE" in
 	slow) exec sleep 120 ;;
+	blocked)
+		if [[ ! -e $test_dir/blocked ]]; then
+			touch "$test_dir/blocked"
+			echo stale-renderer
+			exec sleep 120
+		fi
+		echo renderer-after-reconnect ;;
 	error) exit 7 ;;
 	ready)
 		if [[ ! -e $test_dir/seen ]]; then
@@ -77,9 +84,15 @@ PROBE_MODE=ready
 run_glx_probe 2>"$test_dir/retry.log"
 [[ $probe == renderer-ready ]]
 grep -q 'attempt=1' "$test_dir/retry.log"
+PROBE_MODE=blocked
+run_glx_probe 2>"$test_dir/reconnect.log"
+[[ $probe == renderer-after-reconnect ]]
+grep -q 'GLX probe incomplete attempt=1' "$test_dir/reconnect.log"
 PROBE_MODE=slow
+started=$SECONDS
 run_glx_probe 2>"$test_dir/timeout.log" || rc=$?
-[[ $rc == 124 ]]
+[[ $rc == 124 && $((SECONDS - started)) -le 16 ]]
+grep -q 'GLX probe incomplete attempt=2' "$test_dir/timeout.log"
 grep -q 'GLX readiness timeout after 15s' "$test_dir/timeout.log"
 PROBE_MODE=ok
 run_glx_probe
