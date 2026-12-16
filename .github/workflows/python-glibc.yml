@@ -1,0 +1,36 @@
+name: Check isolated CPython glibc package
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/python-glibc.yml'
+      - 'ci/python-glibc/**'
+      - 'pkgs/python/port.json'
+      - 'build/common.sh'
+      - 'build/package-policy.jq'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python-glibc:
+    runs-on: ubuntu-24.04
+    container: debian:13-slim
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: ci/python-glibc
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install build dependencies in the Debian container
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          mapfile -t packages < build-deps.txt
+          apt-get install -y --no-install-recommends "${packages[@]}"
+      - name: Build temporary spkg and test on Debian
+        run: make test JOBS=2

@@ -8,18 +8,24 @@
 
 # Пример запуска из каталога игры: glibc-graphics /opt/rimworld/RimWorldLinux
 # Библиотеки musl и диагностические копии libc не входят в путь поиска
-# Для Intel Iris нужен --require-iris и работающий render node
+# Для отдельной проверки Intel Iris используется --require-iris
 # Этот пакет упаковывает бинарные библиотеки Debian, а не собирает их исходники
 runtime=/usr/lib/glibc-graphics
 require_iris=0
+prefer_opengl=0
 
-if [ "${1:-}" = --require-iris ]; then
+if [ "${1:-}" = --prefer-opengl ]; then
+	prefer_opengl=1
+	shift
+fi
+
+if [ "$prefer_opengl" -eq 0 ] && [ "${1:-}" = --require-iris ]; then
 	require_iris=1
 	shift
 fi
 
 if [ "$#" -eq 0 ]; then
-	echo 'Usage: glibc-graphics [--require-iris] /absolute/path/to/program [arguments...]' >&2
+	echo 'Usage: glibc-graphics [--require-iris | --prefer-opengl] /absolute/path/to/program [arguments...]' >&2
 	exit 2
 fi
 
@@ -73,6 +79,43 @@ if [ "$require_iris" -eq 1 ]; then
 		echo 'Intel Iris GLX is not accelerated' >&2
 		exit 1
 	fi
+fi
+
+# Проверить доступный OpenGL 3.2 на том же дисплее и с тем же загрузчиком
+probe_opengl() {
+	probe=$(/bin/glibc-glxinfo -B 2>&1) || return 1
+	renderer=$(printf '%s\n' "$probe" | sed -n 's/^OpenGL renderer string: //p')
+	context=$(printf '%s\n' "$probe" | sed -n 's/^OpenGL core profile version string: //p')
+	[ -n "$renderer" ] && printf '%s\n' "$context" | awk -F '[. ]+' '
+		NR == 1 { ok = ($1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && ($1 > 3 || ($1 == 3 && $2 >= 2))) }
+		END { exit !ok }
+	'
+}
+
+if [ "$prefer_opengl" -eq 1 ]; then
+	# Сначала обычный выбор Mesa. Только при отказе пробуем принудительный software
+	if ! probe_opengl; then
+		printf '%s\n' 'Default OpenGL context unavailable, trying software' >&2
+		export LIBGL_ALWAYS_SOFTWARE=1
+		unset MESA_LOADER_DRIVER_OVERRIDE
+		if ! probe_opengl; then
+			printf '%s\n' "$probe" 'No usable OpenGL 3.2 core profile' >&2
+			exit 1
+		fi
+	fi
+
+	case "$renderer" in
+		*llvmpipe*|*softpipe*|*lavapipe*|*SwiftShader*|*swrast*) backend=software ;;
+		*)
+			backend=unknown
+			if printf '%s\n' "$probe" | grep -q 'Accelerated: yes'; then
+				backend=hardware
+			elif printf '%s\n' "$probe" | grep -q 'Accelerated: no'; then
+				backend=software
+			fi
+			;;
+	esac
+	printf 'OpenGL backend=%s renderer=%s core=%s\n' "$backend" "$renderer" "$context" >&2
 fi
 
 exec "$@"

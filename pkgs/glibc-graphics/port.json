@@ -205,6 +205,14 @@
         {
           "source": "usr/lib/x86_64-linux-gnu/dri/libdril_dri.so",
           "target": "dri/virtio_gpu_dri.so"
+        },
+        {
+          "source": "usr/lib/x86_64-linux-gnu/dri/libdril_dri.so",
+          "target": "dri/radeonsi_dri.so"
+        },
+        {
+          "source": "usr/lib/x86_64-linux-gnu/dri/libdril_dri.so",
+          "target": "dri/nouveau_dri.so"
         }
       ]
     },
