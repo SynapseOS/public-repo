@@ -4,7 +4,7 @@
 // Описание: Передать управление композитору без зависимости от командной оболочки
 // Подсистема: графическая оболочка
 // Первое изменение: 28.10.2026
-// Последнее изменение: 13.12.2026
+// Последнее изменение: 16.12.2026
 // Доступ: общедоступный
 
 #include "posix-profile.h"
@@ -538,18 +538,27 @@ int main(int argc, char **argv) {
     bool native = getenv("WAYLAND_DISPLAY") == NULL && getenv("WAYLAND_SOCKET") == NULL;
     char runtime[256] = "";
     enum i915_desktop_mode mode = native ? prepare_i915_desktop() : I915_DESKTOP_OTHER;
+    bool startup = argc == 1 || (argc == 2 && (!strcmp(argv[1], "--verbose") || !strcmp(argv[1], "-V")));
+    bool iris = mode == I915_DESKTOP_IRIS && startup && !getenv("WLR_RENDERER") && !getenv("SYNAPSE_LABWC_GLES2") &&
+        !getenv("LD_PRELOAD") && !getenv("LIBGL_ALWAYS_SOFTWARE") && !getenv("MESA_LOADER_DRIVER_OVERRIDE") &&
+        !getenv("GBM_BACKENDS_PATH") && !getenv("WLR_RENDER_DRM_DEVICE");
+
+    const char *watch = "/opt/synapse/intel-iris/bin/iris-session";
+    // Доступный render node не подтверждает вывод рабочего стола.
+    // Без контроля первого кадра оставляем Iris приложениям.
+    if (iris && (!getenv("SYNAPSE_I915_DESKTOP_LOG") || access(watch, X_OK) != 0)) {
+        trace_phase("iris-session unavailable, selecting Pixman for desktop only");
+        mode = I915_DESKTOP_PIXMAN;
+        iris = false;
+    }
     if (mode == I915_DESKTOP_PIXMAN) {
-        trace_phase("i915 desktop: Pixman on framebuffer; experimental GPU startup disabled");
+        trace_phase("i915 desktop: Pixman on framebuffer");
         if (setenv("WLR_RENDERER", "pixman", 1) ||
             setenv("SYNAPSE_FB_DIRECT_SCANOUT", "0", 1)) {
             perror("labwc: configure framebuffer desktop");
             return 1;
         }
     }
-    bool startup = argc == 1 || (argc == 2 && (!strcmp(argv[1], "--verbose") || !strcmp(argv[1], "-V")));
-    bool iris = mode == I915_DESKTOP_IRIS && startup && !getenv("WLR_RENDERER") && !getenv("SYNAPSE_LABWC_GLES2") &&
-        !getenv("LD_PRELOAD") && !getenv("LIBGL_ALWAYS_SOFTWARE") && !getenv("MESA_LOADER_DRIVER_OVERRIDE") &&
-        !getenv("GBM_BACKENDS_PATH") && !getenv("WLR_RENDER_DRM_DEVICE");
 
     if (getenv("XKB_DEFAULT_LAYOUT") == NULL &&
         setenv("XKB_DEFAULT_LAYOUT", "us,ru", 1) != 0) {
@@ -611,10 +620,11 @@ int main(int argc, char **argv) {
     trace_phase("exec compositor");
     if (iris && getenv("WLR_RENDERER") && !strcmp(getenv("WLR_RENDERER"), "auto") &&
         getenv("SYNAPSE_I915_DESKTOP_LOG")) {
-        const char *watch = "/opt/synapse/intel-iris/bin/iris-session";
-        if (access(watch, X_OK) == 0) {
-            execl(watch, watch, (char *)NULL);
-            perror("labwc: iris-session");
+        execl(watch, watch, (char *)NULL);
+        perror("labwc: iris-session");
+        if (setenv("WLR_RENDERER", "pixman", 1) ||
+            setenv("SYNAPSE_FB_DIRECT_SCANOUT", "0", 1)) {
+            return 1;
         }
     }
     execv(argv[0], argv);
