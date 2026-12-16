@@ -6,10 +6,11 @@
     Описание: Запуск установленных программ и изменение общих настроек системы
     Подсистема: рабочий стол
     Первое изменение: 25.10.2026
-    Последнее изменение: 14.12.2026
+    Последнее изменение: 16.12.2026
     Доступ: общедоступный
 */
 
+#include "../labwc/render-status.h"
 #if __has_include(<synapse/display-inventory.h>)
 #include <synapse/display-inventory.h>
 #endif
@@ -494,6 +495,11 @@ static bool endDesktopSession() {
 	return isSessionCompositor(pid) && kill(pid, SIGKILL) == 0;
 }
 
+static bool numberedUsbWifi(const QByteArray &path) {
+    return path.size() == 14 && path.startsWith("/dev/wifi-usb") &&
+        path.back() >= '1' && path.back() <= '7';
+}
+
 struct PrivilegedCommand {
 	QString program;
 	QStringList arguments;
@@ -507,7 +513,8 @@ static bool preparePrivileged(QWidget *, const QString &program, const QStringLi
 	if (program == QStringLiteral("/bin/wifi") && arguments.size() == 2 &&
 	    arguments[0] == QStringLiteral("--connect-stdin") &&
 	    (arguments[1] == QStringLiteral("usb") || arguments[1] == QStringLiteral("onboard") ||
-	     arguments[1] == QStringLiteral("auto")) && input.size() == sizeof(syn_wifi_connect)) {
+	     arguments[1] == QStringLiteral("auto") ||
+             numberedUsbWifi(QByteArray("/dev/wifi-") + arguments[1].toLatin1())) && input.size() == sizeof(syn_wifi_connect)) {
 		command = {program, arguments, input};
 		if (geteuid() != 0) {
 			command.arguments.prepend(program);
@@ -2174,9 +2181,11 @@ public:
 		addOnDemand(tabs, QStringLiteral("Отчёт"), &SettingsWindow::buildReportPage);
 		addOnDemand(tabs, QStringLiteral("О системе"), &SettingsWindow::buildAboutPage);
 		if (!subsystem.isEmpty()) {
+			const QString section = subsystem == QStringLiteral("Экран") ?
+			    QStringLiteral("Экран и графика") : subsystem;
 			for (int index = 0; index < tabs_->count(); ++index) {
-				if (tabs_->widget(index)->objectName() == subsystem ||
-				    tabs_->tabText(index) == subsystem) {
+				if (tabs_->widget(index)->objectName() == section ||
+				    tabs_->tabText(index) == section) {
 					tabs_->setCurrentIndex(index);
 					break;
 				}
@@ -2259,7 +2268,7 @@ private:
 		if (title == QStringLiteral("О системе") || title == QStringLiteral("Отчёт")) {
 			return QStringLiteral("Сведения и диагностика");
 		}
-		if (title == QStringLiteral("Экран") || title == QStringLiteral("Оформление") ||
+		if (title == QStringLiteral("Экран и графика") || title == QStringLiteral("Оформление") ||
 		    title == QStringLiteral("Уведомления") || title == QStringLiteral("Терминал")) {
 			return QStringLiteral("Рабочий стол");
 		}
@@ -2331,7 +2340,7 @@ private:
 			const char *target;
 		} shortcuts[] = {
 			{"Оформление", "Тема, обои и размер текста", "Оформление"},
-			{"Экран", "Разрешение и частота кадров", "Экран"},
+			{"Экран и графика", "Разрешение и частота кадров", "Экран и графика"},
 			{"Сеть", "Подключение к интернету", "Сеть"},
 			{"Звук", "Устройства и громкость", "Звук"},
 			{"Пользователи", "Учётные записи и вход", "Пользователи"},
@@ -3546,6 +3555,53 @@ private:
 		auto *page = new QWidget(tabs);
 		auto *layout = new QVBoxLayout(page);
 		auto *form = new QFormLayout();
+		auto *desktopRender = new QLabel(page);
+		auto *appRender = new QLabel(page);
+		for (auto *label : {desktopRender, appRender}) {
+			label->setTextFormat(Qt::PlainText);
+			label->setWordWrap(true);
+			form->addRow(label);
+		}
+		auto refreshRender = [desktopRender, appRender]() {
+			const auto desktop = render_read("desktop");
+			const auto apps = render_read("apps");
+			char line[420];
+			render_description(line, sizeof(line), "Рабочий стол Labwc", &desktop);
+			desktopRender->setText(QString::fromUtf8(line));
+			render_description(line, sizeof(line), "OpenGL приложений (GLX)", &apps);
+			appRender->setText(QString::fromUtf8(line));
+		};
+		auto *renderTimer = new QTimer(page);
+		connect(renderTimer, &QTimer::timeout, page, [page, refreshRender]() {
+			if (page->isVisible()) {
+				refreshRender();
+			}
+		});
+		renderTimer->start(1000);
+		refreshRender();
+		auto *showRenderIcon = new QCheckBox(QStringLiteral("Показывать значок графики на панели"), page);
+		char iconPath[512];
+		const bool hasIconPath = render_icon_path(iconPath, sizeof(iconPath));
+		const QString iconPreference = hasIconPath ? QFile::decodeName(iconPath) : QString();
+		showRenderIcon->setEnabled(hasIconPath);
+		showRenderIcon->setChecked(!QFileInfo::exists(iconPreference));
+		connect(showRenderIcon, &QCheckBox::toggled, page, [page, showRenderIcon, iconPreference](bool show) {
+			bool saved;
+			if (show) {
+				saved = !QFileInfo::exists(iconPreference) || QFile::remove(iconPreference);
+			} else {
+				QSaveFile marker(iconPreference);
+				saved = QDir().mkpath(QFileInfo(iconPreference).absolutePath()) &&
+				    marker.open(QIODevice::WriteOnly) && marker.commit();
+			}
+			if (!saved) {
+				QSignalBlocker block(showRenderIcon);
+				showRenderIcon->setChecked(!QFileInfo::exists(iconPreference));
+				QMessageBox::warning(page, QStringLiteral("Экран и графика"),
+				    QStringLiteral("Не удалось сохранить настройку панели."));
+			}
+		});
+		form->addRow(showRenderIcon);
 		auto *resolution = new QComboBox(page);
 		resolution->addItem(QStringLiteral("Автоматически"), QStringLiteral("auto"));
 		resolution->addItems({QStringLiteral("800x600"), QStringLiteral("1024x768"),
@@ -3657,7 +3713,7 @@ private:
 			}
 			status->setText(QStringLiteral("Параметры экрана сохранены, установлено %1 FPS").arg(fps->currentData().toInt()));
 		});
-		tabs->addTab(page, QStringLiteral("Экран"));
+		tabs->addTab(page, QStringLiteral("Экран и графика"));
 	}
 
 	// Добавить имя компьютера и язык системы
@@ -4275,8 +4331,8 @@ private:
 			}
 			const QByteArray path = adapter->currentData().toByteArray();
 			QString device;
-			if (path == "/dev/wifi-usb") {
-				device = QStringLiteral("usb");
+			if (path == "/dev/wifi-usb" || numberedUsbWifi(path)) {
+				device = QString::fromLatin1(path.mid(sizeof("/dev/wifi-") - 1));
 			} else if (path == "/dev/wifi-onboard") {
 				device = QStringLiteral("onboard");
 			} else if (path == "/dev/wifi") {
@@ -4335,15 +4391,24 @@ private:
 		auto refreshAdapters = [=]() {
 			const QByteArray selected = adapter->currentData().toByteArray();
 			QList<QByteArray> paths;
-			for (const QByteArray &path : {QByteArray("/dev/wifi-usb"), QByteArray("/dev/wifi-onboard")}) {
+			QList<QByteArray> candidates{QByteArray("/dev/wifi-usb")};
+			for (char slot = '1'; slot <= '7'; slot++) {
+				candidates.append(QByteArray("/dev/wifi-usb") + slot);
+			}
+			candidates.append("/dev/wifi-onboard");
+			for (const QByteArray &path : candidates) {
 				const int fd = ::open(path.constData(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
 				if (fd >= 0) {
 					::close(fd);
 					paths.append(path);
 				}
 			}
-			if (paths.isEmpty() && QFileInfo::exists(QStringLiteral("/dev/wifi"))) {
-				paths.append("/dev/wifi");
+			if (paths.isEmpty()) {
+				const int fd = ::open("/dev/wifi", O_RDWR | O_NONBLOCK | O_CLOEXEC);
+				if (fd >= 0) {
+					::close(fd);
+					paths.append("/dev/wifi");
+				}
 			}
 			QList<QByteArray> listed;
 			for (int i = 0; i < adapter->count(); ++i) {
@@ -4354,7 +4419,9 @@ private:
 				adapter->clear();
 				for (const QByteArray &path : paths) {
 					const QString label = path == "/dev/wifi-usb" ? QStringLiteral("USB Wi-Fi") :
-					    path == "/dev/wifi-onboard" ? QStringLiteral("Встроенный Wi-Fi") : QStringLiteral("Wi-Fi");
+					    path == "/dev/wifi-onboard" ? QStringLiteral("Встроенный Wi-Fi") :
+					    numberedUsbWifi(path) ? QStringLiteral("USB Wi-Fi %1").arg(QString::fromLatin1(path.right(1))) :
+					    QStringLiteral("Wi-Fi");
 					adapter->addItem(label, path);
 				}
 				if (paths.contains(selected)) {
@@ -4405,8 +4472,104 @@ private:
         return source.open(QIODevice::ReadOnly) ? source.read(16384) : QByteArray();
     }
 
+    // Показать HDA через каталог выходов контроллера, даже если PulseAudio не запущен
+    static void addHdaOutputs(QWidget *page, QFormLayout *form) {
+        struct Output {
+            quint32 codec, pin, config, flags;
+        };
+        struct Outputs {
+            quint32 count;
+            Output entries[8];
+        };
+        constexpr unsigned long queryOutputs = 0x4601;
+        constexpr unsigned long selectOutput = 0x4602;
+        auto *native = new QComboBox(page);
+        auto *choose = new QPushButton(QStringLiteral("Выбрать выход HDA"), page);
+        auto *message = new QLabel(page);
+        message->setWordWrap(true);
+        form->addRow(QStringLiteral("Выходы HDA"), native);
+        form->addRow(choose);
+        form->addRow(message);
+        auto outputs = [=]() {
+            if (!page->isVisible() || native->view()->isVisible()) {
+                return;
+            }
+            const QVariant previous = native->currentData();
+            const QSignalBlocker block(native);
+            native->clear();
+            QStringList errors;
+            const auto paths = QDir(QStringLiteral("/dev")).entryList(
+                {QStringLiteral("audio[0-9]*")}, QDir::System | QDir::Files, QDir::Name);
+            for (const QString &name : paths) {
+                const QString path = QStringLiteral("/dev/") + name;
+                const QByteArray node = QFile::encodeName(path);
+                const int fd = ::open(node.constData(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+                Outputs info = {};
+                const bool read = fd >= 0 && ioctl(fd, queryOutputs, &info) == 0;
+                const int error = read ? EPROTO : errno;
+                if (fd >= 0) {
+                    ::close(fd);
+                }
+                if (!read || info.count > std::size(info.entries)) {
+                    errors << name + QStringLiteral(": ") + QString::fromLocal8Bit(std::strerror(error));
+                    continue;
+                }
+
+                for (quint32 index = 0; index < info.count; ++index) {
+                    const auto &output = info.entries[index];
+                    const unsigned kind = (output.config >> 20) & 15;
+                    QString label;
+                    if (output.flags & 1)
+                        label = QStringLiteral("HDMI / DisplayPort");
+                    else if (kind == 1)
+                        label = QStringLiteral("Динамики");
+                    else if (kind == 2)
+                        label = QStringLiteral("Наушники 3,5 мм");
+                    else
+                        label = QStringLiteral("Аналоговый выход");
+                    label += QStringLiteral(" (%1, pin 0x%2)").arg(name).arg(output.pin, 2, 16, QLatin1Char('0'));
+                    if (output.flags & 2) {
+                        label += QStringLiteral(" — активен");
+                    }
+                    native->addItem(label, QVariantList{path, index});
+                }
+            }
+
+            const int selected = native->findData(previous);
+            if (selected >= 0) {
+                native->setCurrentIndex(selected);
+            }
+            choose->setEnabled(native->count() > 0);
+            message->setText(errors.isEmpty() ? (native->count() ? QString() :
+                QStringLiteral("Доступных выходов HDA нет")) : errors.join(QLatin1Char('\n')));
+        };
+        auto *timer = new QTimer(page);
+        connect(timer, &QTimer::timeout, page, outputs);
+        timer->start(2000);
+        connect(choose, &QPushButton::clicked, page, [=]() {
+            const QVariantList data = native->currentData().toList();
+            if (data.size() != 2) {
+                return;
+            }
+            const QByteArray node = QFile::encodeName(data[0].toString());
+            int index = data[1].toInt();
+            int fd = ::open(node.constData(), O_RDWR | O_CLOEXEC | O_NONBLOCK);
+            const bool ok = fd >= 0 && ioctl(fd, selectOutput, &index) == 0;
+            const int error = errno;
+            if (fd >= 0) {
+                ::close(fd);
+            }
+            outputs();
+            if (!ok) {
+                QMessageBox::warning(page, QStringLiteral("Звук"), QString::fromLocal8Bit(std::strerror(error)));
+            }
+        });
+        QTimer::singleShot(0, page, outputs);
+    }
+
     void buildSoundPage(QWidget *page) {
         auto *form = new QFormLayout(page);
+        addHdaOutputs(page, form);
         auto *device = new QComboBox(page);
         auto *gain = new QSlider(Qt::Horizontal, page);
         gain->setRange(0, 100);
@@ -4461,7 +4624,7 @@ private:
             auto env = QProcessEnvironment::systemEnvironment();
             env.insert("LC_ALL", "C");
             cmd.setProcessEnvironment(env);
-            cmd.start("/bin/pactl", args);
+            cmd.start(QFileInfo::exists("/usr/bin/pactl") ? "/usr/bin/pactl" : "/bin/pactl", args);
             if (!cmd.waitForFinished(1200) || cmd.exitCode() || cmd.exitStatus() != QProcess::NormalExit) return false;
             if (output) *output = cmd.readAllStandardOutput().trimmed();
             return true;
@@ -4473,6 +4636,48 @@ private:
                 if (fields.size() >= 2) device->addItem(QString::fromUtf8(fields[1]), fields[1]);
             }
             device->setCurrentIndex(qMax(0, device->findData(selected)));
+        }
+        // При отсутствии сервера работаем с реальным PCM контроллера текущего сеанса
+        if (!device->count()) {
+            auto nativeLevel = [device](unsigned long op, quint32 *v) {
+                QByteArray node = device->currentData().toByteArray();
+                int fd = ::open(node.constData(), O_RDWR | O_CLOEXEC | O_NONBLOCK);
+                if (fd < 0) return false;
+                bool ok = ioctl(fd, op, v) == 0;
+                ::close(fd);
+                return ok;
+            };
+            const QStringList names = QDir("/dev").entryList({"audio[0-9]*"}, QDir::System | QDir::Files, QDir::Name);
+            struct stat active = {};
+            const bool known = ::stat("/dev/dsp", &active) == 0;
+            for (const QString &name : names) {
+                QByteArray node = "/dev/" + QFile::encodeName(name);
+                device->addItem("HDA PCM " + name, node);
+                struct stat st = {};
+                if (known && !::stat(node.constData(), &st) && st.st_rdev == active.st_rdev)
+                    device->setCurrentIndex(device->count() - 1);
+            }
+            auto refreshNative = [=]() {
+                quint32 v[2] = {};
+                bool ok = device->count() && nativeLevel(0x4603, v) && v[0] <= 100 && v[1] <= 1;
+                if (ok) { gain->setValue(int(v[0])); mute->setChecked(v[1] != 0); }
+                displayGain(gain->value());
+                gain->setEnabled(ok);
+                mute->setEnabled(ok);
+                apply->setEnabled(ok);
+                status->setText(ok ? QStringLiteral("Громкость PCM выбранного контроллера HDA") :
+                                     QStringLiteral("Управление громкостью недоступно"));
+                return ok;
+            };
+            connect(device, &QComboBox::currentIndexChanged, page, refreshNative);
+            connect(apply, &QPushButton::clicked, page, [=]() {
+                quint32 v[2] = {quint32(gain->value()), quint32(mute->isChecked())};
+                bool ok = nativeLevel(0x4604, v);
+                if (!refreshNative() || !ok || gain->value() != int(v[0]) || mute->isChecked() != bool(v[1]))
+                    status->setText(QStringLiteral("Не удалось применить громкость HDA"));
+            });
+            refreshNative();
+            return;
         }
         auto refresh = [=]() {
             QByteArray volume, muted;
@@ -4487,7 +4692,7 @@ private:
             }
             displayGain(gain->value());
             gain->setEnabled(ok); mute->setEnabled(ok); apply->setEnabled(ok);
-            status->setText(ok ? QString() : QStringLiteral("Системный звуковой выход недоступен"));
+            status->setText(ok ? QString() : QStringLiteral("Нет доступного выхода PulseAudio"));
         };
         connect(device, &QComboBox::currentIndexChanged, page, refresh);
         refresh();

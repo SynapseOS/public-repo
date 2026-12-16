@@ -232,30 +232,46 @@ static FILE *private_output(const char *dest) {
     return stream;
 }
 
-static void db(const char *dest, struct package **items, int count) {
-    FILE *f = private_output(dest);
-    if (!f) {
-        fail("write package database");
-    }
-    fputs("{\"format\":1,\"packages\":[", f);
+// Measure using exactly the same bytes as the writer, including the final LF.
+static size_t db(const char *dest, struct package **items, int count) {
+    static const char header[] = "{\"format\":1,\"packages\":[", tail[] = "]}\n";
+    size_t bytes = sizeof header - 1 + sizeof tail - 1;
+    FILE *f = dest ? private_output(dest) : NULL;
+    if (f) fputs(header, f);
     for (int i = 0; i < count; i++) {
         struct package *p = items[i];
         const char *source = p->installed ? p->url : repos[p->repo].id;
-        if (!valid_name(source)) {
-            fail("invalid installed source");
+        if (!valid_name(source)) fail("invalid installed source");
+        char prefix[160];
+        int n = snprintf(prefix, sizeof prefix,
+                         "%s{\"source\":\"%s\",\"explicit\":%s,\"manifest\":", i ? "," : "",
+                         source, p->explicit ? "true" : "false");
+        if (n < 0 || (size_t)n >= sizeof prefix) fail("invalid database prefix");
+        bytes += (size_t)n + 1 + p->manifest_len;
+        if (f) {
+            fputs(prefix, f);
+            if (fwrite(p->manifest, 1, p->manifest_len, f) != p->manifest_len)
+                fail("write manifest database");
+            fputc('}', f);
         }
-        fprintf(f, "%s{\"source\":\"%s\",\"explicit\":%s,\"manifest\":", i ? "," : "",
-                source, p->explicit ? "true" : "false");
-        if (fwrite(p->manifest, 1, p->manifest_len, f) != p->manifest_len) {
-            fail("write manifest database");
-        }
-        fputc('}', f);
     }
-    fputs("]}\n", f);
-    if (fflush(f) || fsync(fileno(f)) || fclose(f)) {
-        fail("sync database");
+    if (bytes > SETUP_STATE_LIMIT)
+        fail("installed database needs %zu bytes, limit %zu", bytes, (size_t)SETUP_STATE_LIMIT);
+    if (f) {
+        fputs(tail, f);
+        if (ferror(f) || fflush(f) || ftell(f) != (long)bytes || fsync(fileno(f)) || fclose(f))
+            fail("sync database");
     }
+    return bytes;
 }
+
+static void check_snapshot(const char *file, size_t limit) {
+    struct stat st;
+    if (lstat(file, &st) || !S_ISREG(st.st_mode) || st.st_size < 0 ||
+        (uint64_t)st.st_size > limit)
+        fail("invalid or oversized transaction file %s", file);
+}
+
 void serialize_db(const char *dest) {
     db(dest, chosen, nchosen);
 }
@@ -340,13 +356,16 @@ void recover(void) {
     snprintf(next, sizeof next, "%s/new.db", txn);
     snprintf(old, sizeof old, "%s/old.db", txn);
     char a[65], b[65];
+    check_snapshot(next, SETUP_STATE_LIMIT);
     sha_file(next, a);
     int committed = 0;
     if (!lstat(state, &st)) {
+        check_snapshot(state, SETUP_STATE_LIMIT);
         sha_file(state, b);
         committed = !strcmp(a, b);
     }
     if (!committed) {
+        check_snapshot(old, SETUP_STATE_LIMIT);
         snprintf(journalpath, sizeof journalpath, "%s/journal.json", txn);
         size_t len;
         char *data = read_bytes(journalpath, META_LIMIT, &len);
@@ -1677,6 +1696,7 @@ void transact(void) {
     fprintf(stderr,
             "Plan: %d package changes, %d file operations, %llu download bytes\n",
             changes, nops, (unsigned long long)downloads);
+    size_t next_bytes = db(NULL, chosen, nchosen);
     if (dry_run) {
         return;
     }
@@ -1702,7 +1722,16 @@ void transact(void) {
     if (statvfs(state_dir, &space)) {
         fail("cannot determine filesystem space: %s", strerror(errno));
     }
-    required += downloads + 8 * 1024 * 1024;
+    char current[4096];
+    struct stat previous;
+    path(current, "var/lib/setup/installed.json");
+    int have_state = lstat(current, &previous) == 0;
+    if (!have_state && errno != ENOENT) fail("inspect installed database");
+    if (have_state) check_snapshot(current, SETUP_STATE_LIMIT);
+    size_t old_bytes = have_state ? (size_t)previous.st_size : db(NULL, installed, ninstalled);
+    // Staged snapshots plus room for atomic replacement in either direction.
+    required += downloads + 8 * 1024 * 1024 + old_bytes + next_bytes +
+                (old_bytes > next_bytes ? old_bytes : next_bytes);
     if (space.f_frsize && space.f_bavail < required / space.f_frsize + 1) {
         fail("insufficient disk space for staging and rollback");
     }
@@ -1798,9 +1827,12 @@ void transact(void) {
 
     char old[4096], next[4096], journalpath[4096], active[4096];
     snprintf(old, sizeof old, "%s/old.db", txn);
-    db(old, installed, ninstalled);
+    if (have_state) copy_file(current, old, 0600, 1);
+    else db(old, installed, ninstalled);
+    check_snapshot(old, SETUP_STATE_LIMIT);
     snprintf(next, sizeof next, "%s/new.db", txn);
     serialize_db(next);
+    check_snapshot(next, SETUP_STATE_LIMIT);
     for (int i = 0; i < nops; i++) {
         if (ops[i].had_old && !ops[i].directory) {
             char full[4096];
@@ -1810,6 +1842,7 @@ void transact(void) {
     }
     snprintf(journalpath, sizeof journalpath, "%s/journal.json", txn);
     journal(journalpath);
+    check_snapshot(journalpath, META_LIMIT);
     snprintf(active, sizeof active, "%s/active", txn);
     write_bytes(active, "1", 1, 0600);
     sync_parent(active); // Имитация отказа разрешена только в тесте с отдельным

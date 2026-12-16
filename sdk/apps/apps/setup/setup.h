@@ -48,6 +48,13 @@ void progress_update(struct download_progress *, uint64_t, int);
 #define MAXREPO 16
 #define MAXMIRROR 4
 #define META_LIMIT (4 * 1024 * 1024)
+// Only local installed state and transaction snapshots. No upfront allocation.
+#ifndef SETUP_STATE_LIMIT
+#define SETUP_STATE_LIMIT (16u * 1024 * 1024)
+#endif
+#if SETUP_STATE_LIMIT < 1 || SETUP_STATE_LIMIT > 64u * 1024 * 1024
+#error "SETUP_STATE_LIMIT must be between 1 byte and 64 MiB"
+#endif
 #define PACKAGE_LIMIT (256 * 1024 * 1024)
 struct file {
     char path[512], hash[65], target[512];

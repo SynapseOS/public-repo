@@ -4,7 +4,7 @@
 # Описание: Использовать системный Wayland SDK и закрытые библиотеки пакета
 # Подсистема: сборка пакетов
 # Первое изменение: 28.10.2026
-# Последнее изменение: 09.12.2026
+# Последнее изменение: 15.12.2026
 # Доступ: общедоступный
 
 prepare
@@ -23,6 +23,10 @@ fetch "$xwayland_url" "$(jq -er .xwayland_sha256 "$spec")" "$work/$xwayland_arch
 wlroots="$work/wlroots-0.19.3"
 if [[ ! -d $wlroots ]]; then
 	bsdtar -xf "$work/wlroots.tar.gz" -C "$work"
+fi
+
+if ! grep -q synapse_renderer "$wlroots/include/wlr/render/wlr_renderer.h"; then
+	patch --batch --fuzz=0 -d "$wlroots" -p1 -i "$port/patches/synapse-render-info.patch"
 fi
 
 cp "$port/synapse-headless.inc" "$wlroots/backend/headless/"
@@ -141,18 +145,8 @@ if [[ ! -e $alias_path ]]; then
 fi
 
 [[ $(realpath "$alias_path") == $(realpath "$work/sdk") ]]
-# pkg-config не должен экранировать путь с кириллицей, alias сохраняется между запусками
-sysroot_link=/tmp/synapse-public-labwc
-if [[ -L $sysroot_link ]]; then
-	[[ $(realpath "$sysroot_link") == $(realpath "$alias_path") ]]
-elif [[ -e $sysroot_link ]]; then
-	echo "$sysroot_link already exists and is not the expected symlink" >&2
-	exit 1
-else
-	ln -s "$(realpath "$alias_path")" "$sysroot_link"
-fi
-export PKG_CONFIG_SYSROOT_DIR="$sysroot_link"
-export PKG_CONFIG_LIBDIR="$sysroot_link/usr/lib/pkgconfig:$sysroot_link/usr/share/pkgconfig"
+export PKG_CONFIG_SYSROOT_DIR="$alias_path"
+export PKG_CONFIG_LIBDIR="$alias_path/usr/lib/pkgconfig:$alias_path/usr/share/pkgconfig"
 
 cat >"$work/cross.ini" <<CROSS
 [binaries]
@@ -173,6 +167,25 @@ c_args = ['-D_GNU_SOURCE', '-isystem', '$(gcc -print-file-name=include)',
     '-idirafter', '$BUILD_ROOT/mesa/linux-headers/usr/include']
 c_link_args = ['-L$alias_path/usr/lib', '-Wl,-rpath-link,$alias_path/usr/lib']
 CROSS
+
+# Пробный GLX-клиент закрывается сразу. Сохранить Xwayland и его сокеты до выхода из Labwc.
+if grep -Fq 'argv[i++] = "-terminate";' "$wlroots/xwayland/server.c"; then
+	patch --batch --fuzz=0 -d "$wlroots" -p1 <<'PATCH'
+--- a/xwayland/server.c
++++ b/xwayland/server.c
+@@ -52,9 +52 @@
+-	argv[i++] = "-terminate";
+-#if HAVE_XWAYLAND_TERMINATE_DELAY
+-	char terminate_delay[16];
+-	if (server->options.terminate_delay > 0) {
+-		snprintf(terminate_delay, sizeof(terminate_delay), "%d",
+-			server->options.terminate_delay);
+-		argv[i++] = terminate_delay;
+-	}
+-#endif
++	argv[i++] = "-noreset";
+PATCH
+fi
 
 meson setup "$work/wlroots-build" "$wlroots" --wipe --cross-file "$work/cross.ini" \
 	--prefix=/usr --libdir=lib --buildtype=release '-Dbackends=[]' \
@@ -451,9 +464,47 @@ if ! grep -q 'synapse-layout.sock' "$source/src/server.c"; then
 PATCH
 fi
 
+cp "$port/render-status.h" "$source/src/synapse-render-status.h"
+if ! grep -q publish_render_status "$source/src/server.c"; then
+	patch --batch --fuzz=0 -d "$source" -p1 -i "$port/patches/synapse-active-renderer.patch"
+fi
+
 cp "$port/window-capture.inc" "$source/src/"
 wayland-scanner server-header "$port/synapse-window-capture.xml" "$source/src/synapse-window-server.h"
 wayland-scanner private-code "$port/synapse-window-capture.xml" "$source/src/synapse-window-wire.inc"
+
+# Тестовый профиль использует проверенную панель, сохраняя личные файлы autostart.
+if ! grep -Fq 'synapse_i915_test_autostart' "$source/src/config/session.c"; then
+	patch --batch --fuzz=0 -d "$source" -p1 <<'PATCH'
+--- a/src/config/session.c
++++ b/src/config/session.c
+@@ -323,0 +324,18 @@
++static bool
++synapse_i915_test_autostart(void)
++{
++	FILE *cmdline = fopen("/proc/cmdline", "r");
++	if (!cmdline) {
++		return false;
++	}
++	char word[96];
++	bool test = false;
++	bool trial = false;
++	while (fscanf(cmdline, "%95s", word) == 1) {
++		test |= strcmp(word, "i915_pci_prepare") == 0;
++		trial |= strcmp(word, "nx_wifi_usb_pnp") == 0;
++	}
++	fclose(cmdline);
++	return test && trial;
++}
++
+@@ -328,0 +347,5 @@
++	if (synapse_i915_test_autostart()) {
++		wlr_log(WLR_INFO, "run NX test system autostart");
++		spawn_async_no_shell("sh /etc/xdg/labwc/autostart");
++		return;
++	}
+PATCH
+fi
 
 meson setup "$work/labwc-build" "$source" --wipe --cross-file "$work/cross.ini" \
 	--prefix=/usr --libdir=lib --buildtype=release -Dxwayland=enabled \
@@ -527,6 +578,9 @@ SYNAPSE_LINK_MODE=dynamic "$CC" -std=c11 -O2 -Wall -Wextra -Werror \
 	-Wl,-rpath-link,"$alias_path/usr/lib" \
 	-Wl,-rpath,/usr/lib/labwc/runtime:/usr/lib/weston/runtime:/usr/lib \
 	-o "$work/synapse-panel"
+SYNAPSE_LINK_MODE=dynamic "$CC" -std=c11 -O2 -Wall -Wextra -Werror \
+    -D_GNU_SOURCE "$port/render-probe.c" -o "$work/render-probe"
+copy "$work/render-probe" usr/libexec/labwc/render-probe
 copy "$work/synapse-panel" usr/libexec/labwc/synapse-panel
 
 if [[ $TARGET_ARCH == aarch64 ]]; then

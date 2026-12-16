@@ -1,0 +1,106 @@
+--- a/src/server.c
++++ b/src/server.c
+@@ -1,4 +1,7 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+ #define _POSIX_C_SOURCE 200809L
++#include <wlr/render/pixman.h>
++#include <xf86drm.h>
++#include "synapse-render-status.h"
+ #include "config.h"
+ #include <signal.h>
+@@ -378,4 +381,54 @@
+ }
+ 
++// Передать фактический рендер текущего композитора панели и настройкам
++static void
++publish_render_status(struct wlr_renderer *renderer)
++{
++	struct render_status status = {};
++	if (!renderer) {
++		status.mode = RENDER_UNAVAILABLE;
++	} else if (wlr_renderer_is_pixman(renderer)) {
++		status.mode = RENDER_SOFTWARE;
++		render_copy(status.driver, sizeof(status.driver), "pixman");
++		render_copy(status.renderer, sizeof(status.renderer), "Pixman");
++	} else {
++		int fd = wlr_renderer_get_drm_fd(renderer);
++		drmDevicePtr device = NULL;
++		unsigned int vendor = 0;
++		bool hardware = false;
++		render_copy(status.renderer, sizeof(status.renderer), renderer->synapse_renderer);
++
++		if (fd >= 0) {
++			drmVersionPtr version = drmGetVersion(fd);
++			if (version) {
++				render_copy(status.driver, sizeof(status.driver), version->name);
++				drmFreeVersion(version);
++			}
++			if (drmGetDevice2(fd, 0, &device) == 0) {
++				if (device->bustype == DRM_BUS_PCI && device->deviceinfo.pci) {
++					vendor = device->deviceinfo.pci->vendor_id;
++					hardware = true;
++				}
++				drmFreeDevice(&device);
++			}
++			// SynapseOS может предоставить DRM VERSION без PCI sysfs для того же fd
++			if (!vendor && status.renderer[0]) {
++				if (!strcmp(status.driver, "i915") || !strcmp(status.driver, "xe"))
++					vendor = 0x8086;
++				else if (!strcmp(status.driver, "amdgpu") || !strcmp(status.driver, "radeon"))
++					vendor = 0x1002;
++				else if (!strcmp(status.driver, "nouveau") || !strcmp(status.driver, "nvidia-drm"))
++					vendor = 0x10de;
++				hardware = vendor != 0;
++			}
++		}
++
++		// Одного PCI-устройства без имени рабочего GL-контекста недостаточно
++		status.mode = render_classify(true, hardware && status.renderer[0],
++			vendor, status.driver, status.renderer);
++	}
++	render_write("desktop", &status);
++}
++
+ static void
+ handle_renderer_lost(struct wl_listener *listener, void *data)
+@@ -384,4 +437,5 @@
+ 
+ 	wlr_log(WLR_INFO, "Re-creating renderer after GPU reset");
++	publish_render_status(NULL);
+ 
+ 	struct wlr_renderer *renderer = wlr_renderer_autocreate(server->backend);
+@@ -421,4 +475,5 @@
+ 	wlr_allocator_destroy(old_allocator);
+ 	wlr_renderer_destroy(old_renderer);
++	publish_render_status(server->renderer);
+ }
+ 
+@@ -758,4 +813,7 @@
+ 	} else {
+ 		wlr_log(WLR_DEBUG, "WAYLAND_DISPLAY=%s", socket);
++		struct render_status initial = {};
++		render_write("apps", &initial);
++		publish_render_status(server->renderer);
+ 	}
+ }
+@@ -764,4 +822,11 @@
+ server_finish(struct server *server)
+ {
++	char render_file[512];
++	if (render_path(render_file, sizeof(render_file), "desktop")) {
++		unlink(render_file);
++	}
++	if (render_path(render_file, sizeof(render_file), "apps")) {
++		unlink(render_file);
++	}
+ #if HAVE_XWAYLAND
+ 	xwayland_server_finish(server);
+--- a/meson.build
++++ b/meson.build
+@@ -67,5 +67,5 @@
+ xcb_icccm = dependency('xcb-icccm', required: get_option('xwayland'))
+ drm_full = dependency('libdrm')
+-drm = drm_full.partial_dependency(compile_args: true, includes: true)
++drm = drm_full
+ xml2 = dependency('libxml-2.0')
+ glib = dependency('glib-2.0')

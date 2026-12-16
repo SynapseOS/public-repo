@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "name": "python-glibc",
+  "version": "3.13.16-r4",
+  "description": "CPython 3.13 with glibc ABI and shared extensions",
+  "kind": "application",
+  "arch": "x86_64",
+  "abi": "synapse-x86_64-v1",
+  "depends": [
+    "glibc >= 2.44.0-r7",
+    "bash"
+  ],
+  "conflicts": [],
+  "files": []
+}

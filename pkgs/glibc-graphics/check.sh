@@ -16,12 +16,13 @@ count=0
 bash -n "$tree/bin/glibc-graphics"
 
 for library in libGL.so.1 libGLX.so.0 libGLX_mesa.so.0 libLLVM.so.19.1 \
-	dri/swrast_dri.so dri/virtio_gpu_dri.so dri/iris_dri.so dri-iris/iris_dri.so; do
+	dri/swrast_dri.so dri/virtio_gpu_dri.so dri/iris_dri.so dri-iris/iris_dri.so \
+	dri/radeonsi_dri.so dri/nouveau_dri.so; do
 	[[ -f $runtime/$library ]]
 done
 
 readelf -Ws "$runtime/dri-iris/iris_dri.so" |
-	grep -q '__driDriverGetExtensions_iris'
+	grep '__driDriverGetExtensions_iris' >/dev/null
 
 while IFS= read -r -d '' file; do
 	case "${file#"$tree/"}" in
