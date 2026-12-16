@@ -1,6 +1,6 @@
 // render-status.h: Состояние рендера сеанса Labwc и проверки OpenGL
 // Автор: Елчинян Арен Артурович, 2026, архитектура x86_64 и aarch64, ABI POSIX
-// Подсистема: рабочий стол, первое и последнее изменение: 15.12.2026
+// Подсистема: рабочий стол, первое изменение: 15.12.2026, последнее: 16.12.2026
 // Доступ: общедоступный
 #ifndef SYNAPSE_RENDER_STATUS_H
 #define SYNAPSE_RENDER_STATUS_H
@@ -164,6 +164,17 @@ static inline struct render_status render_read(const char *kind) {
     return result;
 }
 
+// Только явный выбор Pixman запрещает пробовать GPU при входе
+static inline bool render_pixman_path(char *out, size_t capacity) {
+    const char *home = getenv("HOME");
+    if (!home || home[0] != '/') {
+        return false;
+    }
+
+    int length = snprintf(out, capacity, "%s/.config/synapse/desktop-pixman", home);
+    return length > 0 && (size_t)length < capacity;
+}
+
 // Сохранить выбор пользователя независимо от аппаратных настроек
 static inline bool render_icon_path(char *out, size_t capacity) {
     const char *home = getenv("HOME");
@@ -178,7 +189,7 @@ static inline bool render_icon_path(char *out, size_t capacity) {
 static inline void render_description(char *out, size_t capacity, const char *label,
         const struct render_status *status) {
     snprintf(out, capacity, "%s (%s)\nДрайвер: %s, renderer: %s", label, render_label(status->mode),
-        status->driver[0] ? status->driver : "synapse-vgpu",
+        status->driver[0] ? status->driver : "не определён",
         status->renderer[0] ? status->renderer : "неизвестен");
 }
 

@@ -1,9 +1,10 @@
 // render-probe.c: Измерить выбранный GLX-рендер в пользовательском сеансе
 // Автор: Елчинян Арен Артурович, 2026, архитектура x86_64 и aarch64, ABI POSIX
-// Подсистема: рабочий стол, первое и последнее изменение: 15.12.2026
+// Подсистема: рабочий стол, первое изменение: 15.12.2026, последнее: 16.12.2026
 // Доступ: общедоступный
 #include <errno.h>
 #include <signal.h>
+#include <time.h>
 #include <sys/wait.h>
 
 #include "render-status.h"
@@ -54,6 +55,10 @@ static struct render_status parse_glx(char *data) {
     if (status.mode == RENDER_SOFTWARE && render_contains(status.renderer, "llvmpipe")) {
         render_copy(status.driver, sizeof(status.driver), "Mesa llvmpipe");
     }
+    if (!status.driver[0] && status.mode == RENDER_INTEL && render_contains(status.renderer, "Iris")) {
+        render_copy(status.driver, sizeof(status.driver), "Mesa Iris");
+    }
+
     return status;
 }
 
@@ -76,16 +81,12 @@ static bool capture_glx(int fd, char *out, size_t capacity) {
     return false;
 }
 
-// Опубликовать результат отдельного пробного GLX-контекста без смены драйвера
-int main(void) {
-    struct render_status result = {.mode = RENDER_UNAVAILABLE};
-    if (!getenv("DISPLAY") || access("/bin/glibc-graphics", X_OK) || access("/bin/glibc-glxinfo", X_OK)) {
-        return render_write("apps", &result) ? 0 : 1;
-    }
-
+// Проверить GLX в отдельном процессе с ограничением времени
+static bool probe_glx(struct render_status *result) {
     int channel[2];
     if (pipe(channel) != 0) {
-        return 1;
+        perror("GLX pipe");
+        return false;
     }
     pid_t pid = fork();
     if (pid == 0) {
@@ -95,14 +96,15 @@ int main(void) {
         }
         close(channel[1]);
         setenv("LIBGL_DEBUG", "verbose", 1);
-        alarm(5);
+        signal(SIGALRM, SIG_DFL);
+        alarm(10);
         execl("/bin/glibc-graphics", "glibc-graphics", "/bin/glibc-glxinfo", "-B", (char *)NULL);
         _exit(127);
     }
     close(channel[1]);
 
     if (pid > 0) {
-        char data[16384];
+        char data[32768] = {0};
         bool read_ok = capture_glx(channel[0], data, sizeof(data));
         close(channel[0]);
         if (!read_ok) {
@@ -115,11 +117,61 @@ int main(void) {
         } while (finished < 0 && errno == EINTR);
 
         if (read_ok && finished == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0) {
-            result = parse_glx(data);
+            *result = parse_glx(data);
+            if (result->mode != RENDER_UNAVAILABLE) {
+                return true;
+            }
+        }
+
+        fprintf(stderr, "GLX failed read=%d wait=%d exit=%d signal=%d\n",
+            read_ok, finished == pid, WIFEXITED(status) ? WEXITSTATUS(status) : -1,
+            WIFSIGNALED(status) ? WTERMSIG(status) : 0);
+        if (read_ok) {
+            fprintf(stderr, "GLX output: %.512s\n", data);
         }
     } else {
+        perror("GLX fork");
         close(channel[0]);
     }
 
-    return render_write("apps", &result) ? 0 : 1;
+    return false;
+}
+
+// Одна неудачная попытка под нагрузкой ещё не определяет состояние GLX
+int main(void) {
+    struct render_status result = {.mode = RENDER_UNAVAILABLE};
+    const char *display = getenv("DISPLAY");
+    struct timespec start = {0}, end = {0};
+    clock_gettime(CLOCK_MONOTONIC, &start);
+
+    if (!display || !*display || access("/bin/glibc-graphics", X_OK) || access("/bin/glibc-glxinfo", X_OK)) {
+        fprintf(stderr, "GLX missing DISPLAY or executable\n");
+    } else {
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            bool ok = probe_glx(&result);
+            clock_gettime(CLOCK_MONOTONIC, &end);
+            long ms = (end.tv_sec - start.tv_sec) * 1000 + (end.tv_nsec - start.tv_nsec) / 1000000;
+            fprintf(stderr, "GLX attempt=%d elapsed_ms=%ld mode=%d driver=%s renderer=%s\n",
+                attempt, ms, result.mode, result.driver, result.renderer);
+
+            if (ok) {
+                break;
+            }
+
+            if (attempt == 1) {
+                sleep(1);
+            }
+        }
+    }
+
+    if (result.mode == RENDER_UNAVAILABLE) {
+        result = (struct render_status){.mode = RENDER_UNAVAILABLE};
+    }
+
+    if (!render_write("apps", &result)) {
+        fprintf(stderr, "GLX status publication failed errno=%d\n", errno);
+        return 1;
+    }
+
+    return result.mode == RENDER_UNAVAILABLE ? 1 : 0;
 }

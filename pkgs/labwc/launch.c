@@ -4,10 +4,11 @@
 // Описание: Передать управление композитору без зависимости от командной оболочки
 // Подсистема: графическая оболочка
 // Первое изменение: 28.10.2026
-// Последнее изменение: 13.12.2026
+// Последнее изменение: 16.12.2026
 // Доступ: общедоступный
 
 #include "posix-profile.h"
+#include "render-status.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdbool.h>
@@ -538,8 +539,11 @@ int main(int argc, char **argv) {
     bool native = getenv("WAYLAND_DISPLAY") == NULL && getenv("WAYLAND_SOCKET") == NULL;
     char runtime[256] = "";
     enum i915_desktop_mode mode = native ? prepare_i915_desktop() : I915_DESKTOP_OTHER;
-    if (mode == I915_DESKTOP_PIXMAN) {
-        trace_phase("i915 desktop: Pixman on framebuffer; experimental GPU startup disabled");
+    char preference[512];
+    bool pixman = native && render_pixman_path(preference, sizeof(preference)) &&
+        access(preference, F_OK) == 0;
+    if (pixman || mode == I915_DESKTOP_PIXMAN) {
+        trace_phase(pixman ? "desktop: Pixman selected in settings" : "desktop: GPU unavailable, using Pixman");
         if (setenv("WLR_RENDERER", "pixman", 1) ||
             setenv("SYNAPSE_FB_DIRECT_SCANOUT", "0", 1)) {
             perror("labwc: configure framebuffer desktop");
@@ -568,7 +572,18 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    if (setenv("WLR_XWAYLAND", "/bin/Xwayland", 1) != 0) {
+    // Выбор композитора не должен отключать ускорение X11-приложений
+    const char *xwayland = "/bin/Xwayland";
+    if (mode == I915_DESKTOP_IRIS && access("/bin/Xwayland-i915", X_OK) == 0) {
+        xwayland = "/bin/Xwayland-i915";
+        if (setenv("SYNAPSE_XWL_I915_SHM", "1", 1) != 0) {
+            perror("labwc: configure Xwayland");
+            return 1;
+        }
+        trace_phase("Xwayland: request i915 DRI3, allow wl_shm presentation");
+    }
+
+    if (setenv("WLR_XWAYLAND", xwayland, 1) != 0) {
         perror("labwc: WLR_XWAYLAND");
         return 1;
     }
@@ -616,6 +631,7 @@ int main(int argc, char **argv) {
             execl(watch, watch, (char *)NULL);
             perror("labwc: iris-session");
         }
+        trace_phase("desktop: trying system EGL via wlroots auto, Pixman fallback");
     }
     execv(argv[0], argv);
 
