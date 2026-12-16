@@ -902,7 +902,7 @@ void load_state(void) {
     }
 
     size_t len;
-    char *data = read_bytes(p, META_LIMIT, &len);
+    char *data = read_bytes(p, SETUP_STATE_LIMIT, &len);
     struct json *j = parse_json(data, len);
     object_fields(j, 0, "|format||packages|");
     if (jnum(j, 0, "format") != 1) {
