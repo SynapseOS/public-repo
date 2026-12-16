@@ -1,0 +1,19 @@
+--- a/include/wlr/render/wlr_renderer.h
++++ b/include/wlr/render/wlr_renderer.h
+@@ -30,4 +30,5 @@
+ 	// enum wlr_buffer_cap)
+ 	uint32_t render_buffer_caps;
++	char synapse_renderer[160];
+ 
+ 	struct {
+--- a/render/gles2/renderer.c
++++ b/render/gles2/renderer.c
+@@ -541,4 +541,8 @@
+ 	wlr_log(WLR_INFO, "GL renderer: %s", glGetString(GL_RENDERER));
+ 	wlr_log(WLR_INFO, "Supported GLES2 extensions: %s", exts_str);
++	const char *gl_renderer = (const char *)glGetString(GL_RENDERER);
++	snprintf(renderer->wlr_renderer.synapse_renderer, sizeof(renderer->wlr_renderer.synapse_renderer),
++		"%s", gl_renderer ? gl_renderer : "");
++
+ 
+ 	if (!renderer->egl->exts.EXT_image_dma_buf_import) {

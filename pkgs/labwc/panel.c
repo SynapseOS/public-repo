@@ -4,7 +4,7 @@
 // Описание: Показывать меню, работающие окна и часы на нижней панели
 // Подсистема: графическая оболочка
 // Первое изменение: 28.10.2026
-// Последнее изменение: 14.12.2026
+// Последнее изменение: 15.12.2026
 // Доступ: общедоступный
 
 #define _GNU_SOURCE
@@ -39,6 +39,7 @@
 
 #include "foreign-toplevel.h"
 #include "layer-shell.h"
+#include "render-icon.h"
 extern char **environ;
 
 struct panel_window {
@@ -72,6 +73,11 @@ static struct {
     struct wl_surface *surface;
     struct wl_surface *background_surface;
     struct panel_buffer *buffers[2];
+    struct wl_surface *render_tip;
+    struct zwlr_layer_surface_v1 *render_tip_layer;
+    struct render_status desktop_render;
+    struct render_status apps_render;
+    bool render_icon_visible;
     struct panel_window *windows;
     int width;
     int height;
@@ -125,9 +131,22 @@ enum {
     PANEL_DESKTOP_WIDTH = 36,
     PANEL_CLOCK_WIDTH = 118,
     PANEL_TRAY_WIDTH = 148,
+    PANEL_RENDER_WIDTH = 27,
     PANEL_KEYBOARD_WIDTH = 40,
     PANEL_RECORDING_WIDTH = 58,
 };
+
+// Занимать место для значка только пока он включён
+static int panel_tray_width(void) {
+    return PANEL_TRAY_WIDTH + (panel.render_icon_visible ? PANEL_RENDER_WIDTH : 0);
+}
+
+// Проверить попадание указателя в ячейку графики
+static bool pointer_over_render(void) {
+    int clock = panel.width - PANEL_DESKTOP_WIDTH - PANEL_CLOCK_WIDTH;
+    return panel.render_icon_visible && panel.pointer_surface == panel.surface &&
+        panel.pointer_x >= clock - PANEL_RENDER_WIDTH && panel.pointer_x < clock;
+}
 
 // Прочитать активную тему для цветов нижней панели
 static int read_theme(void) {
@@ -1484,7 +1503,7 @@ static void panel_draw(void) {
 
     int desktop_x = panel.width - PANEL_DESKTOP_WIDTH;
     int clock_x = desktop_x - PANEL_CLOCK_WIDTH;
-    int tray_x = clock_x - PANEL_TRAY_WIDTH;
+    int tray_x = clock_x - panel_tray_width();
     int keyboard_x = tray_x - PANEL_KEYBOARD_WIDTH;
     int tasks_right = panel.keyboard_available ? keyboard_x : tray_x;
     if (recording) {
@@ -1520,6 +1539,11 @@ static void panel_draw(void) {
     }
 
     draw_system_tray(context, tray_x);
+    if (panel.render_icon_visible) {
+        set_panel_color(context, palettes[panel.theme].text);
+        draw_render_icon(context, clock_x - PANEL_RENDER_WIDTH / 2.0, panel.height / 2.0,
+            panel.desktop_render.mode);
+    }
     draw_volume_osd(context, tray_x);
     if (panel.keyboard_available) {
         draw_button(context, keyboard_x, PANEL_KEYBOARD_WIDTH, "123", false, NULL, NULL);
@@ -1725,7 +1749,7 @@ static void pointer_button(void *data, struct wl_pointer *pointer, uint32_t seri
         return;
     }
     if (panel.pointer_surface != panel.surface) return;
-    int tray_left = panel.width - PANEL_DESKTOP_WIDTH - PANEL_CLOCK_WIDTH - PANEL_TRAY_WIDTH;
+    int tray_left = panel.width - PANEL_DESKTOP_WIDTH - PANEL_CLOCK_WIDTH - panel_tray_width();
     if (panel.pointer_x >= panel.width - PANEL_DESKTOP_WIDTH) {
         bool restore = false;
         struct panel_window *previous_focus = NULL;
@@ -1748,6 +1772,8 @@ static void pointer_button(void *data, struct wl_pointer *pointer, uint32_t seri
     } else if (panel.pointer_x >= panel.width - PANEL_DESKTOP_WIDTH - PANEL_CLOCK_WIDTH &&
         panel.pointer_x < panel.width - PANEL_DESKTOP_WIDTH) {
         panel_launch("/bin/synapse-desktop", "--subsystem=Дата и время");
+    } else if (pointer_over_render()) {
+        panel_launch("/bin/synapse-desktop", "--subsystem=Экран и графика");
     } else if (panel.pointer_x >= tray_left && panel.pointer_x < tray_left + PANEL_TRAY_WIDTH) {
         int icon = panel.pointer_x - tray_left;
         if (icon < 34) {
@@ -1766,8 +1792,8 @@ static void pointer_button(void *data, struct wl_pointer *pointer, uint32_t seri
         }
     } else if (panel.keyboard_available &&
         panel.pointer_x >= panel.width - PANEL_DESKTOP_WIDTH - PANEL_CLOCK_WIDTH -
-        PANEL_TRAY_WIDTH - PANEL_KEYBOARD_WIDTH &&
-        panel.pointer_x < panel.width - PANEL_DESKTOP_WIDTH - PANEL_CLOCK_WIDTH - PANEL_TRAY_WIDTH) {
+        panel_tray_width() - PANEL_KEYBOARD_WIDTH &&
+        panel.pointer_x < panel.width - PANEL_DESKTOP_WIDTH - PANEL_CLOCK_WIDTH - panel_tray_width()) {
         toggle_keyboard();
     } else if (panel.pointer_x < PANEL_MENU_WIDTH) {
         if (!panel_toggle_menu()) {
@@ -1785,7 +1811,7 @@ static void pointer_button(void *data, struct wl_pointer *pointer, uint32_t seri
             panel_launch(pinned_commands[index], index == 3 ? "--settings" : NULL);
         }
     } else {
-        int right = panel.width - PANEL_DESKTOP_WIDTH - PANEL_CLOCK_WIDTH - PANEL_TRAY_WIDTH -
+        int right = panel.width - PANEL_DESKTOP_WIDTH - PANEL_CLOCK_WIDTH - panel_tray_width() -
             (panel.keyboard_available ? PANEL_KEYBOARD_WIDTH : 0) -
             (recording ? PANEL_RECORDING_WIDTH : 0);
         const int width = PANEL_TASK_WIDTH;
@@ -1807,6 +1833,131 @@ static void pointer_button(void *data, struct wl_pointer *pointer, uint32_t seri
     }
 }
 
+// Убрать подсказку вместе с ролью поверхности Wayland
+static void close_render_tip(void) {
+    if (panel.render_tip_layer) {
+        zwlr_layer_surface_v1_destroy(panel.render_tip_layer);
+        panel.render_tip_layer = NULL;
+    }
+    if (panel.render_tip) {
+        wl_surface_destroy(panel.render_tip);
+        panel.render_tip = NULL;
+    }
+}
+
+// Отрисовать две строки из тех же снимков, которые видны в настройках
+static void render_tip_configure(void *data, struct zwlr_layer_surface_v1 *layer,
+    uint32_t serial, uint32_t width, uint32_t height) {
+    (void)data;
+    zwlr_layer_surface_v1_ack_configure(layer, serial);
+    if (width < 2 || width > 800 || height < 2 || height > 92) {
+        return;
+    }
+    struct panel_buffer *buffer = create_buffer((int)width, (int)height);
+    if (!buffer) {
+        return;
+    }
+
+    cairo_surface_t *image = cairo_image_surface_create_for_data(buffer->pixels,
+        CAIRO_FORMAT_ARGB32, (int)width, (int)height, (int)width * 4);
+    cairo_t *cr = cairo_create(image);
+    cairo_set_source_rgb(cr, 0.12, 0.14, 0.17);
+    cairo_paint(cr);
+    cairo_set_source_rgb(cr, 0.96, 0.97, 0.98);
+    cairo_select_font_face(cr, "DejaVu Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
+    cairo_set_font_size(cr, 13);
+    const struct render_status *rows[] = {&panel.desktop_render, &panel.apps_render};
+    const char *labels[] = {"Рабочий стол Labwc", "OpenGL приложений (GLX)"};
+    for (unsigned i = 0; i < 2; i++) {
+        char text[420];
+        render_description(text, sizeof(text), labels[i], rows[i]);
+        char *details = strchr(text, '\n');
+        if (details) {
+            *details++ = 0;
+        }
+        double baseline = 18 + i * 42;
+        cairo_move_to(cr, 12, baseline);
+        cairo_show_text(cr, text);
+        if (details) {
+            cairo_move_to(cr, 12, baseline + 17);
+            cairo_show_text(cr, details);
+        }
+    }
+    cairo_destroy(cr);
+    cairo_surface_destroy(image);
+    wl_surface_attach(panel.render_tip, buffer->handle, 0, 0);
+    wl_surface_damage_buffer(panel.render_tip, 0, 0, (int)width, (int)height);
+    wl_surface_commit(panel.render_tip);
+}
+
+// Обработать закрытие слоя композитором
+static void render_tip_closed(void *data, struct zwlr_layer_surface_v1 *layer) {
+    (void)data;
+    (void)layer;
+    close_render_tip();
+}
+
+static const struct zwlr_layer_surface_v1_listener render_tip_listener = {
+    .configure = render_tip_configure,
+    .closed = render_tip_closed,
+};
+
+// Показать подсказку над панелью без перехвата ввода
+static void update_render_tip(void) {
+    if (!pointer_over_render()) {
+        close_render_tip();
+        return;
+    }
+    if (panel.render_tip || panel.width < 260) {
+        return;
+    }
+
+    panel.render_tip = wl_compositor_create_surface(panel.compositor);
+    if (!panel.render_tip) {
+        return;
+    }
+    struct wl_region *empty = wl_compositor_create_region(panel.compositor);
+    if (!empty) {
+        close_render_tip();
+        return;
+    }
+    wl_surface_set_input_region(panel.render_tip, empty);
+    wl_region_destroy(empty);
+
+    panel.render_tip_layer = zwlr_layer_shell_v1_get_layer_surface(panel.shell, panel.render_tip,
+        NULL, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "synapse-render-tooltip");
+    if (!panel.render_tip_layer) {
+        close_render_tip();
+        return;
+    }
+    zwlr_layer_surface_v1_set_anchor(panel.render_tip_layer,
+        ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
+    zwlr_layer_surface_v1_set_exclusive_zone(panel.render_tip_layer, -1);
+    zwlr_layer_surface_v1_set_margin(panel.render_tip_layer, 0, 8, panel.height + 5, 0);
+    zwlr_layer_surface_v1_set_size(panel.render_tip_layer, panel.width < 760 ? panel.width - 16 : 744, 91);
+    zwlr_layer_surface_v1_add_listener(panel.render_tip_layer, &render_tip_listener, NULL);
+    wl_surface_commit(panel.render_tip);
+}
+
+// Следить за сменой рендера и пользовательским выключателем без перезапуска панели
+static void refresh_render_status(void) {
+    struct render_status desktop = render_read("desktop");
+    struct render_status apps = render_read("apps");
+    char path[512];
+    bool visible = !render_icon_path(path, sizeof(path)) || access(path, F_OK) != 0;
+    if (panel.render_icon_visible != visible || panel.desktop_render.mode != desktop.mode) {
+        panel.render_icon_visible = visible;
+        panel.dirty = true;
+    }
+    if (memcmp(&panel.desktop_render, &desktop, sizeof(desktop)) ||
+        memcmp(&panel.apps_render, &apps, sizeof(apps))) {
+        panel.desktop_render = desktop;
+        panel.apps_render = apps;
+        close_render_tip();
+    }
+    update_render_tip();
+}
+
 // Запомнить положение мыши для выбора кнопки
 static void pointer_motion(void *data, struct wl_pointer *pointer, uint32_t time,
     wl_fixed_t x, wl_fixed_t y) {
@@ -1815,6 +1966,7 @@ static void pointer_motion(void *data, struct wl_pointer *pointer, uint32_t time
     (void)time;
     panel.pointer_y = wl_fixed_to_int(y);
     panel.pointer_x = wl_fixed_to_int(x);
+    update_render_tip();
 }
 
 // Принять вход указателя в область панели
@@ -1826,6 +1978,7 @@ static void pointer_enter(void *data, struct wl_pointer *pointer, uint32_t seria
     panel.pointer_surface = surface;
     panel.pointer_y = wl_fixed_to_int(y);
     panel.pointer_x = wl_fixed_to_int(x);
+    update_render_tip();
 }
 
 // Принять выход указателя из области панели
@@ -1835,6 +1988,7 @@ static void pointer_leave(void *data, struct wl_pointer *pointer, uint32_t seria
     (void)pointer;
     (void)serial;
     if (panel.pointer_surface == surface) panel.pointer_surface = NULL;
+    update_render_tip();
 }
 
 // Игнорировать прокрутку над кнопками панели
@@ -1882,7 +2036,7 @@ static void volume_toggle_mute(void) {
 
 // Проверить, что указатель находится над значком звука в трее
 static bool pointer_over_sound(void) {
-    int tray_left = panel.width - PANEL_DESKTOP_WIDTH - PANEL_CLOCK_WIDTH - PANEL_TRAY_WIDTH;
+    int tray_left = panel.width - PANEL_DESKTOP_WIDTH - PANEL_CLOCK_WIDTH - panel_tray_width();
     int icon = panel.pointer_x - tray_left;
 
     return panel.pointer_surface == panel.surface && icon >= 34 && icon < 56;
@@ -2262,6 +2416,12 @@ int main(void) {
             continue;
         }
         last_inspection = now;
+        refresh_render_status();
+        static time_t last_render_probe;
+        if (!last_render_probe || now < last_render_probe || now - last_render_probe >= 30) {
+            panel_launch("/usr/libexec/labwc/render-probe", NULL);
+            last_render_probe = now;
+        }
         bool link = network_has_link();
 
         if (link != panel.network_link) {
