@@ -2,7 +2,7 @@
 // Автор: Елчинян Арен Артурович, 2026
 // Архитектура: x86_64, ABI: musl, SDL2 и Wayland
 // Подсистема: графические приложения
-// Первое изменение: 18.10.2026, последнее изменение: 31.10.2026
+// Первое изменение: 18.10.2026, последнее изменение: 16.12.2026
 // Статус доступа: общедоступный, Zlib
 #include <wayland-client.h>
 #include <wayland-cursor.h>
@@ -27,6 +27,8 @@ struct SynapseWayland {
 	struct wl_registry *registry;
 	struct wl_compositor *compositor;
 	struct wl_shm *shm;
+	struct wl_subcompositor *sub;
+	uint32_t dmabuf_version;
 	struct wl_seat *seat;
 	struct wl_pointer *pointer;
 	struct wl_keyboard *keyboard;
@@ -296,6 +298,10 @@ static void syn_wl_top_configure(void *data, struct xdg_toplevel *top, int32_t w
 	state->caption = state->fullscreen ? 0 : 27;
 
 	if (state->border != old_border || state->caption != old_caption) {
+		if (state->video->gl_context != NULL) {
+			state->video->gl_context->frame_dirty = SDL_TRUE;
+		}
+
 		syn_wl_buffers_destroy(state);
 	}
 
@@ -812,6 +818,10 @@ static void syn_wl_global(void *data, struct wl_registry *registry, uint32_t nam
 	if (SDL_strcmp(interface, "wl_compositor") == 0 && state->compositor == NULL) {
 		state->compositor =
 		    wl_registry_bind(registry, name, &wl_compositor_interface, SDL_min(version, 4));
+	} else if (SDL_strcmp(interface, "wl_subcompositor") == 0 && state->sub == NULL) {
+		state->sub = wl_registry_bind(registry, name, &wl_subcompositor_interface, 1);
+	} else if (SDL_strcmp(interface, "zwp_linux_dmabuf_v1") == 0) {
+		state->dmabuf_version = version;
 	} else if (SDL_strcmp(interface, "wl_output") == 0 && state->output == NULL) {
 		state->output = wl_registry_bind(registry, name, &wl_output_interface, 1);
 
@@ -917,6 +927,10 @@ static void syn_wl_quit(SynapseVideo *video) {
 
 	if (state->output != NULL) {
 		wl_output_destroy(state->output);
+	}
+
+	if (state->sub != NULL) {
+		wl_subcompositor_destroy(state->sub);
 	}
 
 	if (state->registry != NULL) {
@@ -1142,9 +1156,10 @@ static void syn_wl_caption(SynapseVideo *video, Uint32 *pixels, int width) {
 }
 
 // Передать готовый кадр, не перезаписывая ещё занятый сервером буфер
-static int syn_wl_present(SynapseVideo *video) {
+static int syn_wl_present(SynapseVideo *video, SDL_bool frame_only) {
 	struct SynapseWayland *state = video->wayland;
-	SDL_bool profile = SDL_getenv("SYNAPSE_GL_METRICS") != NULL;
+	SDL_bool profile = SDL_getenv("SYNAPSE_GL_METRICS") != NULL ||
+	                   (video->gl_context && video->gl_context->egl && !video->gl_context->native);
 	Uint64 entered = profile ? SDL_GetPerformanceCounter( ) : 0;
 
 	if (syn_wl_dispatch(video) != 0) {
@@ -1216,9 +1231,11 @@ static int syn_wl_present(SynapseVideo *video) {
 
 	Uint64 fill_done = profile ? SDL_GetPerformanceCounter( ) : 0;
 
-	for (int y = 0; y < video->h; y++) {
-		SDL_memcpy(slot->pixels + ((size_t)(y + state->caption) * width + state->border) * 4,
-		           video->pixels + (size_t)y * video->w * 4, (size_t)video->w * 4);
+	if (!frame_only) {
+		for (int y = 0; y < video->h; y++) {
+			SDL_memcpy(slot->pixels + ((size_t)(y + state->caption) * width + state->border) * 4,
+			           video->pixels + (size_t)y * video->w * 4, (size_t)video->w * 4);
+		}
 	}
 
 	Uint64 copy_done = profile ? SDL_GetPerformanceCounter( ) : 0;
@@ -1229,7 +1246,7 @@ static int syn_wl_present(SynapseVideo *video) {
 	video->screen = slot->pixels + ((size_t)state->caption * width + state->border) * 4;
 	video->fix.line_length = (unsigned)width * 4;
 
-	if ((video->window->flags & SDL_WINDOW_OPENGL) != 0) {
+	if (!frame_only && (video->window->flags & SDL_WINDOW_OPENGL) != 0) {
 		hud_draw(video);
 	}
 
@@ -1237,6 +1254,10 @@ static int syn_wl_present(SynapseVideo *video) {
 	video->screen = saved_screen;
 
 	Uint64 commit_started = profile ? SDL_GetPerformanceCounter( ) : 0;
+
+	if (frame_only) {
+		wl_subsurface_set_position(video->gl_context->child, state->border, state->caption);
+	}
 
 	slot->busy = SDL_TRUE;
 	wl_surface_attach(state->surface, slot->buffer, 0, 0);
