@@ -3,7 +3,7 @@
 # Архитектура: x86_64 / ARM64, ABI: synapse-x86_64-v1 / synapse-aarch64-v1
 # Описание: интерфейс вызова функций для зависимостей Flatpak
 # Подсистема: сборка пакетов
-# Первое изменение: 25.10.2026, последнее изменение: 25.11.2026
+# Первое изменение: 25.10.2026, последнее изменение: 15.12.2026
 # Статус доступа: общедоступный
 
 prepare
@@ -39,7 +39,7 @@ libdir=${prefix}/lib
 includedir=${prefix}/include
 Name: libffi
 Description: Foreign function interface library
-Version: 3.8.0
+Version: 3.8.3
 Libs: -L${libdir} -lffi
 Cflags: -I${includedir}
 PC

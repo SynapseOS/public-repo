@@ -3,7 +3,7 @@
 # Архитектура: x86_64, ABI: synapse-x86_64-v1
 # Описание: библиотека архивов для зависимостей Flatpak
 # Подсистема: сборка пакетов
-# Первое изменение: 25.10.2026, последнее изменение: 25.10.2026
+# Первое изменение: 25.10.2026, последнее изменение: 15.12.2026
 # Статус доступа: общедоступный
 
 prepare
@@ -39,7 +39,7 @@ libdir=${prefix}/lib
 includedir=${prefix}/include
 Name: libarchive
 Description: Archive reader and writer for SynapseOS
-Version: 3.8.10
+Version: 3.8.11
 Libs: -L${libdir} -larchive -lz
 Cflags: -I${includedir}
 PC

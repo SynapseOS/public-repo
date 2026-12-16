@@ -8,6 +8,7 @@
 // Доступ: общедоступный
 
 #include "posix-profile.h"
+#include "render-status.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdbool.h>
@@ -538,27 +539,21 @@ int main(int argc, char **argv) {
     bool native = getenv("WAYLAND_DISPLAY") == NULL && getenv("WAYLAND_SOCKET") == NULL;
     char runtime[256] = "";
     enum i915_desktop_mode mode = native ? prepare_i915_desktop() : I915_DESKTOP_OTHER;
-    bool startup = argc == 1 || (argc == 2 && (!strcmp(argv[1], "--verbose") || !strcmp(argv[1], "-V")));
-    bool iris = mode == I915_DESKTOP_IRIS && startup && !getenv("WLR_RENDERER") && !getenv("SYNAPSE_LABWC_GLES2") &&
-        !getenv("LD_PRELOAD") && !getenv("LIBGL_ALWAYS_SOFTWARE") && !getenv("MESA_LOADER_DRIVER_OVERRIDE") &&
-        !getenv("GBM_BACKENDS_PATH") && !getenv("WLR_RENDER_DRM_DEVICE");
-
-    const char *watch = "/opt/synapse/intel-iris/bin/iris-session";
-    // Доступный render node не подтверждает вывод рабочего стола.
-    // Без контроля первого кадра оставляем Iris приложениям.
-    if (iris && (!getenv("SYNAPSE_I915_DESKTOP_LOG") || access(watch, X_OK) != 0)) {
-        trace_phase("iris-session unavailable, selecting Pixman for desktop only");
-        mode = I915_DESKTOP_PIXMAN;
-        iris = false;
-    }
-    if (mode == I915_DESKTOP_PIXMAN) {
-        trace_phase("i915 desktop: Pixman on framebuffer");
+    char preference[512];
+    bool pixman = native && render_pixman_path(preference, sizeof(preference)) &&
+        access(preference, F_OK) == 0;
+    if (pixman || mode == I915_DESKTOP_PIXMAN) {
+        trace_phase(pixman ? "desktop: Pixman selected in settings" : "desktop: GPU unavailable, using Pixman");
         if (setenv("WLR_RENDERER", "pixman", 1) ||
             setenv("SYNAPSE_FB_DIRECT_SCANOUT", "0", 1)) {
             perror("labwc: configure framebuffer desktop");
             return 1;
         }
     }
+    bool startup = argc == 1 || (argc == 2 && (!strcmp(argv[1], "--verbose") || !strcmp(argv[1], "-V")));
+    bool iris = mode == I915_DESKTOP_IRIS && startup && !getenv("WLR_RENDERER") && !getenv("SYNAPSE_LABWC_GLES2") &&
+        !getenv("LD_PRELOAD") && !getenv("LIBGL_ALWAYS_SOFTWARE") && !getenv("MESA_LOADER_DRIVER_OVERRIDE") &&
+        !getenv("GBM_BACKENDS_PATH") && !getenv("WLR_RENDER_DRM_DEVICE");
 
     if (getenv("XKB_DEFAULT_LAYOUT") == NULL &&
         setenv("XKB_DEFAULT_LAYOUT", "us,ru", 1) != 0) {
@@ -577,17 +572,17 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    // Выбор композитора не должен отключать ускорение X11-приложений
     const char *xwayland = "/bin/Xwayland";
-    // Отдельный Xwayland в тестовом профиле оставляет штатный сервер доступным.
-    if (mode == I915_DESKTOP_PIXMAN && startup && !getenv("LIBGL_ALWAYS_SOFTWARE") &&
-        !getenv("SYNAPSE_XWL_I915_SHM") && access("/bin/Xwayland-i915", X_OK) == 0) {
+    if (mode == I915_DESKTOP_IRIS && access("/bin/Xwayland-i915", X_OK) == 0) {
+        xwayland = "/bin/Xwayland-i915";
         if (setenv("SYNAPSE_XWL_I915_SHM", "1", 1) != 0) {
             perror("labwc: configure Xwayland");
             return 1;
         }
-        xwayland = "/bin/Xwayland-i915";
-        trace_phase("Xwayland: request i915 DRI3 with wl_shm presentation");
+        trace_phase("Xwayland: request i915 DRI3, allow wl_shm presentation");
     }
+
     if (setenv("WLR_XWAYLAND", xwayland, 1) != 0) {
         perror("labwc: WLR_XWAYLAND");
         return 1;
@@ -631,12 +626,12 @@ int main(int argc, char **argv) {
     trace_phase("exec compositor");
     if (iris && getenv("WLR_RENDERER") && !strcmp(getenv("WLR_RENDERER"), "auto") &&
         getenv("SYNAPSE_I915_DESKTOP_LOG")) {
-        execl(watch, watch, (char *)NULL);
-        perror("labwc: iris-session");
-        if (setenv("WLR_RENDERER", "pixman", 1) ||
-            setenv("SYNAPSE_FB_DIRECT_SCANOUT", "0", 1)) {
-            return 1;
+        const char *watch = "/opt/synapse/intel-iris/bin/iris-session";
+        if (access(watch, X_OK) == 0) {
+            execl(watch, watch, (char *)NULL);
+            perror("labwc: iris-session");
         }
+        trace_phase("desktop: trying system EGL via wlroots auto, Pixman fallback");
     }
     execv(argv[0], argv);
 

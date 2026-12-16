@@ -1,10 +1,30 @@
 #!/bin/sh
-# The host gcc driver reports its glibc triplet; this wrapper targets musl.
+# cc: выбрать musl и убрать два ложных предупреждения GCC 14 в CPython
+# Автор: Елчинян Арен Артурович, 2026
+# Архитектура: x86_64, ABI: synapse-x86_64-v1
+# Подсистема: сборка Python
+# Первое изменение: 18.10.2026, последнее изменение: 15.12.2026
+# Статус доступа: общедоступный
+
+# Хостовый GCC сообщает триплет glibc, а сборке нужен musl
 if [ "$#" = 1 ] &&
 	[ "$1" = --print-multiarch ]; then
 	echo "${TARGET_ARCH:-x86_64}-linux-musl"
 	exit 0
 fi
+
+# DISPATCH завершает обработку инструкции, хотя GCC видит возможный переход к следующей
+# strncpy копирует точную длину, после которой import.c сам записывает разделитель
+for argument in "$@"; do
+	case "$argument" in
+		Python/ceval.c)
+			set -- "$@" -Wno-implicit-fallthrough
+			;;
+		Python/import.c)
+			set -- "$@" -Wno-stringop-truncation
+			;;
+	esac
+done
 
 base=$(CDPATH= cd -- "$(dirname -- "$0")/../.." &&
 	pwd)

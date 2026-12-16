@@ -61,32 +61,41 @@ if [ "$require_iris" -eq 0 ]; then
 fi
 export __GLX_VENDOR_LIBRARY_NAME=mesa
 
-# В SynapseOS нет timeout. Вывод в отдельный файл не удерживает канал
-# запускающего процесса, если драйвер задерживает завершение glxinfo.
+# Дождаться ответа Xwayland в пределах общего срока проверки GLX
 run_glx_probe() {
-	local output child timer done_pid rc
+	local output child timer done_pid rc attempt=0 remaining deadline=$((SECONDS + 15))
 	probe=
 	output=$(mktemp /tmp/glx-probe.XXXXXXXX) || return 1
-	/bin/glibc-glxinfo -B >"$output" 2>&1 &
-	child=$!
-	sleep 15 &
-	timer=$!
-	if wait -n -p done_pid "$child" "$timer" 2>/dev/null; then
-		rc=0
-	else
-		rc=$?
-	fi
-	if [[ ${done_pid:-} == "$child" ]]; then
+	while (( (remaining = deadline - SECONDS) > 0 )); do
+		attempt=$((attempt + 1))
+		/bin/glibc-glxinfo -B >"$output" 2>&1 &
+		child=$!
+		sleep "$remaining" &
+		timer=$!
+		if wait -n -p done_pid "$child" "$timer" 2>/dev/null; then
+			rc=0
+		else
+			rc=$?
+		fi
+		if [[ ${done_pid:-} != "$child" ]]; then
+			kill -KILL "$child" 2>/dev/null || :
+			kill "$timer" 2>/dev/null || :
+			rc=124
+			break
+		fi
 		kill "$timer" 2>/dev/null || :
 		wait "$timer" 2>/dev/null || :
 		probe=$(<"$output")
-	else
-		kill -KILL "$child" 2>/dev/null || :
-		printf 'OpenGL probe did not finish within 15s (pid=%s)\n' "$child" >&2
-		rc=124
-	fi
+		if (( rc == 0 )) || [[ $probe != *'unable to open display'* ]]; then
+			rm -f "$output"
+			return "$rc"
+		fi
+		printf 'Waiting for Xwayland display=%s attempt=%s\n' "${DISPLAY:-unset}" "$attempt" >&2
+		sleep 1 || break
+	done
 	rm -f "$output"
-	return "$rc"
+	printf 'GLX readiness timeout after 15s (attempts=%s)\n' "$attempt" >&2
+	return 124
 }
 
 if [ "$require_iris" -eq 1 ]; then
@@ -107,7 +116,7 @@ if [ "$require_iris" -eq 1 ]; then
 		echo 'Intel Iris GLX is not accelerated' >&2
 		exit 1
 	fi
-	# Сборщику уже доступен результат той же строгой проверки.
+	# Сборщику уже доступен результат той же строгой проверки
 	if [[ $# == 2 && $1 == /bin/glibc-glxinfo && $2 == -B ]]; then
 		printf '%s\n' "$probe"
 		exit 0

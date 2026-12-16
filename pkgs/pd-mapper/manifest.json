@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "pd-mapper",
-  "version": "1.0.0-r1",
+  "version": "1.0.0-r2",
   "description": "BSD service registry from genuine firmware manifests",
   "kind": "application",
   "arch": "x86_64",

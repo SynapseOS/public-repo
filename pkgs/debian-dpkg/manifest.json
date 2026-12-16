@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "debian-dpkg",
-  "version": "1.22.22-r1",
+  "version": "1.22.22-r2",
   "description": "Isolated Debian package database and installation root",
   "kind": "tool",
   "arch": "x86_64",

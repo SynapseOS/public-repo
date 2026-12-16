@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "gdk-pixbuf",
-  "version": "2.44.8-r1",
+  "version": "2.44.8-r2",
   "description": "Image decoding for Flatpak icon validation",
   "kind": "library",
   "arch": "x86_64",

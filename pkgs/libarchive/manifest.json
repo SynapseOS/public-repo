@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "libarchive",
-  "version": "3.8.10-r1",
+  "version": "3.8.11-r0",
   "description": "Archive library with gzip support for Flatpak dependencies",
   "kind": "library",
   "arch": "x86_64",

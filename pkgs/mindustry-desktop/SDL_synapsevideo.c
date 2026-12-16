@@ -4,7 +4,7 @@
 // SDL_synapsevideo.c: экран, ввод и показатели игры SynapseOS
 // Архитектура: x86_64, ABI: SDL2, musl и SynAPI
 // Подсистема: графический клиент
-// Первое изменение: 13.10.2026, последнее изменение: 31.10.2026
+// Первое изменение: 13.10.2026, последнее изменение: 16.12.2026
 // Статус доступа: общедоступный, лицензия Zlib указана выше
 #include "../../SDL_internal.h"
 #ifdef SDL_VIDEO_DRIVER_OFFSCREEN
@@ -19,6 +19,8 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <gbm.h>
+#include <dlfcn.h>
+#include <wayland-egl.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/ioctl.h>
@@ -68,6 +70,14 @@ typedef struct SynapseGLContext {
 	EGLContext context;
 	EGLSurface surface;
 	EGLConfig config;
+	void *wayland_egl;
+	struct wl_surface *game;
+	struct wl_subsurface *child;
+	struct wl_egl_window *native;
+	void (*resize_native)(struct wl_egl_window *, int, int, int, int);
+	void (*destroy_native)(struct wl_egl_window *);
+	SDL_bool frame_dirty;
+	Uint32 stats_start, swaps, swap_ms, max_ms;
 	struct gbm_device *gbm;
 	struct gbm_surface *gbm_surface;
 	unsigned char *readback;
@@ -612,9 +622,79 @@ fallback:
 	return SDL_FALSE;
 }
 
+// Освободить окно после уничтожения его поверхности EGL
+static void syn_native_close(SynapseGLContext *gl) {
+	if (gl->native != NULL) {
+		gl->destroy_native(gl->native);
+	}
+
+	if (gl->child != NULL) {
+		wl_subsurface_destroy(gl->child);
+	}
+
+	if (gl->game != NULL) {
+		wl_surface_destroy(gl->game);
+	}
+
+	if (gl->wayland_egl != NULL) {
+		dlclose(gl->wayland_egl);
+	}
+}
+
+// Mesa согласует формат DMA-BUF и освобождение буферов с композитором
+static SDL_bool syn_native_open(SynapseVideo *video, SynapseGLContext *gl) {
+	struct SynapseWayland *state = video->wayland;
+	gl->wayland_egl = dlopen("libwayland-egl.so.1", RTLD_NOW | RTLD_LOCAL);
+
+	if (gl->wayland_egl == NULL) {
+		return SDL_FALSE;
+	}
+
+	struct wl_egl_window *(*create)(struct wl_surface *, int, int);
+	create = dlsym(gl->wayland_egl, "wl_egl_window_create");
+	gl->resize_native = dlsym(gl->wayland_egl, "wl_egl_window_resize");
+	gl->destroy_native = dlsym(gl->wayland_egl, "wl_egl_window_destroy");
+
+	if (!create || !gl->resize_native || !gl->destroy_native) {
+		return SDL_FALSE;
+	}
+
+	gl->game = wl_compositor_create_surface(state->compositor);
+
+	if (!gl->game) {
+		return SDL_FALSE;
+	}
+
+	gl->child = wl_subcompositor_get_subsurface(state->sub, gl->game, state->surface);
+
+	if (!gl->child) {
+		return SDL_FALSE;
+	}
+
+	// События мыши остаются у рамки с прежними координатами SDL
+	struct wl_region *empty = wl_compositor_create_region(state->compositor);
+
+	if (!empty) {
+		return SDL_FALSE;
+	}
+
+	wl_surface_set_input_region(gl->game, empty);
+	wl_region_destroy(empty);
+	wl_subsurface_set_desync(gl->child);
+	gl->native = create(gl->game, video->w, video->h);
+	gl->frame_dirty = SDL_TRUE;
+	return gl->native != NULL;
+}
+
 // Создать буфер вывода EGL после изменения размера окна
 static int syn_egl_resize(SynapseVideo *video, int width, int height) {
 	SynapseGLContext *gl = video->gl_context;
+	if (gl->native) {
+		gl->resize_native(gl->native, width, height, 0, 0);
+		gl->frame_dirty = SDL_TRUE;
+		return 0;
+	}
+
 	unsigned char *readback = SDL_malloc((size_t)width * (size_t)height * 4);
 
 	if (readback == NULL) {
@@ -655,8 +735,8 @@ static int syn_egl_resize(SynapseVideo *video, int width, int height) {
 	return 0;
 }
 
-// Попробовать VirtIO GPU через EGL, не меняя программный путь по умолчанию
-static SynapseGLContext *syn_egl_create(_THIS) {
+// Подготовить контекст OpenGL для окна Wayland или буфера GBM
+static SynapseGLContext *syn_egl_create(_THIS, SDL_bool native) {
 	SynapseVideo *video = _this->driverdata;
 	SynapseGLContext *gl = SDL_calloc(1, sizeof(*gl));
 	EGLint count = 0;
@@ -683,22 +763,32 @@ static SynapseGLContext *syn_egl_create(_THIS) {
 	gl->display = EGL_NO_DISPLAY;
 	gl->context = EGL_NO_CONTEXT;
 	gl->surface = EGL_NO_SURFACE;
-	gl->render_fd = open("/dev/dri/renderD128", O_RDWR | O_CLOEXEC);
+	if (native) {
+		stage = "Wayland EGL window";
 
-	if (gl->render_fd < 0) {
-		goto fail;
-	}
+		if (!syn_native_open(video, gl)) {
+			goto fail;
+		}
 
-	stage = "GBM device";
-	gl->gbm = gbm_create_device(gl->render_fd);
+		gl->display = eglGetPlatformDisplay(EGL_PLATFORM_WAYLAND_KHR, video->wayland->display, NULL);
+	} else {
+		gl->render_fd = open("/dev/dri/renderD128", O_RDWR | O_CLOEXEC);
 
-	if (gl->gbm == NULL) {
-		goto fail;
+		if (gl->render_fd < 0) {
+			goto fail;
+		}
+
+		stage = "GBM device";
+		gl->gbm = gbm_create_device(gl->render_fd);
+
+		if (gl->gbm == NULL) {
+			goto fail;
+		}
+
+		gl->display = eglGetPlatformDisplay(EGL_PLATFORM_GBM_KHR, gl->gbm, NULL);
 	}
 
 	stage = "EGL display/config";
-	gl->display = eglGetPlatformDisplay(EGL_PLATFORM_GBM_KHR, gl->gbm, NULL);
-
 	if (gl->display == EGL_NO_DISPLAY || eglInitialize(gl->display, NULL, NULL) != EGL_TRUE ||
 	    eglBindAPI(EGL_OPENGL_API) != EGL_TRUE ||
 	    eglChooseConfig(gl->display, config_attrs, &gl->config, 1, &count) != EGL_TRUE ||
@@ -766,13 +856,17 @@ static SynapseGLContext *syn_egl_create(_THIS) {
 
 	EGLint visual = 0;
 	eglGetConfigAttrib(gl->display, gl->config, EGL_NATIVE_VISUAL_ID, &visual);
-	gl->gbm_surface = gbm_surface_create(gl->gbm, (uint32_t)video->w,
-	                                      (uint32_t)video->h, GBM_FORMAT_ARGB8888,
-	                                      GBM_BO_USE_RENDERING);
+	if (native) {
+		gl->surface = eglCreatePlatformWindowSurface(gl->display, gl->config, gl->native, NULL);
+	} else {
+		gl->gbm_surface = gbm_surface_create(gl->gbm, (uint32_t)video->w,
+		                                      (uint32_t)video->h, GBM_FORMAT_ARGB8888,
+		                                      GBM_BO_USE_RENDERING);
 
-	if (gl->gbm_surface != NULL) {
-		gl->surface = eglCreateWindowSurface(gl->display, gl->config,
-		                                     (EGLNativeWindowType)gl->gbm_surface, NULL);
+		if (gl->gbm_surface != NULL) {
+			gl->surface = eglCreateWindowSurface(gl->display, gl->config,
+			                                     (EGLNativeWindowType)gl->gbm_surface, NULL);
+		}
 	}
 
 	fprintf(stderr,
@@ -805,6 +899,22 @@ static SynapseGLContext *syn_egl_create(_THIS) {
 	}
 
 	fprintf(stderr, "SYNAPSE_EGL_VERSION %s\n", version);
+
+	const char *renderer = (const char *)glGetString(GL_RENDERER);
+	fprintf(stderr, "SYNAPSE_PRESENT backend=%s renderer=%s size=%dx%d\n",
+	        native ? "wayland-egl" : "gbm-readback", renderer ? renderer : "?", video->w, video->h);
+
+	if (native) {
+		stage = "Wayland hardware renderer";
+
+		if (!renderer || strstr(renderer, "llvmpipe") || strstr(renderer, "softpipe")) {
+			goto fail;
+		}
+
+		gl->egl = SDL_TRUE;
+		fprintf(stderr, "SYNAPSE_PRESENT interval=0 accepted=%d\n", eglSwapInterval(gl->display, 0));
+		return gl;
+	}
 
 	stage = "readback allocation";
 	gl->readback = SDL_malloc((size_t)video->w * (size_t)video->h * 4);
@@ -839,6 +949,8 @@ fail:
 
 		eglTerminate(gl->display);
 	}
+
+	syn_native_close(gl);
 
 	if (gl->gbm != NULL) {
 		gbm_device_destroy(gl->gbm);
@@ -920,7 +1032,19 @@ static SDL_GLContext create_context(_THIS, SDL_Window *w) {
 	SDL_bool auto_requested = egl_auto != NULL && SDL_strcmp(egl_auto, "1") == 0;
 
 	if (video->wayland != NULL && !egl_disabled && (egl_requested || auto_requested)) {
-		gl = syn_egl_create(_this);
+		struct SynapseWayland *state = video->wayland;
+		const char *mode = SDL_getenv("SYNAPSE_GL_DMABUF");
+		fprintf(stderr, "SYNAPSE_PRESENT dmabuf_v=%u sub=%d mode=%s\n",
+		        state->dmabuf_version, state->sub != NULL, mode ? mode : "auto");
+
+		if (state->dmabuf_version >= 3 && state->sub && state->surface &&
+		    (!mode || SDL_strcmp(mode, "0") != 0)) {
+			gl = syn_egl_create(_this, SDL_TRUE);
+		}
+
+		if (!gl) {
+			gl = syn_egl_create(_this, SDL_FALSE);
+		}
 	}
 
 	if (gl != NULL) {
@@ -970,11 +1094,19 @@ static void delete_context(_THIS, SDL_GLContext c) {
 
 	if (gl->egl) {
 		eglDestroySurface(gl->display, gl->surface);
-		gbm_surface_destroy(gl->gbm_surface);
+		if (gl->gbm_surface) {
+			gbm_surface_destroy(gl->gbm_surface);
+		}
+
 		eglDestroyContext(gl->display, gl->context);
 		eglTerminate(gl->display);
-		gbm_device_destroy(gl->gbm);
-		close(gl->render_fd);
+		syn_native_close(gl);
+
+		if (gl->gbm) {
+			gbm_device_destroy(gl->gbm);
+			close(gl->render_fd);
+		}
+
 		SDL_free(gl->readback);
 	} else {
 		OSMesaDestroyContext(gl->osmesa);
@@ -1022,11 +1154,71 @@ static void syn_egl_sample_frame(SynapseVideo *s) {
 	s->egl_sample_hash = hash;
 }
 
+// Обновить рамку при смене размера и передать кадр игры напрямую Mesa
+static int syn_native_swap(SynapseVideo *video, SynapseGLContext *gl) {
+	struct SynapseWayland *state = video->wayland;
+
+	if (syn_wl_dispatch(video) != 0) {
+		return -1;
+	}
+
+	if (gl->frame_dirty) {
+		if (syn_wl_present(video, SDL_TRUE) != 0) {
+			return -1;
+		}
+
+		struct wl_region *opaque = wl_compositor_create_region(state->compositor);
+
+		if (!opaque) {
+			return SDL_OutOfMemory();
+		}
+
+		wl_region_add(opaque, 0, 0, video->w, video->h);
+		wl_surface_set_opaque_region(gl->game, opaque);
+		wl_region_destroy(opaque);
+		gl->frame_dirty = SDL_FALSE;
+		gl->stats_start = SDL_GetTicks();
+		gl->swaps = 0;
+		gl->swap_ms = 0;
+		gl->max_ms = 0;
+		fprintf(stderr, "SYNAPSE_PRESENT size=%dx%d maximized=%d fullscreen=%d offset=%d,%d\n",
+		        video->w, video->h, state->maximized, state->fullscreen, state->border, state->caption);
+	}
+
+	Uint32 start = SDL_GetTicks();
+
+	if (!eglSwapBuffers(gl->display, gl->surface)) {
+		EGLint error = eglGetError();
+		fprintf(stderr, "SYNAPSE_PRESENT swap failed egl=0x%x wayland=%d\n",
+		        error, wl_display_get_error(state->display));
+		return SDL_SetError("Wayland EGL swap failed: 0x%x", error);
+	}
+
+	Uint32 now = SDL_GetTicks();
+	Uint32 elapsed = now - gl->stats_start;
+	gl->swaps++;
+	gl->swap_ms += now - start;
+	gl->max_ms = SDL_max(gl->max_ms, now - start);
+
+	if (elapsed >= 5000) {
+		fprintf(stderr, "SYNAPSE_PRESENT wayland-egl size=%dx%d swaps=%u ms=%u swap_ms=%u max_ms=%u\n",
+		        video->w, video->h, gl->swaps, elapsed, gl->swap_ms, gl->max_ms);
+		gl->stats_start = now;
+		gl->swaps = 0;
+		gl->swap_ms = 0;
+		gl->max_ms = 0;
+	}
+
+	return 0;
+}
+
+// Вывести кадр текущего контекста SDL
 static int swap(_THIS, SDL_Window *w) {
 	SynapseVideo *s = _this->driverdata;
 	Uint64 t0 = SDL_GetPerformanceCounter( );
 	Uint64 t1, t2;
-	SDL_bool profile = SDL_getenv("SYNAPSE_GL_METRICS") != NULL;
+	SDL_bool profile = SDL_getenv("SYNAPSE_GL_METRICS") != NULL ||
+	                   (s->gl_context && s->gl_context->egl && !s->gl_context->native);
 
 	struct {
 		unsigned x, y, w, h;
@@ -1034,6 +1226,12 @@ static int swap(_THIS, SDL_Window *w) {
 
 	if ((w->flags & SDL_WINDOW_OPENGL) != 0) {
 		if (s->gl_context != NULL && s->gl_context->egl) {
+			SynapseGLContext *gl = s->gl_context;
+
+			if (gl->native) {
+				return syn_native_swap(s, gl);
+			}
+
 			Uint64 state_done = 0;
 			Uint64 fence_done = 0;
 			Uint64 read_done = 0;
@@ -1174,7 +1372,7 @@ static int swap(_THIS, SDL_Window *w) {
 			finished = SDL_GetPerformanceCounter( );
 		}
 
-		int result = syn_wl_present(s);
+		int result = syn_wl_present(s, SDL_FALSE);
 		if (result != 0) {
 			return result;
 		}
@@ -1190,7 +1388,7 @@ static int swap(_THIS, SDL_Window *w) {
 				s->metric_start = now;
 			}
 
-			if (now - s->metric_start >= 1000) {
+			if (now - s->metric_start >= 5000) {
 				double scale = 1000.0 / SDL_GetPerformanceFrequency( ) / s->metric_frames;
 
 				fprintf(stderr,
@@ -1305,7 +1503,14 @@ static int swap(_THIS, SDL_Window *w) {
 }
 
 static int interval_set(_THIS, int n) {
-	((SynapseVideo *)_this->driverdata)->interval = n;
+	SynapseVideo *video = _this->driverdata;
+	SynapseGLContext *gl = video->gl_context;
+
+	if (gl && gl->native && !eglSwapInterval(gl->display, n)) {
+		return SDL_SetError("Wayland EGL interval failed: 0x%x", eglGetError());
+	}
+
+	video->interval = n;
 	return 0;
 }
 

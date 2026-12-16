@@ -51,25 +51,36 @@ printf 'GLIBC_GRAPHICS_REJECTION_PASS\n'
 
 # Изолировать проверку таймера от библиотек и дисплея хоста.
 sed -n '/^run_glx_probe() {$/,/^}$/p' "$tree/bin/glibc-graphics" |
-	sed 's|/bin/glibc-glxinfo|"$test_dir/glxinfo"|' > "$test_dir/probe.sh"
+	sed 's|/bin/glibc-glxinfo|"$test_dir/glxinfo"|;s|mktemp /tmp/|mktemp "$test_dir"/|' > "$test_dir/probe.sh"
 cat > "$test_dir/glxinfo" <<'PROBE'
 #!/bin/bash
 case "$PROBE_MODE" in
 	slow) exec sleep 120 ;;
 	error) exit 7 ;;
+	ready)
+		if [[ ! -e $test_dir/seen ]]; then
+			touch "$test_dir/seen"
+			echo "unable to open display" >&2
+			exit 1
+		fi
+		echo renderer-ready ;;
 	ok) echo renderer-ok ;;
 esac
 PROBE
 chmod 755 "$test_dir/glxinfo"
 source "$test_dir/probe.sh"
-export PROBE_MODE=error
+export test_dir PROBE_MODE=error
 rc=0
 run_glx_probe || rc=$?
 [[ $rc == 7 ]]
+PROBE_MODE=ready
+run_glx_probe 2>"$test_dir/retry.log"
+[[ $probe == renderer-ready ]]
+grep -q 'attempt=1' "$test_dir/retry.log"
 PROBE_MODE=slow
 run_glx_probe 2>"$test_dir/timeout.log" || rc=$?
 [[ $rc == 124 ]]
-grep -q 'OpenGL probe did not finish' "$test_dir/timeout.log"
+grep -q 'GLX readiness timeout after 15s' "$test_dir/timeout.log"
 PROBE_MODE=ok
 run_glx_probe
 [[ $probe == renderer-ok ]]

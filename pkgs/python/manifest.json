@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "python",
-  "version": "3.13.16-r10",
+  "version": "3.13.18-r0",
   "description": "CPython 3 with static builtin modules and standard library",
   "kind": "application",
   "arch": "x86_64",
@@ -60,7 +60,7 @@
       "config": false
     },
     {
-      "path": "usr/lib/python3.13/ensurepip/_bundled/pip-26.2.1-py3-none-any.whl",
+      "path": "usr/lib/python3.13/ensurepip/_bundled/pip-26.2.2-py3-none-any.whl",
       "type": "file",
       "mode": 420,
       "config": false
@@ -1155,6 +1155,18 @@
       "path": "usr/lib/python3.13/site-packages/pip/_vendor/certifi/py.typed",
       "type": "file",
       "mode": 420,
+      "config": false
+    },
+    {
+      "path": "usr/lib/python3.13/site-packages/pip/_vendor/certifi/tests/__init__.py",
+      "type": "file",
+      "mode": 420,
+      "config": false
+    },
+    {
+      "path": "usr/lib/python3.13/site-packages/pip/_vendor/certifi/tests/test_certify.py",
+      "type": "file",
+      "mode": 493,
       "config": false
     },
     {
@@ -2784,157 +2796,157 @@
       "config": false
     },
     {
-      "path": "usr/lib/python3.13/site-packages/pip-26.2.1.dist-info/METADATA",
+      "path": "usr/lib/python3.13/site-packages/pip-26.2.2.dist-info/METADATA",
       "type": "file",
       "mode": 420,
       "config": false
     },
     {
-      "path": "usr/lib/python3.13/site-packages/pip-26.2.1.dist-info/RECORD",
+      "path": "usr/lib/python3.13/site-packages/pip-26.2.2.dist-info/RECORD",
       "type": "file",
       "mode": 420,
       "config": false
     },
     {
-      "path": "usr/lib/python3.13/site-packages/pip-26.2.1.dist-info/WHEEL",
+      "path": "usr/lib/python3.13/site-packages/pip-26.2.2.dist-info/WHEEL",
       "type": "file",
       "mode": 420,
       "config": false
     },
     {
-      "path": "usr/lib/python3.13/site-packages/pip-26.2.1.dist-info/entry_points.txt",
+      "path": "usr/lib/python3.13/site-packages/pip-26.2.2.dist-info/entry_points.txt",
       "type": "file",
       "mode": 420,
       "config": false
     },
     {
-      "path": "usr/lib/python3.13/site-packages/pip-26.2.1.dist-info/licenses/AUTHORS.txt",
+      "path": "usr/lib/python3.13/site-packages/pip-26.2.2.dist-info/licenses/AUTHORS.txt",
       "type": "file",
       "mode": 420,
       "config": false
     },
     {
-      "path": "usr/lib/python3.13/site-packages/pip-26.2.1.dist-info/licenses/LICENSE.txt",
+      "path": "usr/lib/python3.13/site-packages/pip-26.2.2.dist-info/licenses/LICENSE.txt",
       "type": "file",
       "mode": 420,
       "config": false
     },
     {
-      "path": "usr/lib/python3.13/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/cachecontrol/LICENSE.txt",
+      "path": "usr/lib/python3.13/site-packages/pip-26.2.2.dist-info/licenses/src/pip/_vendor/cachecontrol/LICENSE.txt",
       "type": "file",
       "mode": 420,
       "config": false
     },
     {
-      "path": "usr/lib/python3.13/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/certifi/LICENSE",
+      "path": "usr/lib/python3.13/site-packages/pip-26.2.2.dist-info/licenses/src/pip/_vendor/certifi/LICENSE",
       "type": "file",
       "mode": 420,
       "config": false
     },
     {
-      "path": "usr/lib/python3.13/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/distlib/LICENSE.txt",
+      "path": "usr/lib/python3.13/site-packages/pip-26.2.2.dist-info/licenses/src/pip/_vendor/distlib/LICENSE.txt",
       "type": "file",
       "mode": 420,
       "config": false
     },
     {
-      "path": "usr/lib/python3.13/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/distro/LICENSE",
+      "path": "usr/lib/python3.13/site-packages/pip-26.2.2.dist-info/licenses/src/pip/_vendor/distro/LICENSE",
       "type": "file",
       "mode": 420,
       "config": false
     },
     {
-      "path": "usr/lib/python3.13/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/idna/LICENSE.md",
+      "path": "usr/lib/python3.13/site-packages/pip-26.2.2.dist-info/licenses/src/pip/_vendor/idna/LICENSE.md",
       "type": "file",
       "mode": 420,
       "config": false
     },
     {
-      "path": "usr/lib/python3.13/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/msgpack/COPYING",
+      "path": "usr/lib/python3.13/site-packages/pip-26.2.2.dist-info/licenses/src/pip/_vendor/msgpack/COPYING",
       "type": "file",
       "mode": 420,
       "config": false
     },
     {
-      "path": "usr/lib/python3.13/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/packaging/LICENSE",
+      "path": "usr/lib/python3.13/site-packages/pip-26.2.2.dist-info/licenses/src/pip/_vendor/packaging/LICENSE",
       "type": "file",
       "mode": 420,
       "config": false
     },
     {
-      "path": "usr/lib/python3.13/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/packaging/LICENSE.APACHE",
+      "path": "usr/lib/python3.13/site-packages/pip-26.2.2.dist-info/licenses/src/pip/_vendor/packaging/LICENSE.APACHE",
       "type": "file",
       "mode": 420,
       "config": false
     },
     {
-      "path": "usr/lib/python3.13/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/packaging/LICENSE.BSD",
+      "path": "usr/lib/python3.13/site-packages/pip-26.2.2.dist-info/licenses/src/pip/_vendor/packaging/LICENSE.BSD",
       "type": "file",
       "mode": 420,
       "config": false
     },
     {
-      "path": "usr/lib/python3.13/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/pkg_resources/LICENSE",
+      "path": "usr/lib/python3.13/site-packages/pip-26.2.2.dist-info/licenses/src/pip/_vendor/pkg_resources/LICENSE",
       "type": "file",
       "mode": 420,
       "config": false
     },
     {
-      "path": "usr/lib/python3.13/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/platformdirs/LICENSE",
+      "path": "usr/lib/python3.13/site-packages/pip-26.2.2.dist-info/licenses/src/pip/_vendor/platformdirs/LICENSE",
       "type": "file",
       "mode": 420,
       "config": false
     },
     {
-      "path": "usr/lib/python3.13/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/pygments/LICENSE",
+      "path": "usr/lib/python3.13/site-packages/pip-26.2.2.dist-info/licenses/src/pip/_vendor/pygments/LICENSE",
       "type": "file",
       "mode": 420,
       "config": false
     },
     {
-      "path": "usr/lib/python3.13/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/pyproject_hooks/LICENSE",
+      "path": "usr/lib/python3.13/site-packages/pip-26.2.2.dist-info/licenses/src/pip/_vendor/pyproject_hooks/LICENSE",
       "type": "file",
       "mode": 420,
       "config": false
     },
     {
-      "path": "usr/lib/python3.13/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/requests/LICENSE",
+      "path": "usr/lib/python3.13/site-packages/pip-26.2.2.dist-info/licenses/src/pip/_vendor/requests/LICENSE",
       "type": "file",
       "mode": 420,
       "config": false
     },
     {
-      "path": "usr/lib/python3.13/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/resolvelib/LICENSE",
+      "path": "usr/lib/python3.13/site-packages/pip-26.2.2.dist-info/licenses/src/pip/_vendor/resolvelib/LICENSE",
       "type": "file",
       "mode": 420,
       "config": false
     },
     {
-      "path": "usr/lib/python3.13/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/rich/LICENSE",
+      "path": "usr/lib/python3.13/site-packages/pip-26.2.2.dist-info/licenses/src/pip/_vendor/rich/LICENSE",
       "type": "file",
       "mode": 420,
       "config": false
     },
     {
-      "path": "usr/lib/python3.13/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/tomli/LICENSE",
+      "path": "usr/lib/python3.13/site-packages/pip-26.2.2.dist-info/licenses/src/pip/_vendor/tomli/LICENSE",
       "type": "file",
       "mode": 420,
       "config": false
     },
     {
-      "path": "usr/lib/python3.13/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/tomli_w/LICENSE",
+      "path": "usr/lib/python3.13/site-packages/pip-26.2.2.dist-info/licenses/src/pip/_vendor/tomli_w/LICENSE",
       "type": "file",
       "mode": 420,
       "config": false
     },
     {
-      "path": "usr/lib/python3.13/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/truststore/LICENSE",
+      "path": "usr/lib/python3.13/site-packages/pip-26.2.2.dist-info/licenses/src/pip/_vendor/truststore/LICENSE",
       "type": "file",
       "mode": 420,
       "config": false
     },
     {
-      "path": "usr/lib/python3.13/site-packages/pip-26.2.1.dist-info/licenses/src/pip/_vendor/urllib3/LICENSE.txt",
+      "path": "usr/lib/python3.13/site-packages/pip-26.2.2.dist-info/licenses/src/pip/_vendor/urllib3/LICENSE.txt",
       "type": "file",
       "mode": 420,
       "config": false

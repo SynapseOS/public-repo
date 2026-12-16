@@ -1,9 +1,9 @@
 {
   "name": "xz",
-  "upstream_version": "5.8.3",
-  "source": "https://github.com/tukaani-project/xz/releases/download/v5.8.3/xz-5.8.3.tar.xz",
-  "sha256": "fff1ffcf2b0da84d308a14de513a1aa23d4e9aa3464d17e64b9714bfdd0bbfb6",
-  "source_directory": "xz-5.8.3",
+  "upstream_version": "5.8.5",
+  "source": "https://github.com/tukaani-project/xz/releases/download/v5.8.5/xz-5.8.5.tar.xz",
+  "sha256": "753b33d20371fc0765e202763ef7771000b255fcb0b73951cf8c2baa86be47d2",
+  "source_directory": "xz-5.8.5",
   "patches": [],
   "build_system": "configure",
   "cflags": [

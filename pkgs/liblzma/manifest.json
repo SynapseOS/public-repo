@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "liblzma",
-  "version": "5.8.3-r1",
+  "version": "5.8.5-r0",
   "description": "LZMA and XZ compression library for OSTree",
   "kind": "library",
   "arch": "x86_64",

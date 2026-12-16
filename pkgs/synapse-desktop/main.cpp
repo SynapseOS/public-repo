@@ -3579,6 +3579,36 @@ private:
 		});
 		renderTimer->start(1000);
 		refreshRender();
+		auto *desktopMode = new QComboBox(page);
+		desktopMode->addItem(QStringLiteral("GPU (с резервным Pixman)"));
+		desktopMode->addItem(QStringLiteral("Pixman (процессор)"));
+		char modePath[512];
+		const bool hasModePath = render_pixman_path(modePath, sizeof(modePath));
+		const QString preference = hasModePath ? QFile::decodeName(modePath) : QString();
+		desktopMode->setEnabled(hasModePath);
+		desktopMode->setCurrentIndex(hasModePath && QFileInfo::exists(preference) ? 1 : 0);
+		form->addRow(QStringLiteral("Рендер рабочего стола"), desktopMode);
+		auto *hint = new QLabel(QStringLiteral("Применится при следующем входе. "
+		    "Приложения могут использовать GPU в обоих режимах."), page);
+		hint->setWordWrap(true);
+		form->addRow(hint);
+		connect(desktopMode, &QComboBox::activated, page, [page, desktopMode, preference](int index) {
+			bool saved;
+			if (index == 1) {
+				QSaveFile marker(preference);
+				saved = QDir().mkpath(QFileInfo(preference).absolutePath()) &&
+				    marker.open(QIODevice::WriteOnly) && marker.commit();
+			} else {
+				saved = !QFileInfo::exists(preference) || QFile::remove(preference);
+			}
+
+			if (!saved) {
+				desktopMode->setCurrentIndex(QFileInfo::exists(preference) ? 1 : 0);
+				QMessageBox::warning(page, QStringLiteral("Экран"),
+				    QStringLiteral("Не удалось сохранить выбор рендера рабочего стола."));
+			}
+		});
+
 		auto *showRenderIcon = new QCheckBox(QStringLiteral("Показывать значок графики на панели"), page);
 		char iconPath[512];
 		const bool hasIconPath = render_icon_path(iconPath, sizeof(iconPath));
