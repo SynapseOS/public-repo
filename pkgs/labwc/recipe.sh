@@ -4,7 +4,7 @@
 # Описание: Использовать системный Wayland SDK и закрытые библиотеки пакета
 # Подсистема: сборка пакетов
 # Первое изменение: 28.10.2026
-# Последнее изменение: 15.12.2026
+# Последнее изменение: 16.12.2026
 # Доступ: общедоступный
 
 prepare
@@ -539,14 +539,301 @@ if grep -q "dri_dep.get_variable(pkgconfig : 'dridriverdir')" "$xwayland/include
 PATCH
 fi
 
-meson setup "$work/xwayland-build" "$xwayland" --wipe --cross-file "$work/cross.ini" \
-	--prefix=/usr --libdir=lib --bindir=/bin --buildtype=release -Dglamor=true -Dglx=true \
-	-Ddri3=true -Ddrm=false -Dxvfb=false -Dxdmcp=false -Dsecure-rpc=false \
-	-Dxwayland_ei=false -Dsha1=libmd -Doptimization=2 -Ddocs=false \
-	-Ddevel-docs=false -Ddocs-pdf=false -Dauto_features=disabled -Dwerror=true \
-	"-Dc_link_args=-L$alias_path/usr/lib -Wl,-rpath-link,$alias_path/usr/lib -Wl,--no-as-needed $alias_path/usr/lib/libLLVM.so.19.1"
-ninja -C "$work/xwayland-build" -j"$JOBS"
+build_xwayland() {
+	local source_dir=$1 build_dir=$2
+	meson setup "$build_dir" "$source_dir" --wipe --cross-file "$work/cross.ini" \
+		--prefix=/usr --libdir=lib --bindir=/bin --buildtype=release -Dglamor=true -Dglx=true \
+		-Ddri3=true -Ddrm=false -Dxvfb=false -Dxdmcp=false -Dsecure-rpc=false \
+		-Dxwayland_ei=false -Dsha1=libmd -Doptimization=2 -Ddocs=false \
+		-Ddevel-docs=false -Ddocs-pdf=false -Dauto_features=disabled -Dwerror=true \
+		"-Dc_link_args=-L$alias_path/usr/lib -Wl,-rpath-link,$alias_path/usr/lib -Wl,--no-as-needed $alias_path/usr/lib/libLLVM.so.19.1"
+	ninja -C "$build_dir" -j"$JOBS"
+}
+
+build_xwayland "$xwayland" "$work/xwayland-build"
 copy "$work/xwayland-build/hw/xwayland/Xwayland" bin/Xwayland
+
+# Отдельный сервер для Labwc с wl_shm и аппаратным DRI3
+if [[ ${SYNAPSE_BUILD_XWAYLAND_I915:-0} == 1 ]]; then
+	iris_src="$work/xwayland-i915-src"
+	mkdir -p "$iris_src"
+	bsdtar -xf "$work/$xwayland_archive" --strip-components 1 -C "$iris_src"
+	cp "$xwayland/include/meson.build" "$iris_src/include/meson.build"
+	patch --batch --fuzz=0 -d "$iris_src" -p1 <<'PATCH'
+--- a/hw/xwayland/xwayland-screen.h
++++ b/hw/xwayland/xwayland-screen.h
+@@ -104,0 +105 @@
++    Bool i915_shm;
+--- a/hw/xwayland/xwayland-glamor.c
++++ b/hw/xwayland/xwayland-glamor.c
+@@ -230 +230,5 @@
+-    if (!xwl_glamor_has_wl_interfaces(xwl_screen)) {
++    const char *mode = getenv("SYNAPSE_XWL_I915_SHM");
++    if (mode && strcmp(mode, "1") == 0 && !xwl_screen->dmabuf &&
++        !xwl_glamor_has_wl_drm(xwl_screen) && xwl_screen->shm) {
++        xwl_screen->i915_shm = TRUE;
++    } else if (!xwl_glamor_has_wl_interfaces(xwl_screen)) {
+@@ -259,0 +264,3 @@
++    if (xwl_screen->i915_shm) {
++        ErrorF("Xwayland: GLX provider registered\n");
++    }
+--- a/hw/xwayland/xwayland-shm.h
++++ b/hw/xwayland/xwayland-shm.h
+@@ -34,0 +35,3 @@
++Bool xwl_readback_init(void);
++void xwl_readback_destroy(PixmapPtr pixmap);
++struct wl_buffer *xwl_shm_readback(PixmapPtr pixmap);
+--- a/hw/xwayland/xwayland-pixmap.c
++++ b/hw/xwayland/xwayland-pixmap.c
+@@ -67,0 +68,4 @@
++    if (!pixmap || !pixmap->drawable.pScreen) {
++        return NULL;
++    }
++
+@@ -133,0 +138,4 @@
++    if (!xwl_readback_init()) {
++        return FALSE;
++    }
++
+--- a/hw/xwayland/xwayland-shm.c
++++ b/hw/xwayland/xwayland-shm.c
+@@ -243,0 +244,104 @@
++// У копии для композитора отдельный ключ, исходный буфер принадлежит GBM
++static DevPrivateKeyRec readback_key;
++
++// Зарегистрировать ключ до создания первого изображения
++Bool
++xwl_readback_init(void)
++{
++    return dixRegisterPrivateKey(&readback_key, PRIVATE_PIXMAP, 0);
++}
++
++// Удалить копию после последней ссылки на исходное изображение
++void
++xwl_readback_destroy(PixmapPtr pixmap)
++{
++    struct xwl_pixmap *copy = dixLookupPrivate(&pixmap->devPrivates, &readback_key);
++    if (!copy) {
++        return;
++    }
++
++    dixSetPrivate(&pixmap->devPrivates, &readback_key, NULL);
++    xwl_pixmap_del_buffer_release_cb(pixmap);
++    wl_buffer_destroy(copy->buffer);
++    munmap(copy->data, copy->size);
++    free(copy);
++}
++
++// Создать буфер Wayland только после успешного выделения общей памяти
++static struct xwl_pixmap *
++readback_create(PixmapPtr pixmap, struct wl_shm *shm, int stride, int size)
++{
++    struct xwl_pixmap *copy = calloc(1, sizeof(*copy));
++    if (!copy) {
++        return NULL;
++    }
++
++    int fd = os_create_anonymous_file(size);
++    if (fd < 0) {
++        free(copy);
++        return NULL;
++    }
++
++    copy->size = size;
++    copy->data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
++    if (copy->data == MAP_FAILED || !copy->data) {
++        if (copy->data != MAP_FAILED) {
++            munmap(copy->data, size);
++        }
++        close(fd);
++        free(copy);
++        return NULL;
++    }
++
++    struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, size);
++    close(fd);
++    if (pool) {
++        DrawablePtr d = &pixmap->drawable;
++        copy->buffer = wl_shm_pool_create_buffer(pool, 0, d->width, d->height,
++                                                 stride, shm_format_for_depth(d->depth));
++        wl_shm_pool_destroy(pool);
++    }
++
++    if (!copy->buffer || wl_buffer_add_listener(copy->buffer, &xwl_shm_buffer_listener, pixmap) < 0) {
++        if (copy->buffer) {
++            wl_buffer_destroy(copy->buffer);
++        }
++        munmap(copy->data, size);
++        free(copy);
++        return NULL;
++    }
++
++    dixSetPrivate(&pixmap->devPrivates, &readback_key, copy);
++    return copy;
++}
++
++// Скопировать завершённый кадр Iris в буфер композитора без DMA-BUF
++struct wl_buffer *
++xwl_shm_readback(PixmapPtr pixmap)
++{
++    DrawablePtr d = &pixmap->drawable;
++    ScreenPtr screen = d->pScreen;
++    struct xwl_screen *xwl = xwl_screen_get(screen);
++    if (!xwl || !xwl->shm || !screen->GetImage || !d->width || !d->height ||
++        d->bitsPerPixel != 32 || (d->depth != 24 && d->depth != 32)) {
++        return NULL;
++    }
++
++    int stride = PixmapBytePad(d->width, d->depth);
++    if (stride != 4 * (int)d->width || d->height > INT32_MAX / stride) {
++        return NULL;
++    }
++
++    int size = stride * d->height;
++    struct xwl_pixmap *copy = dixLookupPrivate(&pixmap->devPrivates, &readback_key);
++    if (!copy) {
++        copy = readback_create(pixmap, xwl->shm, stride, size);
++    }
++    if (!copy || copy->size != (size_t)size) {
++        return NULL;
++    }
++
++    screen->GetImage(d, 0, 0, d->width, d->height, ZPixmap, ~0UL, copy->data);
++    return copy->buffer;
++}
++
+--- a/hw/xwayland/xwayland-glamor-gbm.c
++++ b/hw/xwayland/xwayland-glamor-gbm.c
+@@ -60,0 +61 @@
++#include "xwayland-shm.h"
+@@ -321,0 +323,9 @@
++    // Для показа через wl_shm не нужен экспорт буфера окна в DMA-BUF
++    if (xwl_screen->i915_shm && hint != CREATE_PIXMAP_USAGE_SHARED) {
++        pixmap = glamor_create_pixmap(xwl_screen->screen, width, height, depth, hint);
++        if (pixmap && xwl_screen->rootless && hint == CREATE_PIXMAP_USAGE_BACKING_PIXMAP) {
++            glamor_clear_pixmap(pixmap);
++        }
++        return pixmap;
++    }
++
+@@ -437,0 +448,4 @@
++    if (xwl_screen->i915_shm && pixmap->refcnt == 1) {
++        xwl_readback_destroy(pixmap);
++    }
++
+@@ -541,0 +556,4 @@
++
++    if (xwl_screen->i915_shm) {
++        return xwl_shm_readback(pixmap);
++    }
+@@ -627,3 +645,3 @@
+-    drmFreeDevice(&xwl_gbm->device);
+-    if (xwl_gbm->drm_fd)
+-        close(xwl_gbm->drm_fd);
++    if (xwl_gbm->device) {
++        drmFreeDevice(&xwl_gbm->device);
++    }
+@@ -633,0 +652,3 @@
++    if (xwl_gbm->drm_fd >= 0) {
++        close(xwl_gbm->drm_fd);
++    }
+@@ -1659 +1680,21 @@
+-    if (!xwl_gbm->drm && !xwl_glamor_gbm_init_main_dev(xwl_screen))
++    if (xwl_screen->i915_shm) {
++        xwl_gbm->device_name = strdup("/dev/dri/renderD128");
++        if (!xwl_gbm->device_name) {
++            goto error;
++        }
++        xwl_gbm->drm_fd = open(xwl_gbm->device_name, O_RDWR | O_CLOEXEC);
++        if (xwl_gbm->drm_fd < 0) {
++            ErrorF("Xwayland: i915 render node unavailable\n");
++            goto error;
++        }
++
++        drmVersionPtr version = drmGetVersion(xwl_gbm->drm_fd);
++        if (version) {
++            xwl_gbm->fd_render_node = version->name && strcmp(version->name, "i915") == 0;
++            drmFreeVersion(version);
++        }
++        if (!xwl_gbm->fd_render_node) {
++            ErrorF("Xwayland: expected i915 render node\n");
++            goto error;
++        }
++    } else if (!xwl_gbm->drm && !xwl_glamor_gbm_init_main_dev(xwl_screen))
+@@ -1694,0 +1736,7 @@
++    }
++    if (xwl_screen->i915_shm) {
++        if (!strstr((const char *)renderer, "Intel")) {
++            ErrorF("Xwayland: unexpected renderer %s\n", renderer);
++            goto error;
++        }
++        ErrorF("Xwayland: i915 EGL renderer=%s\n", renderer);
+@@ -1762,0 +1811,6 @@
++    if (xwl_screen->i915_shm) {
++        // У композитора нет списка модификаторов и основного устройства DMA-BUF
++        xwl_dri3_info.get_formats = NULL;
++        xwl_dri3_info.get_modifiers = NULL;
++        xwl_dri3_info.get_drawable_modifiers = NULL;
++    }
+@@ -1785,0 +1840,3 @@
++    if (xwl_screen->i915_shm) {
++        ErrorF("Xwayland: DRI3 via i915, wl_shm output\n");
++    }
+@@ -1816,0 +1874 @@
++    xwl_gbm->drm_fd = -1;
+--- a/hw/xwayland/xwayland-present.c
++++ b/hw/xwayland/xwayland-present.c
+@@ -771,0 +772,4 @@
++    if (xwl_window->xwl_screen->i915_shm) {
++        return FALSE;
++    }
++
+--- a/hw/xwayland/xwayland-screen.c
++++ b/hw/xwayland/xwayland-screen.c
+@@ -1111,0 +1112,4 @@
++       if (xwl_screen->i915_shm) {
++           ErrorF("Xwayland: i915 initialization failed\n");
++           return FALSE;
++       }
+--- a/glamor/glamor_glx_provider.c
++++ b/glamor/glamor_glx_provider.c
+@@ -345 +345,4 @@
+-    eglGetConfigs(screen->display, NULL, 0, &nconfigs);
++    if (!eglGetConfigs(screen->display, NULL, 0, &nconfigs) || nconfigs <= 0) {
++        ErrorF("Xwayland: no EGL configurations for GLX\n");
++        return NULL;
++    }
+@@ -349 +352,6 @@
+-    eglGetConfigs(screen->display, host_configs, nconfigs, &nconfigs);
++    int capacity = nconfigs;
++    if (!eglGetConfigs(screen->display, host_configs, capacity, &nconfigs) ||
++        nconfigs <= 0 || nconfigs > capacity) {
++        free(host_configs);
++        return NULL;
++    }
+@@ -416,0 +425 @@
++        free(screen->configs);
+@@ -428,0 +438 @@
++    ErrorF("Xwayland: GLX screen initialized\n");
+--- a/os/osinit.c
++++ b/os/osinit.c
+@@ -57,0 +58,2 @@
++#include <ucontext.h>
++extern const char __ehdr_start[];
+@@ -134,0 +137,8 @@
++#if defined(SA_SIGINFO) && defined(REG_RIP) && defined(__x86_64__)
++    // Записать адрес до попытки раскрутить стек обработчика сигнала
++    if (unused && (signo == SIGSEGV || signo == SIGBUS || signo == SIGILL)) {
++        const ucontext_t *uc = unused;
++        ErrorFSigSafe("Xwayland: rip=%p base=%p\n",
++                      (void *)uc->uc_mcontext.gregs[REG_RIP], (void *)__ehdr_start);
++    }
++#endif
+PATCH
+	build_xwayland "$iris_src" "$work/xwayland-i915-build"
+	meson install -C "$work/xwayland-i915-build" --no-rebuild --tags runtime --destdir "$work/iris-stage"
+	copy "$work/iris-stage/bin/Xwayland" bin/Xwayland-i915
+fi
 copy "$xwayland/COPYING" usr/share/licenses/labwc/xwayland-COPYING
 
 if [[ ! -d $work/swaybg-1.2.2 ]]; then
