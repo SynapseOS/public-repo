@@ -3,7 +3,7 @@
 # Автор: Елчинян Арен Артурович, 2026
 # Архитектура: x86_64, ABI: Linux x86_64
 # Подсистема: запуск приложений glibc
-# Первое изменение: 02.12.2026, последнее изменение: 11.12.2026
+# Первое изменение: 02.12.2026, последнее изменение: 16.12.2026
 # Статус доступа: общедоступный
 
 # Пример запуска из каталога игры: glibc-graphics /opt/rimworld/RimWorldLinux
@@ -61,8 +61,45 @@ if [ "$require_iris" -eq 0 ]; then
 fi
 export __GLX_VENDOR_LIBRARY_NAME=mesa
 
+# Дождаться ответа Xwayland в пределах общего срока проверки GLX
+run_glx_probe() {
+	local output child timer done_pid rc attempt=0 remaining deadline=$((SECONDS + 15))
+	probe=
+	output=$(mktemp /tmp/glx-probe.XXXXXXXX) || return 1
+	while (( (remaining = deadline - SECONDS) > 0 )); do
+		attempt=$((attempt + 1))
+		/bin/glibc-glxinfo -B >"$output" 2>&1 &
+		child=$!
+		sleep "$remaining" &
+		timer=$!
+		if wait -n -p done_pid "$child" "$timer" 2>/dev/null; then
+			rc=0
+		else
+			rc=$?
+		fi
+		if [[ ${done_pid:-} != "$child" ]]; then
+			kill -KILL "$child" 2>/dev/null || :
+			kill "$timer" 2>/dev/null || :
+			rc=124
+			break
+		fi
+		kill "$timer" 2>/dev/null || :
+		wait "$timer" 2>/dev/null || :
+		probe=$(<"$output")
+		if (( rc == 0 )) || [[ $probe != *'unable to open display'* ]]; then
+			rm -f "$output"
+			return "$rc"
+		fi
+		printf 'Waiting for Xwayland display=%s attempt=%s\n' "${DISPLAY:-unset}" "$attempt" >&2
+		sleep 1 || break
+	done
+	rm -f "$output"
+	printf 'GLX readiness timeout after 15s (attempts=%s)\n' "$attempt" >&2
+	return 124
+}
+
 if [ "$require_iris" -eq 1 ]; then
-	probe=$(/bin/glibc-glxinfo -B 2>&1) || {
+	run_glx_probe || {
 		printf '%s\n' "$probe" >&2
 		echo 'Intel Iris GLX probe failed' >&2
 		exit 1
@@ -79,11 +116,16 @@ if [ "$require_iris" -eq 1 ]; then
 		echo 'Intel Iris GLX is not accelerated' >&2
 		exit 1
 	fi
+	# Сборщику уже доступен результат той же строгой проверки
+	if [[ $# == 2 && $1 == /bin/glibc-glxinfo && $2 == -B ]]; then
+		printf '%s\n' "$probe"
+		exit 0
+	fi
 fi
 
 # Проверить доступный OpenGL 3.2 на том же дисплее и с тем же загрузчиком
 probe_opengl() {
-	probe=$(/bin/glibc-glxinfo -B 2>&1) || return 1
+	run_glx_probe || return 1
 	renderer=$(printf '%s\n' "$probe" | sed -n 's/^OpenGL renderer string: //p')
 	context=$(printf '%s\n' "$probe" | sed -n 's/^OpenGL core profile version string: //p')
 	[ -n "$renderer" ] && printf '%s\n' "$context" | awk -F '[. ]+' '
