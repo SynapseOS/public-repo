@@ -4,7 +4,7 @@
 # Описание: Использовать системный Wayland SDK и закрытые библиотеки пакета
 # Подсистема: сборка пакетов
 # Первое изменение: 28.10.2026
-# Последнее изменение: 16.12.2026
+# Последнее изменение: 17.12.2026
 # Доступ: общедоступный
 
 prepare
@@ -65,7 +65,7 @@ if ! sed -n '/^static bool output_set_cursor(/,/^static void output_destroy(/p' 
 	patch --batch --fuzz=0 -d "$wlroots" -p1 -i "$port/patches/synapse-software-cursor.patch"
 fi
 
-if ! grep -q 'synapse_fb_poll_mode, wlr_output' "$wlroots/backend/headless/output.c"; then
+if ! grep -q 'synapse_fb_poll_mode.*wlr_output' "$wlroots/backend/headless/output.c"; then
 	patch --batch --fuzz=0 -d "$wlroots" -p1 -i "$port/patches/synapse-live-mode.patch"
 fi
 
@@ -94,6 +94,16 @@ if ! grep -q 'synapse_kms_refresh(&synapse_kms.mode)' "$wlroots/backend/headless
 -	output_update_refresh(output, 0);
 +	output_update_refresh(output, refresh);
 PATCH
+fi
+
+if ! grep -q fb_begin_frame "$wlroots/backend/headless/output.c"; then
+	patch --batch --fuzz=0 -d "$wlroots" -p1 -i "$port/patches/synapse-frame-clock.patch"
+fi
+
+cp "$port"/display-{control,scale}.inc "$wlroots/backend/headless/"
+cp "$port/panel-abi.h" "$wlroots/backend/headless/"
+if ! grep -q display-control.inc "$wlroots/backend/headless/output.c"; then
+	patch --batch --fuzz=0 -d "$wlroots" -p1 -i "$port/patches/synapse-display-control.patch"
 fi
 
 # Резервировать DRM lease только для основного узла, render node работает через GBM
@@ -472,39 +482,6 @@ fi
 cp "$port/window-capture.inc" "$source/src/"
 wayland-scanner server-header "$port/synapse-window-capture.xml" "$source/src/synapse-window-server.h"
 wayland-scanner private-code "$port/synapse-window-capture.xml" "$source/src/synapse-window-wire.inc"
-
-# Тестовый профиль использует проверенную панель, сохраняя личные файлы autostart.
-if ! grep -Fq 'synapse_i915_test_autostart' "$source/src/config/session.c"; then
-	patch --batch --fuzz=0 -d "$source" -p1 <<'PATCH'
---- a/src/config/session.c
-+++ b/src/config/session.c
-@@ -323,0 +324,18 @@
-+static bool
-+synapse_i915_test_autostart(void)
-+{
-+	FILE *cmdline = fopen("/proc/cmdline", "r");
-+	if (!cmdline) {
-+		return false;
-+	}
-+	char word[96];
-+	bool test = false;
-+	bool trial = false;
-+	while (fscanf(cmdline, "%95s", word) == 1) {
-+		test |= strcmp(word, "i915_pci_prepare") == 0;
-+		trial |= strcmp(word, "nx_wifi_usb_pnp") == 0;
-+	}
-+	fclose(cmdline);
-+	return test && trial;
-+}
-+
-@@ -328,0 +347,5 @@
-+	if (synapse_i915_test_autostart()) {
-+		wlr_log(WLR_INFO, "run NX test system autostart");
-+		spawn_async_no_shell("sh /etc/xdg/labwc/autostart");
-+		return;
-+	}
-PATCH
-fi
 
 meson setup "$work/labwc-build" "$source" --wipe --cross-file "$work/cross.ini" \
 	--prefix=/usr --libdir=lib --buildtype=release -Dxwayland=enabled \

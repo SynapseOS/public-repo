@@ -1,0 +1,106 @@
+--- a/backend/headless/output.c
++++ b/backend/headless/output.c
+@@ -24,6 +24,41 @@
+ 	return output;
+ }
+ 
++// One framebuffer output per backend. Keep the deadline on the refresh grid
++// instead of adding a full period after rendering and synchronous flush.
++static uint64_t fb_period_ns, fb_deadline_ns;
++
++static uint64_t fb_now_ns(void) {
++	struct timespec now;
++	return clock_gettime(CLOCK_MONOTONIC, &now) == 0 ?
++		synapse_fb_nanoseconds(&now) : 0;
++}
++
++static int fb_delay_ms(uint64_t now, int fallback) {
++	if (!now || !fb_period_ns || !fb_deadline_ns) {
++		return fallback;
++	}
++	if (now >= fb_deadline_ns) {
++		// A stalled client must not create a burst of catch-up frames.
++		fb_deadline_ns = 0;
++		return 1;
++	}
++	uint64_t delay = (fb_deadline_ns - now + 500000) / 1000000;
++	return delay > 0 ? (int)delay : 1;
++}
++
++static void fb_begin_frame(uint64_t now) {
++	if (!now || !fb_period_ns) {
++		fb_deadline_ns = 0;
++		return;
++	}
++	if (!fb_deadline_ns || now >= fb_deadline_ns + fb_period_ns ||
++			now + 1000000 < fb_deadline_ns) {
++		fb_deadline_ns = now;
++	}
++	fb_deadline_ns += fb_period_ns;
++}
++
+ static void output_update_refresh(struct wlr_headless_output *output,
+ 		int32_t refresh) {
+ 	if (refresh <= 0) {
+@@ -31,6 +66,10 @@
+ 	}
+ 
+ 	output->frame_delay = 1000000 / refresh;
++	if (synapse_fb_fd >= 0) {
++		fb_period_ns = 1000000000000ULL / refresh;
++		fb_deadline_ns = 0;
++	}
+ }
+ 
+ static bool output_test(struct wlr_output *wlr_output,
+@@ -64,9 +103,27 @@
+ 		return false;
+ 	}
+ 
+-	if (synapse_fb_fd >= 0 && (state->committed & WLR_OUTPUT_STATE_BUFFER) != 0 &&
+-			!synapse_fb_present(wlr_output, state)) {
+-		return false;
++	if (synapse_fb_fd >= 0 && (state->committed & WLR_OUTPUT_STATE_BUFFER)) {
++		uint64_t begin = synapse_fb_metrics ? fb_now_ns() : 0;
++		if (!synapse_fb_present(wlr_output, state)) {
++			return false;
++		}
++		if (begin) {
++			static uint64_t previous, last_log;
++			static unsigned reports;
++			uint64_t end = fb_now_ns();
++			if (previous && begin >= previous && end >= begin &&
++					end - previous >= 100000000 && end - last_log >= 1000000000 &&
++					reports < 64) {
++				fprintf(stderr, "SYNAPSE_FB gap end_us=%llu before_present_us=%llu present_us=%llu\n",
++					(unsigned long long)(end / 1000),
++					(unsigned long long)((begin - previous) / 1000),
++					(unsigned long long)((end - begin) / 1000));
++				last_log = end;
++				reports++;
++			}
++			previous = end;
++		}
+ 	}
+ 
+ 	if (state->committed & WLR_OUTPUT_STATE_MODE) {
+@@ -80,7 +137,8 @@
+ 		};
+ 		output_defer_present(wlr_output, present_event);
+ 
+-		wl_event_source_timer_update(output->frame_timer, output->frame_delay);
++		wl_event_source_timer_update(output->frame_timer, synapse_fb_fd >= 0 ?
++			fb_delay_ms(fb_now_ns(), output->frame_delay) : output->frame_delay);
+ 	}
+ 
+ 	return true;
+@@ -129,6 +187,9 @@
+ 
+ static int signal_frame(void *data) {
+ 	struct wlr_headless_output *output = data;
++	if (synapse_fb_fd >= 0) {
++		fb_begin_frame(fb_now_ns());
++	}
+ 	wlr_output_send_frame(&output->wlr_output);
+ 	return 0;
+ }

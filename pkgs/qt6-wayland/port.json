@@ -1,6 +1,6 @@
 {
   "name": "qt6-wayland",
-  "version": "6.11.1-r1",
+  "version": "6.12.1-r0",
   "description": "Qt Wayland client integration for SynapseOS Weston",
   "build_system": "recipe",
   "status": "experimental",

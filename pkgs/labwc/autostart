@@ -5,10 +5,17 @@
 # Описание: Подготовить рабочее пространство после запуска композитора
 # Подсистема: графическая оболочка
 # Первое изменение: 28.10.2026
-# Последнее изменение: 11.12.2026
+# Последнее изменение: 17.12.2026
 # Доступ: общедоступный
+
+# Окно входа не должно запускать сеанс рабочего стола
+if [ -n "${SYNAPSE_GREETER_SOCKET:-}" ]; then
+    exit 0
+fi
 
 /usr/libexec/labwc/synapse-panel &
 synapse-desktop --menu-service &
 
-/bin/bash -c 'if [[ -x /bin/i915-check && -f /var/lib/i915-accept/pending ]]; then exec /bin/i915-check --auto; fi' &
+if [ -x /bin/backup-qt ] && [ -x /bin/backup ]; then
+    /bin/backup-qt --scheduler &
+fi

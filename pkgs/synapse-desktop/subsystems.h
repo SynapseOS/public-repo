@@ -1,6 +1,6 @@
 // subsystems.h: Настройки установленных подсистем SynapseOS Desktop
 // Автор: Елчинян Арен Артурович, 2026. AMD64, ABI Qt6 и POSIX
-// Подсистема: графическая оболочка. Первое изменение: 21.11.2026. Последнее изменение: 03.12.2026. Общедоступно
+// Подсистема: графическая оболочка. Первое изменение: 21.11.2026. Последнее изменение: 16.12.2026. Общедоступно
 #pragma once
 #include "../labwc/posix-profile.h"
 #include <QRegularExpression>
@@ -547,6 +547,100 @@ static void androidGpsControls(QWidget *page, QFormLayout *form) {
 	});
 }
 
+// Настроить язык, часовой пояс, масштаб шрифта, память и проверку приложений Android пользователя
+static void androidGeneralControls(QWidget *page, QFormLayout *form) {
+	const QString directory = QStringLiteral("/synapse/subsys/android/users/%1/general").arg(getuid());
+	auto readValue = [=](const QString &name) {
+		QFile file(directory + QStringLiteral("/") + name);
+		return file.open(QIODevice::ReadOnly) ? file.read(72).trimmed() : QByteArray();
+	};
+	auto *language = new QComboBox(page);
+	language->addItem(QStringLiteral("Как в системе"), QByteArray());
+	language->addItem(QStringLiteral("Русский"), QByteArray("ru"));
+	language->addItem(QStringLiteral("English"), QByteArray("en"));
+	language->setCurrentIndex(qMax(0, language->findData(readValue(QStringLiteral("language")))));
+	form->addRow(QStringLiteral("Язык приложений"), language);
+	auto *zone = new QLineEdit(page);
+	zone->setPlaceholderText(QStringLiteral("Как в системе, например Europe/Moscow"));
+	zone->setMaxLength(63);
+	zone->setText(QString::fromUtf8(readValue(QStringLiteral("zone"))));
+	form->addRow(QStringLiteral("Часовой пояс"), zone);
+	auto *font = new QDoubleSpinBox(page);
+	font->setRange(0.80, 1.50);
+	font->setSingleStep(0.05);
+	font->setDecimals(2);
+	bool fontOk = false;
+	const double fontValue = readValue(QStringLiteral("font-scale")).toDouble(&fontOk);
+	font->setValue(fontOk && fontValue >= 0.8 && fontValue <= 1.5 ? fontValue : 1.0);
+	form->addRow(QStringLiteral("Масштаб шрифта"), font);
+	auto *heap = new QSpinBox(page);
+	heap->setRange(0, 4096);
+	heap->setSingleStep(64);
+	heap->setSuffix(QStringLiteral(" МиБ"));
+	heap->setSpecialValueText(QStringLiteral("Автоматически"));
+	bool heapOk = false;
+	const int heapValue = readValue(QStringLiteral("heap-mib")).toInt(&heapOk);
+	heap->setValue(heapOk && heapValue >= 16 && heapValue <= 4096 ? heapValue : 0);
+	heap->setToolTip(QStringLiteral("Предел управляемой памяти Java на процесс"));
+	QObject::connect(heap, &QSpinBox::editingFinished, heap, [heap]() {
+		if (heap->value() > 0 && heap->value() < 16) {
+			heap->setValue(16);
+		}
+	});
+	form->addRow(QStringLiteral("Память приложений"), heap);
+	auto *rebuild = new QCheckBox(QStringLiteral("Пересобирать приложения при каждом запуске"), page);
+	rebuild->setChecked(readValue(QStringLiteral("rebuild")) == "1");
+	rebuild->setToolTip(QStringLiteral("Игнорировать сохранённый AOT-кэш и собирать код заново"));
+	form->addRow(rebuild);
+	auto *strict = new QCheckBox(QStringLiteral("Строгая проверка при установке"), page);
+	strict->setChecked(readValue(QStringLiteral("strict")) == "1");
+	strict->setToolTip(QStringLiteral("Отклонять приложения с неразрешёнными ссылками DEX "
+	                                  "и неподдерживаемыми нативными библиотеками"));
+	form->addRow(strict);
+	auto *apply = new QPushButton(QStringLiteral("Сохранить общие параметры"), page);
+	form->addRow(apply);
+	auto *status = new QLabel(page);
+	status->setWordWrap(true);
+	form->addRow(status);
+	QObject::connect(apply, &QPushButton::clicked, page, [=]() {
+		const QString zoneText = zone->text().trimmed();
+		if (!zoneText.isEmpty() &&
+		    !QRegularExpression(QStringLiteral("^[A-Za-z0-9_+\\-/]{1,63}$")).match(zoneText).hasMatch()) {
+			status->setText(QStringLiteral("Укажите идентификатор часового пояса"));
+			return;
+		}
+		if (heap->value() > 0 && heap->value() < 16) {
+			status->setText(QStringLiteral("Память приложений: 0 для автоматического режима или от 16 МиБ"));
+			return;
+		}
+		QDir().mkpath(directory);
+		chmod(QFile::encodeName(directory).constData(), 0700);
+		QFile lock(directory + QStringLiteral("/.lock"));
+		const bool opened = lock.open(QIODevice::ReadWrite);
+		if (opened) {
+			lock.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+		}
+		const bool locked = opened && flock(lock.handle(), LOCK_EX) == 0;
+		auto store = [=](const QString &name, const QByteArray &data) {
+			const QString path = directory + QStringLiteral("/") + name;
+			return data.isEmpty() ? (QFile::remove(path) || !QFileInfo::exists(path)) :
+			    writeAndroidPrivateFile(path, data + "\n");
+		};
+		const bool saved = locked &&
+		    store(QStringLiteral("language"), language->currentData().toByteArray()) &&
+		    store(QStringLiteral("zone"), zoneText.toUtf8()) &&
+		    store(QStringLiteral("font-scale"), QByteArray::number(font->value(), 'f', 2)) &&
+		    store(QStringLiteral("heap-mib"), QByteArray::number(heap->value())) &&
+		    store(QStringLiteral("rebuild"), rebuild->isChecked() ? QByteArray("1") : QByteArray()) &&
+		    store(QStringLiteral("strict"), strict->isChecked() ? QByteArray("1") : QByteArray());
+		if (locked) {
+			flock(lock.handle(), LOCK_UN);
+		}
+		status->setText(saved ? QStringLiteral("Общие параметры сохранены и применяются при следующем запуске") :
+		               QStringLiteral("Не удалось сохранить общие параметры"));
+	});
+}
+
 // Ориентация и размеры действующих окон и параметры новых процессов
 static void androidControls(QWidget *page, QFormLayout *form, int version) {
 	const bool dimensions = version >= 2;
@@ -887,6 +981,9 @@ static void discoverSubsystems(QTabWidget *pages, const QString &selected = {}) 
 	packages->setEnabled(androidInstalled);
 	runtimeSection->addRow(packages);
 	QObject::connect(packages, &QPushButton::clicked, androidPage, [=]() { androidPackages(androidPage); });
+
+	auto *generalSection = settingsSection(androidPage, android, QStringLiteral("Язык и память"));
+	androidGeneralControls(generalSection->parentWidget(), generalSection);
 
 	auto *displaySection = settingsSection(androidPage, android, QStringLiteral("Экран и производительность"));
 	androidControls(displaySection->parentWidget(), displaySection,

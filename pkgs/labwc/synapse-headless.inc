@@ -717,6 +717,8 @@ static bool synapse_fb_readback(struct wlr_renderer *renderer, struct wlr_buffer
     return success;
 }
 
+#include "display-scale.inc"
+
 // Перенести готовый буфер в framebuffer и показать кадр
 static bool synapse_fb_present(struct wlr_output *output, const struct wlr_output_state *state) {
     void *pixels;
@@ -731,7 +733,7 @@ static bool synapse_fb_present(struct wlr_output *output, const struct wlr_outpu
 
     if (buffer->width != (int)synapse_fb_width ||
         buffer->height != (int)synapse_fb_height) {
-        return false;
+        return desk_scale(output, buffer);
     }
 
     int scanout = synapse_fb_try_direct_scanout(buffer);

@@ -1,6 +1,6 @@
 // render-probe.c: Измерить выбранный GLX-рендер в пользовательском сеансе
 // Автор: Елчинян Арен Артурович, 2026, архитектура x86_64 и aarch64, ABI POSIX
-// Подсистема: рабочий стол, первое изменение: 15.12.2026, последнее: 16.12.2026
+// Подсистема: рабочий стол, первое изменение: 15.12.2026, последнее: 17.12.2026
 // Доступ: общедоступный
 #include <errno.h>
 #include <signal.h>
@@ -97,7 +97,14 @@ static bool probe_glx(struct render_status *result) {
         close(channel[1]);
         setenv("LIBGL_DEBUG", "verbose", 1);
         signal(SIGALRM, SIG_DFL);
-        alarm(10);
+        // Панель обновляется каждые 30 с. Долгий запуск игр имеет отдельный бюджет.
+        sigset_t unblock;
+        sigemptyset(&unblock);
+        sigaddset(&unblock, SIGALRM);
+        if (sigprocmask(SIG_UNBLOCK, &unblock, NULL) != 0) {
+            _exit(126);
+        }
+        alarm(3);
         execl("/bin/glibc-graphics", "glibc-graphics", "/bin/glibc-glxinfo", "-B", (char *)NULL);
         _exit(127);
     }
@@ -154,7 +161,8 @@ int main(void) {
             fprintf(stderr, "GLX attempt=%d elapsed_ms=%ld mode=%d driver=%s renderer=%s\n",
                 attempt, ms, result.mode, result.driver, result.renderer);
 
-            if (ok) {
+            // Повторяем только быстрый отказ, например при старте Xwayland.
+            if (ok || ms >= 2900) {
                 break;
             }
 

@@ -6,7 +6,7 @@
     Описание: Запуск установленных программ и изменение общих настроек системы
     Подсистема: рабочий стол
     Первое изменение: 25.10.2026
-    Последнее изменение: 16.12.2026
+    Последнее изменение: 17.12.2026
     Доступ: общедоступный
 */
 
@@ -48,6 +48,8 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QProgressBar>
+#include <QAbstractItemView>
+#include <QTemporaryFile>
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QSocketNotifier>
@@ -113,6 +115,7 @@ static bool runPrivileged(QWidget *parent, const QString &program, const QString
                           const QByteArray &input, QString &output);
 
 #include "subsystems.h"
+#include "display-settings.h"
 
 struct ApplicationEntry {
 	const char *name;
@@ -239,7 +242,7 @@ static QString desktopGroup(const QString &categories) {
 }
 
 // Собрать программы из .desktop файлов стандартных каталогов приложений
-static QList<DesktopAppEntry> scanDesktopEntries() {
+static QList<DesktopAppEntry> scanDesktopEntries(const QSet<QString> &flatpakIds) {
 	QList<DesktopAppEntry> entries;
 	QSet<QString> seen;
 
@@ -253,6 +256,9 @@ static QList<DesktopAppEntry> scanDesktopEntries() {
 
 		for (const QFileInfo &info : files) {
 			const QHash<QString, QString> fields = flatpakFields(info.absoluteFilePath());
+			if (flatpakIds.contains(fields.value(QStringLiteral("X-Flatpak")))) {
+				continue;
+			}
 			if (fields.value(QStringLiteral("Type")) != QStringLiteral("Application") ||
 			    fields.value(QStringLiteral("NoDisplay")) == QStringLiteral("true") ||
 			    fields.value(QStringLiteral("Hidden")) == QStringLiteral("true") ||
@@ -1041,7 +1047,14 @@ private:
 			item->setData(Qt::UserRole, index);
 		}
 
-		desktopEntries = scanDesktopEntries();
+		// В общем списке экспорт Flatpak уже имеет свой обработчик запуска.
+		QSet<QString> flatpakIds;
+		if (category->currentRow() == 0 && QFileInfo(QStringLiteral("/bin/flatpak")).isExecutable()) {
+			for (const FlatpakEntry &entry : flatpakEntries) {
+				flatpakIds.insert(entry.id);
+			}
+		}
+		desktopEntries = scanDesktopEntries(flatpakIds);
 		std::sort(desktopEntries.begin(), desktopEntries.end(),
 		          [](const DesktopAppEntry &a, const DesktopAppEntry &b) {
 			return QString::localeAwareCompare(a.title, b.title) < 0;
@@ -2106,6 +2119,200 @@ static void settingsStartupMark(const char *phase) {
 	}
 }
 
+// Все команды выполняет владелец сеанса. Не блокировать цикл событий Qt.
+template<class Callback>
+static void audioCommand(QObject *parent, const QStringList &args, Callback done) {
+    auto *cmd = new QProcess(parent);
+    // A short-lived pactl can exit before Qt drains the entire pipe.
+    // Use a private file for metadata only. Never store audio here.
+    auto *output = new QTemporaryFile(cmd);
+    if (!output->open()) {
+        cmd->deleteLater();
+        return done(false, QByteArray());
+    }
+    cmd->setStandardOutputFile(output->fileName());
+    QObject::connect(cmd, &QProcess::finished, parent, [cmd, output, done](int code, QProcess::ExitStatus status) {
+        cmd->deleteLater();
+        done(!code && status == QProcess::NormalExit, output->readAll().trimmed());
+    });
+    QObject::connect(cmd, &QProcess::errorOccurred, parent, [cmd, done](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            cmd->deleteLater();
+            done(false, QByteArray());
+        }
+    });
+    QTimer::singleShot(2500, cmd, [cmd] { if (cmd->state() != QProcess::NotRunning) cmd->kill(); });
+    cmd->start("/usr/bin/pactl", args);
+}
+
+static void watchUsbAudio(QObject *owner, QByteArray path, QByteArray name, bool output, int channels) {
+    const QByteArray module = output ? "module-pipe-sink" : "module-pipe-source";
+    const QByteArray option = (output ? "sink_name=" : "source_name=") + name;
+    const QByteArray file = "file=" + path;
+    auto *timer = new QTimer(owner);
+    QObject::connect(timer, &QTimer::timeout, timer, [=, known = false, present = false, skip = 0]() mutable {
+        int fd = ::open(path.constData(), (output ? O_WRONLY : O_RDONLY) | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
+        if (fd >= 0) ::close(fd);
+        if (known && present == (fd >= 0) && (!present || skip-- > 0)) return;
+        present = fd >= 0;
+        skip = 4;
+        timer->stop();
+        auto finish = [timer, &known](bool ok, const QByteArray &) {
+            known = ok;
+            timer->start(ok ? 2000 : 5000);
+        };
+        audioCommand(timer, {"list", "short", "modules"}, [=](bool ok, const QByteArray &list) {
+            if (!ok) return finish(false, {});
+            for (const auto &row : list.split('\n')) {
+                const auto cols = row.split('\t');
+                if (cols.size() < 3 || cols[1] != module ||
+                    !cols[2].split(' ').contains(option) ||
+                    !cols[2].split(' ').contains(file)) continue;
+                if (!present) return audioCommand(timer, {"unload-module", QString::number(cols[0].toUInt())}, finish);
+                return finish(true, {});
+            }
+            if (!present) return finish(true, {});
+            audioCommand(timer, {"load-module", QString::fromLatin1(module), QString::fromLatin1(option),
+                         QString::fromLatin1(file), name == "hollyland" ? "format=s24le" : "format=s16le",
+                         "rate=48000", "channels=" + QString::number(channels)},
+                [=](bool loaded, const QByteArray &) {
+                    if (!loaded) return finish(false, {});
+                    const QSettings prefs("SynapseOS", "Desktop");
+                    const auto key = output ? "playback/sink" : "recording/source";
+                    const auto preferred = prefs.value(key, output ? "" : "hollyland").toByteArray();
+                    if (preferred != name) return finish(true, {});
+                    audioCommand(timer, {output ? "set-default-sink" : "set-default-source",
+                                         QString::fromLatin1(name)}, finish);
+                });
+        });
+    });
+    timer->start(2000);
+}
+
+static void addRecordingInputs(QWidget *page, QFormLayout *form) {
+    auto *inputs = new QComboBox(page);
+    auto *test = new QPushButton(QStringLiteral("Проверить уровень"), page);
+    test->setCheckable(true);
+    test->setEnabled(false);
+    auto *bar = new QProgressBar(page);
+    bar->setValue(0);
+    auto *row = new QHBoxLayout;
+    row->addWidget(test);
+    row->addWidget(bar);
+    auto *info = new QLabel(page);
+    info->setWordWrap(true);
+    form->addRow(QStringLiteral("Вход для записи"), inputs);
+    form->addRow(row);
+    form->addRow(info);
+    auto *meter = new QProcess(page);
+    // Keep PCM in a bounded pipe. Sample at 20 Hz instead of driving the
+    // event loop on every audio packet.
+    auto *reader = new QFile(page);
+    auto *writer = new QFile(page);
+    auto *sample = new QTimer(page);
+    QObject::connect(sample, &QTimer::timeout, page, [=] {
+        if (!page->isVisible()) { test->setChecked(false); return; }
+        unsigned char data[16384];
+        int peak = 0;
+        for (int pass = 0; pass < 4; ++pass) {
+            ssize_t n = ::read(reader->handle(), data, sizeof(data));
+            if (n <= 0) break;
+            for (ssize_t i = 1; i < n; i += 2)
+                peak = qMax(peak, qAbs(int(qint16(data[i-1] | (data[i] << 8)))));
+        }
+        bar->setValue((peak * 100 + 16384) / 32768);
+    });
+    QObject::connect(test, &QPushButton::toggled, page, [=](bool on) {
+        test->setText(on ? QStringLiteral("Остановить") : QStringLiteral("Проверить уровень"));
+        bar->setValue(0);
+        if (!on) {
+            sample->stop();
+            if (meter->state() != QProcess::NotRunning) {
+                test->setEnabled(false);
+                meter->kill();
+            }
+            return;
+        }
+        int fds[2];
+        if (::pipe2(fds, O_CLOEXEC) < 0) {
+            test->setChecked(false);
+            info->setText(QStringLiteral("Не удалось создать канал записи"));
+            return;
+        }
+        if (::fcntl(fds[0], F_SETFL, O_NONBLOCK) < 0 ||
+            !reader->open(fds[0], QIODevice::ReadOnly, QFileDevice::AutoCloseHandle) ||
+            !writer->open(fds[1], QIODevice::WriteOnly, QFileDevice::AutoCloseHandle)) {
+            if (reader->isOpen()) reader->close(); else ::close(fds[0]);
+            ::close(fds[1]);
+            test->setChecked(false);
+            return;
+        }
+        meter->setProcessChannelMode(QProcess::ForwardedChannels);
+        meter->setChildProcessModifier([fd = fds[1]] {
+            if (::dup2(fd, STDOUT_FILENO) < 0) ::_exit(126);
+        });
+        meter->start("/usr/bin/parec", {"--raw", "--device=" + inputs->currentData().toString(),
+                     "--format=s16le", "--channels=2", "--rate=48000", "--latency-msec=50"});
+        if (test->isChecked()) sample->start(50);
+    });
+    auto finished = [=] {
+        writer->close();
+        reader->close();
+        if (test->isChecked()) info->setText(QStringLiteral("Не удалось прочитать вход"));
+        test->setChecked(false);
+        test->setEnabled(inputs->currentIndex() >= 0);
+    };
+    QObject::connect(meter, &QProcess::finished, page, finished);
+    QObject::connect(meter, &QProcess::errorOccurred, page, [=](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart) finished();
+    });
+    QObject::connect(inputs, &QComboBox::activated, page, [=](int index) {
+        test->setChecked(false);
+        const auto name = inputs->itemData(index).toString();
+        audioCommand(page, {"set-default-source", name}, [=](bool ok, const QByteArray &) {
+            if (ok) QSettings("SynapseOS", "Desktop").setValue("recording/source", name);
+            info->setText(ok ? QStringLiteral("Выбрано для новых записей") : QStringLiteral("Не удалось выбрать вход"));
+        });
+    });
+    auto *refresh = new QTimer(page);
+    QObject::connect(refresh, &QTimer::timeout, page, [=] {
+        if (!page->isVisible()) { test->setChecked(false); return; }
+        refresh->stop();
+        audioCommand(page, {"list", "short", "sources"}, [=](bool ok, const QByteArray &list) {
+            QStringList names;
+            if (ok) for (const auto &line : list.split('\n')) {
+                auto name = line.split('\t').value(1);
+                if (!name.isEmpty()) names << QString::fromUtf8(name);
+            }
+            auto update = [=](bool valid, const QByteArray &selected) {
+                refresh->start(1500);
+                if (inputs->view()->isVisible()) return;
+                if (!valid && inputs->count() && test->isChecked()) return;
+                const auto previous = inputs->currentData().toString();
+                if (previous != QString::fromUtf8(selected) || !names.contains(previous)) test->setChecked(false);
+                bool changed = inputs->count() != names.size();
+                for (int i = 0; !changed && i < inputs->count(); ++i)
+                    changed = names[i] != inputs->itemData(i).toString();
+                if (changed) {
+                    inputs->clear();
+                    for (const auto &name : names)
+                    inputs->addItem(name == "hollyland" ? QStringLiteral("Микрофон Hollyland USB") :
+                        name == "vault_mic" ? QStringLiteral("Микрофон гарнитуры Vault") :
+                        name == "vault.monitor" ? QStringLiteral("Звук наушников Vault (Monitor)") :
+                        name == "oss_output.dsp.monitor" ? QStringLiteral("Системный звук (Monitor)") : name, name);
+                }
+                inputs->setCurrentIndex(valid ? names.indexOf(QString::fromUtf8(selected)) : -1);
+                test->setEnabled(inputs->currentIndex() >= 0);
+                if (names.isEmpty()) info->setText(ok ? QStringLiteral("Нет входов") : QStringLiteral("Сервер записи недоступен"));
+                else if (previous.isEmpty()) info->setText(QStringLiteral("Monitor записывает воспроизведение PulseAudio."));
+            };
+            if (names.isEmpty()) return update(false, {});
+            audioCommand(page, {"get-default-source"}, update);
+        });
+    });
+    refresh->start(400);
+}
+
 class SettingsWindow final : public QMainWindow {
 public:
 	// Построить графические разделы поверх существующей программы settings
@@ -2116,6 +2323,14 @@ public:
 		settingsStartupMark("window-icon");
 		resize(1040, 680);
 		setMinimumSize(760, 480);
+		if (auto *screen = QGuiApplication::primaryScreen()) {
+			auto fit = [this](const QRect &area) {
+				if (!isMaximized() && area.isValid())
+					resize(size().boundedTo(QSize(area.width(), area.height()-32)));
+			};
+			connect(screen,&QScreen::availableGeometryChanged,this,fit);
+			fit(screen->availableGeometry());
+		}
 
 		auto *content = new QWidget(this);
 		auto *layout = new QHBoxLayout(content);
@@ -3640,6 +3855,7 @@ private:
 		struct syn_gpu_info gpu = {};
 		int fd = ::open("/dev/fb0", O_RDONLY | O_CLOEXEC);
 		struct syn_fb_display_v1 display = {};
+		display.version = 1;
 		const bool canModeset = fd >= 0 && ioctl(fd, SYN_FB_DISPLAY_QUERY_V1, &display) == 0 &&
 		    (display.capabilities & SYN_FB_MODESET) != 0;
 		const bool pi3 = fd >= 0 && ioctl(fd, SYN_FB_GPU_INFO, &gpu) == 0 &&
@@ -3656,26 +3872,22 @@ private:
 		if (!canModeset) {
 			resolution->setToolTip(QStringLiteral("Активный видеодрайвер не поддерживает смену режима"));
 		}
-#if __has_include(<synapse/display-inventory.h>)
-		char inventory[1024];
-		syn_display_inventory(inventory, sizeof(inventory), 1);
-		auto *adapters = new QLabel(QString::fromUtf8(inventory), page);
-#else
-		QStringList inventory;
-		if (gpu.name[0]) {
-			inventory.append(QString::fromUtf8(gpu.name, strnlen(gpu.name, sizeof(gpu.name))));
-		}
-		for (const QByteArray &line : readReport("/proc/pci").split('\n')) {
-			const auto fields = line.simplified().split(' ');
-			if (fields.size() == 6 && fields[2] == "03") {
-				inventory.append(QString::fromLatin1(fields[0] + "  " + fields[1]));
-			}
-		}
-		auto *adapters = new QLabel(inventory.join(QLatin1Char('\n')), page);
-#endif
+		auto *adapters = new QLabel(page);
 		adapters->setTextFormat(Qt::PlainText);
 		adapters->setWordWrap(true);
-		form->addRow(QStringLiteral("Видеоадаптеры"), adapters);
+		QStringList inventory;
+		for (const QByteArray &line : readReport("/proc/pci").split('\n')) {
+			const auto fields = line.simplified().split(' ');
+			if (fields.size()!=6 || fields[2]!="03") continue;
+			QString model = QStringLiteral("PCI");
+#if __has_include(<synapse/display-inventory.h>)
+			const auto ids = fields[1].split(':');
+			if (ids.size()==2) model = QString::fromUtf8(syn_display_pci_label(ids[0].toUInt(nullptr,16),ids[1].toUInt(nullptr,16)));
+#endif
+			inventory.append(QStringLiteral("%1 [%2]  %3").arg(model, QString::fromLatin1(fields[1]), QString::fromLatin1(fields[0])));
+		}
+		adapters->setText(inventory.isEmpty() ? QStringLiteral("Нет данных PCI") : inventory.join(QLatin1Char('\n')));
+		form->insertRow(0,QStringLiteral("Видеоадаптеры"),adapters);
 		auto *renderer = new QComboBox(page);
 		renderer->addItem(QStringLiteral("Системный режим (откат)"), QStringLiteral("system"));
 		const QString savedRenderer = renderSettings().value(QStringLiteral("vulkan")).toString();
@@ -3692,7 +3904,7 @@ private:
 		connect(renderer, &QComboBox::currentIndexChanged, page, [renderer]() {
 			renderSettings().setValue(QStringLiteral("vulkan"), renderer->currentData());
 		});
-		form->addRow(QStringLiteral("Разрешение"), resolution);
+
 
 		auto *fps = new QComboBox(page);
 		for (int value : {24, 30, 50, 60, 75, 90, 120, 144, 165, 240}) {
@@ -3703,7 +3915,91 @@ private:
 		const int selectedFps = fps->findData(currentFps > 0 ? static_cast<int>(currentFps) : configuredFps);
 		fps->setCurrentIndex(selectedFps < 0 ? fps->findData(30) : selectedFps);
 		fps->setToolTip(QStringLiteral("Ограничение отрисовки виртуального видеоадаптера, применяется сразу"));
-		form->addRow(QStringLiteral("Частота кадров"), fps);
+		auto *properties = new QLabel(page);
+		properties->setTextFormat(Qt::PlainText);
+		properties->setWordWrap(true);
+		auto *modes = new QFormLayout();
+		for (auto *rows : {modes,form}) {
+			rows->setRowWrapPolicy(QFormLayout::WrapLongRows);
+			rows->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+		}
+		layout->addWidget(properties);
+		layout->addLayout(modes);
+		auto *rate = new QComboBox(page);
+		auto *preview = new QPushButton(QStringLiteral("Применить режим"), page);
+		auto *feedback = new QLabel(page);
+		feedback->setWordWrap(true);
+		DisplaySession initial;
+		const bool managed = initial.read();
+		modes->addRow(QStringLiteral("Разрешение рабочего стола"), resolution);
+		if (managed) {
+			resolution->clear();
+			resolution->setEnabled(true);
+			resolution->setToolTip(QStringLiteral("Меньшие размеры масштабируются с сохранением пропорций."));
+			const QSize native(initial.width, initial.height);
+			for (QSize size : {native, QSize(1920,1080), QSize(1600,900), QSize(1366,768),
+			                   QSize(1280,800), QSize(1280,720), QSize(1024,768), QSize(960,540),
+			                   QSize(800,600), QSize(initial.logicalW, initial.logicalH)}) {
+				if (size.width()>native.width() || size.height()>native.height() || resolution->findData(size)>=0) continue;
+				resolution->addItem(QStringLiteral("%1 × %2").arg(size.width()).arg(size.height()) +
+				    (size==native ? QStringLiteral(" (родное)") : QString()),size);
+			}
+			modes->addRow(QStringLiteral("Частота монитора"), rate);
+			fps->insertItem(0,QStringLiteral("Без ограничения"),1000);
+			fps->insertItem(0,QStringLiteral("Авто (по частоте экрана)"),0);
+			fps->setToolTip(QStringLiteral("Темп отрисовки Labwc. Если частота неизвестна, Авто использует 60 FPS."));
+			feedback->setText(QStringLiteral("При уменьшении разрешения сохраняются пропорции изображения."));
+			layout->addWidget(preview);
+			layout->addWidget(feedback);
+			connect(preview,&QPushButton::clicked,page,[=]() {
+				previewDisplay(page,preview,feedback,resolution->currentData().toSize(),
+				    rate->currentData().toUInt(),fps->currentData().toUInt());
+			});
+		}
+		modes->addRow(QStringLiteral("Лимит FPS рабочего стола"),fps);
+		auto refreshInfo = [=]() {
+			DisplaySession s;
+			bool live = managed && s.read();
+			struct syn_panel_v1 panel = {};
+			panel.version = 1;
+			struct syn_gpu_info info = {};
+			int fb = ::open("/dev/fb0", O_RDONLY | O_CLOEXEC);
+			if (fb >= 0) {
+				ioctl(fb, SYN_PANEL_V1, &panel);
+				ioctl(fb, SYN_FB_GPU_INFO, &info);
+				::close(fb);
+			}
+			QString monitor = monitorName(panel.edid);
+			if (monitor.isEmpty()) monitor = QStringLiteral("модель недоступна");
+			QString driver = panel.current_hz ? QStringLiteral("i915 (eDP)") :
+			    info.name[0] ? QString::fromUtf8(info.name,strnlen(info.name,sizeof(info.name))) : QStringLiteral("synapse-vgpu");
+			QString details = QStringLiteral("Монитор — %1\nДрайвер вывода — %2").arg(monitor,driver);
+			if (info.width && info.height && info.pitch) details += QStringLiteral("\nВидеобуфер — %1 × %2, шаг строки %3 Б").arg(info.width).arg(info.height).arg(info.pitch);
+			if (live) {
+				details += QStringLiteral("\nРабочий стол — %1 × %2    Панель — %3 × %4").arg(s.logicalW).arg(s.logicalH).arg(s.width).arg(s.height);
+				if (s.actual) details += QStringLiteral("  %1 Гц").arg(s.actual);
+				if (rate->count()==0 || rate->property("maxHz").toUInt()!=s.maximum) {
+					rate->setProperty("maxHz",s.maximum);
+					rate->clear();
+					if (s.maximum==144) {
+						rate->addItem(QStringLiteral("Авто (максимум 144 Гц)"),0);
+						for (int hz : {60,144}) rate->addItem(QStringLiteral("%1 Гц").arg(hz),hz);
+					} else rate->addItem(s.actual ? QStringLiteral("%1 Гц (фиксировано)").arg(s.actual) : QStringLiteral("Недоступна"),0);
+					rate->setEnabled(s.maximum==144);
+					rate->setCurrentIndex(qMax(0,rate->findData(int(s.hz))));
+				}
+				if (!s.phase && (preview->property("token").isNull() || preview->property("token").toUInt()!=s.id)) {
+					preview->setProperty("token",s.id);
+					resolution->setCurrentIndex(resolution->findData(QSize(s.logicalW,s.logicalH)));
+					fps->setCurrentIndex(fps->findData(int(s.fps)));
+					rate->setCurrentIndex(qMax(0,rate->findData(int(s.hz))));
+				}
+			}
+			properties->setText(details);
+		};
+		refreshInfo();
+		connect(renderTimer,&QTimer::timeout,page,[=]() { if (page->isVisible()) refreshInfo(); });
+
 
 		// Заглушка до поддержки второго выхода в ядре и видеодрайверах
 		auto *mirror = new QCheckBox(QStringLiteral("Дублировать изображение на второй монитор"), page);
@@ -3722,28 +4018,31 @@ private:
 		form->addRow(QStringLiteral("Вход"), login);
 
 		layout->addLayout(form);
-		auto *apply = new QPushButton(QStringLiteral("Применить"), page);
+		auto *apply = new QPushButton(managed ? QStringLiteral("Сохранить параметры входа") : QStringLiteral("Применить"), page);
 		layout->addWidget(apply);
-		auto *status = new QLabel(canModeset ? QStringLiteral("FPS ограничивает отрисовку рабочего стола") :
+		auto *status = new QLabel(managed ? QString() : canModeset ? QStringLiteral("FPS ограничивает отрисовку рабочего стола") :
 		    QStringLiteral("Активный видеодрайвер использует фиксированный режим. FPS ограничивает отрисовку рабочего стола"), page);
 		status->setWordWrap(true);
 		layout->addWidget(status);
 		layout->addStretch();
 		connect(apply, &QPushButton::clicked, this, [=, this]() {
-			if (syscall(SYS_SYN_GA_VGPU_SET_MAX_FPS, fps->currentData().toInt()) < 0) {
+			if (!managed && syscall(SYS_SYN_GA_VGPU_SET_MAX_FPS, fps->currentData().toInt()) < 0) {
 				status->setText(QStringLiteral("Ядро не поддерживает изменение FPS: %1").arg(QString::fromLocal8Bit(strerror(errno))));
 				return;
 			}
-			if (!writeSetting(this, QStringLiteral("Display.FPS"), fps->currentData().toString()) ||
-			    (canModeset && !writeSetting(this, QStringLiteral("Display.Resolution"), resolution->currentIndex() == 0 ?
+			if ((!managed && !writeSetting(this, QStringLiteral("Display.FPS"), fps->currentData().toString())) ||
+			    (!managed && canModeset && !writeSetting(this, QStringLiteral("Display.Resolution"), resolution->currentIndex() == 0 ?
 			        QStringLiteral("auto") : resolution->currentText())) ||
 			    !writeSetting(this, QStringLiteral("Desktop.Enabled"), desktopEnabled->isChecked() ? QStringLiteral("1") : QStringLiteral("0")) ||
 			    !writeSetting(this, QStringLiteral("Desktop.LoginManager"), login->isChecked() ? QStringLiteral("1") : QStringLiteral("0"))) {
 				return;
 			}
-			status->setText(QStringLiteral("Параметры экрана сохранены, установлено %1 FPS").arg(fps->currentData().toInt()));
+			status->setText(managed ? QStringLiteral("Параметры входа сохранены.") : QStringLiteral("Параметры экрана сохранены, установлено %1 FPS").arg(fps->currentData().toInt()));
 		});
-		tabs->addTab(page, QStringLiteral("Экран и графика"));
+		auto *scroll = new QScrollArea(tabs);
+		scroll->setWidgetResizable(true);
+		scroll->setWidget(page);
+		tabs->addTab(scroll, QStringLiteral("Экран и графика"));
 	}
 
 	// Добавить имя компьютера и язык системы
@@ -4600,6 +4899,7 @@ private:
     void buildSoundPage(QWidget *page) {
         auto *form = new QFormLayout(page);
         addHdaOutputs(page, form);
+        addRecordingInputs(page, form);
         auto *device = new QComboBox(page);
         auto *gain = new QSlider(Qt::Horizontal, page);
         gain->setRange(0, 100);
@@ -4650,20 +4950,26 @@ private:
         }
         // PulseAudio управляет системными выходами на настольных сборках с запущенным сервером
         auto pulse = [](const QStringList &args, QByteArray *output) {
+            QTemporaryFile result;
+            if (output && !result.open()) return false;
             QProcess cmd;
+            if (output) cmd.setStandardOutputFile(result.fileName());
             auto env = QProcessEnvironment::systemEnvironment();
             env.insert("LC_ALL", "C");
             cmd.setProcessEnvironment(env);
             cmd.start(QFileInfo::exists("/usr/bin/pactl") ? "/usr/bin/pactl" : "/bin/pactl", args);
             if (!cmd.waitForFinished(1200) || cmd.exitCode() || cmd.exitStatus() != QProcess::NormalExit) return false;
-            if (output) *output = cmd.readAllStandardOutput().trimmed();
+            if (output) *output = result.readAll().trimmed();
             return true;
+        };
+        auto outputTitle = [](const QByteArray &id) {
+            return id == "vault" ? QStringLiteral("Наушники XiiSound Vault USB") : QString::fromUtf8(id);
         };
         QByteArray sinks, selected;
         if (pulse({"list", "short", "sinks"}, &sinks) && pulse({"get-default-sink"}, &selected)) {
             for (const auto &row : sinks.split('\n')) {
                 const auto fields = row.split('\t');
-                if (fields.size() >= 2) device->addItem(QString::fromUtf8(fields[1]), fields[1]);
+                if (fields.size() >= 2) device->addItem(outputTitle(fields[1]), fields[1]);
             }
             device->setCurrentIndex(qMax(0, device->findData(selected)));
         }
@@ -4724,6 +5030,47 @@ private:
             gain->setEnabled(ok); mute->setEnabled(ok); apply->setEnabled(ok);
             status->setText(ok ? QString() : QStringLiteral("Нет доступного выхода PulseAudio"));
         };
+        // Не сбрасывать выбор, пока пользователь не нажал «Применить».
+        connect(device, &QComboBox::activated, page, [device] {
+            device->setProperty("pendingSink", device->currentData());
+        });
+        auto *scan = new QTimer(page);
+        connect(scan, &QTimer::timeout, page, [=] {
+            if (!page->isVisible() || device->view()->isVisible()) return;
+            scan->stop();
+            audioCommand(page, {"list", "short", "sinks"}, [=](bool ok, const QByteArray &list) {
+                scan->start(2000);
+                if (!ok || device->view()->isVisible()) return;
+                const auto active = device->currentData();
+                QList<QByteArray> ids;
+                for (const auto &line : list.split('\n')) {
+                    const auto id = line.split('\t').value(1);
+                    if (!id.isEmpty()) ids.append(id);
+                }
+                bool changed = ids.size() != device->count();
+                for (int i = 0; !changed && i < ids.size(); ++i)
+                    changed = ids[i] != device->itemData(i).toByteArray();
+                if (!changed) return;
+                if (!ids.contains(device->property("pendingSink").toByteArray()))
+                    device->setProperty("pendingSink", QVariant());
+                {
+                    QSignalBlocker pause(device);
+                    device->clear();
+                    for (const auto &id : ids) device->addItem(outputTitle(id), id);
+                    device->setCurrentIndex(qMax(0, device->findData(active)));
+                }
+                refresh();
+                // После регистрации нового выхода сервер может восстановить предпочтение.
+                QTimer::singleShot(600, page, [=] {
+                    audioCommand(page, {"get-default-sink"}, [=](bool ready, const QByteArray &id) {
+                        if (!ready || device->view()->isVisible() || device->property("pendingSink").isValid()) return;
+                        const int index = device->findData(id);
+                        if (index >= 0) device->setCurrentIndex(index);
+                    });
+                });
+            });
+        });
+        scan->start(2000);
         connect(device, &QComboBox::currentIndexChanged, page, refresh);
         refresh();
         connect(apply, &QPushButton::clicked, page, [=]() {
@@ -4731,6 +5078,10 @@ private:
             bool ok = pulse({"set-sink-volume", sink, QString::number(gain->value()) + "%"}, nullptr) &&
                       pulse({"set-sink-mute", sink, mute->isChecked() ? "1" : "0"}, nullptr) &&
                       pulse({"set-default-sink", sink}, nullptr);
+            if (ok) {
+                QSettings("SynapseOS", "Desktop").setValue("playback/sink", sink);
+                device->setProperty("pendingSink", QVariant());
+            }
             refresh();
             status->setText(ok ? QStringLiteral("Параметры звука применены") : QStringLiteral("Ошибка управления PulseAudio"));
         });
@@ -4994,6 +5345,11 @@ int main(int argc, char **argv) {
 	bool persistent = menuFd >= 0;
 	if (serviceMode && !persistent) {
 		return 1;
+	}
+	if (serviceMode) {
+		watchUsbAudio(&application, "/dev/usbmic0", "hollyland", false, 2);
+		watchUsbAudio(&application, "/dev/usbmic1", "vault_mic", false, 1);
+		watchUsbAudio(&application, "/dev/usbphones0", "vault", true, 2);
 	}
 	application.setQuitOnLastWindowClosed(!persistent);
 	const auto paletteReady = startupMicros(timing);
