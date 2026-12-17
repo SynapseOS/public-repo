@@ -5,7 +5,7 @@
 // Настройка аккаунтов, терминалов, сети и запуск служб
 // Подсистема: init
 // Первое изменение в истории Git: 09.10.2026
-// Последнее изменение: 14.12.2026
+// Последнее изменение: 17.12.2026
 // Доступ: общедоступный
 
 #define _GNU_SOURCE
@@ -24,6 +24,7 @@
 #include <sys/utsname.h>
 #include <sys/syscall.h>
 #include <sys/ioctl.h>
+#include <net/if.h>
 #include <termios.h>
 #include <glob.h>
 #include <sys/stat.h>
@@ -1078,6 +1079,33 @@ static void start_system_bus(void) {
             address.sun_path, strerror(error));
 }
 
+// Проверяем готовность IPv4 в дочернем процессе, без запросов к зеркалам.
+static bool setup_network_ready(void) {
+    int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) {
+        return false;
+    }
+    bool ready = false;
+    for (int i = 1; i <= 32; ++i) {
+        struct ifreq req = {0};
+        req.ifr_ifindex = i;
+        if (ioctl(fd, SIOCGIFNAME, &req) != 0 ||
+            ioctl(fd, SIOCGIFFLAGS, &req) != 0 ||
+            (req.ifr_flags & (IFF_UP | IFF_RUNNING | IFF_LOOPBACK)) != (IFF_UP | IFF_RUNNING) ||
+            ioctl(fd, SIOCGIFADDR, &req) != 0) {
+            continue;
+        }
+        struct sockaddr_in addr;
+        memcpy(&addr, &req.ifr_addr, sizeof(addr));
+        if (addr.sin_family == AF_INET && addr.sin_addr.s_addr != INADDR_ANY) {
+            ready = true;
+            break;
+        }
+    }
+    close(fd);
+    return ready;
+}
+
 static void spawn_setup_check(const syn_cfg_t *cfg) {
     if (!cfg->setup_check_updates || access("/bin/setup", X_OK)) {
         return;
@@ -1096,7 +1124,13 @@ static void spawn_setup_check(const syn_cfg_t *cfg) {
         }
     }
     service_log_start("setup-updates", 1);
-    sleep(15); // Даём сетевой настройке завершиться независимо от этой задачи
+    for (unsigned attempt = 0; !setup_network_ready(); ++attempt) {
+        if (attempt == 40) {
+            fprintf(stderr, "setup-updates: no active IPv4 interface after 600 seconds\n");
+            _exit(1);
+        }
+        sleep(15);
+    }
     if (cfg->desktop_enabled) {
         execl("/bin/setup", "setup", "check", (char *)NULL);
     } else {
@@ -2110,6 +2144,10 @@ static int run_first_boot_setup(void) {
 }
 
 static void apply_boot_session(syn_cfg_t *config) {
+#ifdef SYN_I915_TEST_INIT
+    // В обоих профилях NX входом управляет менеджер сеанса
+    config->desktop_login_manager = 1;
+#endif
     // Выбор сессии в Limine действует на эту загрузку и не меняет settings.ini
     if (config->display_fps > 0 && syscall(104100L, (unsigned long)config->display_fps) != 0) {
         perror("[init] display FPS");
@@ -2219,6 +2257,80 @@ static unsigned usb_module_bit(const char *file) {
     return 0;
 }
 
+#ifdef SYN_I915_TEST_INIT
+// Включить новую сборку USB Wi-Fi с отдельной персистентной отметкой загрузки.
+static bool nx_wifi_usb_pnp(void) {
+    FILE *file = fopen("/proc/cmdline", "r");
+    if (!file) {
+        return false;
+    }
+    char *line = NULL;
+    size_t capacity = 0;
+    bool enabled = false;
+    if (getline(&line, &capacity, file) >= 0) {
+        char *save;
+        for (char *arg = strtok_r(line, " \t\r\n", &save); arg;
+                arg = strtok_r(NULL, " \t\r\n", &save)) {
+            if (!strcmp(arg, "nx_wifi_usb_pnp") || !strcmp(arg, "nx_desktop")) {
+                enabled = true;
+                break;
+            }
+        }
+    }
+    free(line);
+    fclose(file);
+    return enabled;
+}
+
+static void load_test_usb_wifi(void) {
+    const unsigned bit = 1u << USB_WIFI;
+    if (usb_loaded & bit) {
+        return;
+    }
+    int fd = open("/synapse/nx-0104/wifi-usb.guard", O_RDWR | O_CLOEXEC | O_NOFOLLOW);
+    char marker[2];
+    if (fd < 0 || pread(fd, marker, sizeof(marker), 0) != sizeof(marker) ||
+            memcmp(marker, "/s", sizeof(marker)) != 0) {
+        report_necromant("F module test wifi-usb.skm quarantined or guard unavailable");
+        if (fd >= 0) {
+            close(fd);
+        }
+        return;
+    }
+    if (pwrite(fd, "#!", 2, 0) != 2 || fsync(fd) != 0) {
+        report_necromant("F module test wifi-usb.skm guard write failed");
+        close(fd);
+        return;
+    }
+    // Классовый драйвер остаётся зарегистрированным между отключением и повторным подключением.
+    pid_t pid = fork();
+    if (pid == 0) {
+        execl("/bin/insmod", "insmod", "/boot/nx-i915/wifi-usb.skm", (char *)NULL);
+        perror("[init] insmod wifi-usb");
+        _exit(1);
+    }
+    int status = -1;
+    pid_t result = -1;
+    if (pid > 0) {
+        do {
+            result = waitpid(pid, &status, 0);
+        } while (result < 0 && errno == EINTR);
+    }
+    if (pid < 0 || (result == pid && WIFEXITED(status))) {
+        if (pwrite(fd, "/s", 2, 0) != 2 || fsync(fd) != 0) {
+            report_necromant("F module test wifi-usb.skm guard restore failed");
+        }
+    }
+    close(fd);
+    if (pid > 0 && result == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+        usb_loaded |= bit;
+        puts("[init] test wifi-usb class registered");
+    } else {
+        report_necromant("F module test wifi-usb.skm failed");
+    }
+}
+#endif
+
 // Тот же отдельный параметр загрузки резервирует Intel GPU в его нативном драйвере.
 static bool i915_reserves_gpu(void) {
     FILE *cmdline = fopen("/proc/cmdline", "r");
@@ -2252,6 +2364,12 @@ static void load_kernel_modules(bool boot, unsigned added) {
         usb_monitor = usb_snapshot(&usb_present);
         added = usb_present;
     }
+#ifdef SYN_I915_TEST_INIT
+    bool test_wifi = nx_wifi_usb_pnp();
+    if (test_wifi && (added & (1u << USB_WIFI))) {
+        load_test_usb_wifi();
+    }
+#endif
     bool reserved_gpu = boot && i915_reserves_gpu();
     glob_t files = {0};
     if (!glob("/etc/modules-load.d/*.conf", 0, NULL, &files)) {
@@ -2293,6 +2411,11 @@ static void load_kernel_modules(bool boot, unsigned added) {
                     }
                     *end = 0;
 
+#ifdef SYN_I915_TEST_INIT
+                    if (test_wifi && !strcmp(name, "wifi-usb.skm")) {
+                        continue; // Используется собственная отметка проверяемого модуля.
+                    }
+#endif
                     char report[96];
                     snprintf(report, sizeof(report), "F module %.68s quarantined", name);
                     report_necromant(report);
@@ -2315,6 +2438,11 @@ static void load_kernel_modules(bool boot, unsigned added) {
                 }
 
                 unsigned bit = usb_module_bit(path + 17);
+#ifdef SYN_I915_TEST_INIT
+                if (test_wifi && bit == (1u << USB_WIFI)) {
+                    continue;
+                }
+#endif
                 if ((!bit && !boot) || (bit && usb_monitor && (!(added & bit) || (usb_loaded & bit)))) {
                     continue;
                 }
@@ -2418,6 +2546,11 @@ static void update_usb_modules(void) {
     if (!usb_monitor || !usb_snapshot(&present)) return;
     unsigned added = present & ~usb_present & ~usb_loaded;
     unsigned removed = ~present & usb_loaded;
+#ifdef SYN_I915_TEST_INIT
+    if ((removed & (1u << USB_WIFI)) && nx_wifi_usb_pnp()) {
+        removed &= ~(1u << USB_WIFI);
+    }
+#endif
     usb_present = present;
     for (unsigned i = 0; i < USB_MODULE_COUNT; i++) {
         if (!(removed & (1u << i))) continue;

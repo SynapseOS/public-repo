@@ -5,7 +5,7 @@
     Описание: Сброс, сведения, сканирование LE и BR/EDR, включение приёма
     Подсистема: пользовательские программы, Bluetooth
     Первое изменение: 23.11.2026
-    Последнее изменение: 14.12.2026
+    Последнее изменение: 17.12.2026
     Доступ: общедоступный
 */
 
@@ -393,14 +393,8 @@ static int cmd_up(int fd, const char *name, int speaker, bool discoverable) {
 // Выключить прослушивание
 static int cmd_down(int fd) {
     struct event ev;
-    bool classic_scan;
-    if (scan_capabilities(fd, &ev, &classic_scan)) {
-        return ev.unsupported ? -EOPNOTSUPP : -1;
-    }
-    if (!classic_scan) {
-        errno = EOPNOTSUPP;
-        return -EOPNOTSUPP;
-    }
+    // Для отключения сканирования нужен ответ самой команды Write Scan Enable.
+    // Отказ Read Local Supported Features не определяет поддержку этой команды.
     const uint8_t disable[] = {0};
     if (command(fd, HCI_WRITE_SCAN_ENABLE, disable, 1, &ev)) {
         return ev.unsupported ? -EOPNOTSUPP : -1;

@@ -4,7 +4,7 @@
 // Описание: Проверить пароль и передать графический ввод сеансу пользователя
 // Подсистема: графический сеанс
 // Первое изменение: 30.10.2026
-// Последнее изменение: 13.12.2026
+// Последнее изменение: 17.12.2026
 // Доступ: общедоступный
 
 #define _GNU_SOURCE
@@ -261,6 +261,7 @@ static const char *session_account_hash(const char *name, struct session_account
     return hash;
 }
 
+#ifdef SYN_I915_TEST_INIT
 // Разрешить вход aren один раз при выборе аппаратного теста в загрузчике
 static bool test_login_requested(void) {
     FILE *file = fopen("/proc/cmdline", "r");
@@ -284,6 +285,8 @@ static bool test_login_requested(void) {
     fclose(file);
     return test && login;
 }
+
+#endif
 
 // Сверить пароль при интерактивном входе
 static bool authenticate(const struct login_request *request, struct session_account *account) {
@@ -348,6 +351,19 @@ static bool prepare_x11_socket_directory(void) {
 
 // Разрешить HDA только владельцу активного сеанса и вернуть root при выходе
 static void set_native_audio_owner(uid_t uid, gid_t gid) {
+    // Проверяем тип и номер каждого узла до выдачи прав активному сеансу.
+    static const struct { const char *path; unsigned device; } usb[] = {
+        {"/dev/usbmic0", 19}, {"/dev/usbmic1", 35}, {"/dev/usbphones0", 51}
+    };
+    for (size_t i = 0; i < sizeof(usb) / sizeof(usb[0]); ++i) {
+        struct stat st;
+        const char *path = usb[i].path;
+        if (lstat(path, &st) == 0 && S_ISCHR(st.st_mode) &&
+            major(st.st_rdev) == 14 && minor(st.st_rdev) == usb[i].device) {
+            if (chmod(path, 0600) != 0 || chown(path, uid, gid) != 0)
+                fprintf(stderr, "synapse-session-manager: %s: %s\n", path, strerror(errno));
+        }
+    }
     for (unsigned index = 0; index < 64; ++index) {
         char path[32];
         snprintf(path, sizeof(path), "/dev/audio%u", index);
@@ -411,7 +427,10 @@ static bool process_has_parent(pid_t process, pid_t parent) {
 
 // Завершить усыновлённых потомков вышедшего сеанса, включая процессы с новым setsid
 static bool clear_session_children(void) {
-    for (unsigned attempt = 0; attempt < 12; attempt++) {
+    for (unsigned attempt = 0; attempt <= 50; attempt++) {
+        while (waitpid(-1, NULL, WNOHANG) > 0) {
+        }
+        // После последнего сигнала нужен отдельный проход для проверки результата.
         DIR *directory = opendir("/proc");
         if (directory == NULL) {
             return false;
@@ -433,7 +452,13 @@ static bool clear_session_children(void) {
             }
 
             remaining++;
-            kill(process, attempt < 2 ? SIGTERM : SIGKILL);
+            if (attempt < 50) {
+                if (kill(process, attempt < 5 ? SIGTERM : SIGKILL) < 0 && errno != ESRCH) {
+                    perror("synapse-session-manager: signal child");
+                }
+            } else {
+                fprintf(stderr, "synapse-session-manager: remaining child pid=%ld\n", number);
+            }
         }
 
         closedir(directory);
@@ -546,15 +571,20 @@ int main(void) {
     }
 
     const char *error_text = "";
+#ifdef SYN_I915_TEST_INIT
     bool first_test_login = test_login_requested();
+#endif
     while (!stopping) {
         struct session_account account = {0};
+#ifdef SYN_I915_TEST_INIT
         bool automatic = first_test_login && session_account_hash("aren", &account) != NULL &&
                          account.uid != 0 && account.gid != 0 && strcmp(account.name, "aren") == 0;
         first_test_login = false;
         if (automatic) {
             fputs("synapse-session-manager: test login aren\n", stderr);
-        } else {
+        } else
+#endif
+        {
             struct login_request request = {0};
             if (!show_greeter(&request, error_text)) {
                 clear_secret(&request, sizeof(request));
