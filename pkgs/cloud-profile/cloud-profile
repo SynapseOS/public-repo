@@ -1,0 +1,28 @@
+#!/bin/bash
+# cloud-profile: интерактивная установка серверных компонентов через setup
+# Автор: Елчинян Арен Артурович, SynapseOS Cloud, 17.12.2026, общедоступный
+set -eu
+role=${1:-}
+if [[ -z "$role" ]];then
+    select role in minimal web database files vpn monitoring panel;do
+        [[ -n "$role" ]] && break
+    done
+fi
+case "$role" in
+    minimal) packages=() ;;
+    web) packages=(caddy) ;;
+    database) packages=(postgresql) ;;
+    files) packages=(restic) ;;
+    vpn) packages=(wireguard) ;;
+    monitoring) packages=(prometheus synapse-exporter alertmanager) ;;
+    panel) packages=(webpanel) ;;
+    *) echo "cloud-profile {minimal|web|database|files|vpn|monitoring|panel} [--apply]" >&2;exit 2 ;;
+esac
+printf 'Профиль %s\n' "$role"
+printf 'Пакеты %s\n' "${packages[*]:-базовая система}"
+echo 'Установка не настраивает права, сетевые порты или автозапуск служб.'
+if [[ ${2:-} == --apply ]] && ((${#packages[@]}));then
+    for package in "${packages[@]}";do /bin/setup install "$package";done
+else
+    echo "Для установки выполните cloud-profile $role --apply"
+fi

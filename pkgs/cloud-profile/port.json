@@ -1,0 +1,7 @@
+{
+  "name": "cloud-profile",
+  "version": "1.0.0-r0",
+  "description": "Optional server role selection for SynapseOS Cloud",
+  "build_system": "recipe",
+  "status": "experimental"
+}
