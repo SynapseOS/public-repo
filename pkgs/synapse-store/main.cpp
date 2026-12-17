@@ -6,7 +6,7 @@
     Описание: Каталог программ SynapseOS и Flatpak с явным состоянием Debian
     Подсистема: графические программы
     Первое изменение: 01.11.2026
-    Последнее изменение: 24.11.2026
+    Последнее изменение: 17.12.2026
     Доступ: общедоступный
 */
 
@@ -32,7 +32,7 @@
 #include <QMainWindow>
 #include <QMessageBox>
 #include <QPalette>
-#include <QPlainTextEdit>
+#include <QTextEdit>
 #include <QProcess>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -259,7 +259,7 @@ static void applyDesktopTheme() {
     const int padding = preferences.value(QStringLiteral("appearance/padding"), 6).toInt();
     qApp->setStyleSheet(QStringLiteral(
         "QMainWindow, QDialog { background-color: %1; color: %4; }"
-        "QLineEdit, QListWidget, QComboBox, QPlainTextEdit, QTableWidget { background-color: %2; color: %4;"
+        "QLineEdit, QListWidget, QComboBox, QTextEdit, QTableWidget { background-color: %2; color: %4;"
         " border: 1px solid %3; border-radius: %6px; padding: %7px;"
         " selection-background-color: %5; selection-color: white; }"
         "QLineEdit:focus, QComboBox:focus { border-color: %5; }"
@@ -287,6 +287,25 @@ static void applyDesktopTheme() {
         .arg(background.name(), base.name(), surface.name(), foreground.name(), accent.name())
         .arg(radius).arg(padding));
 }
+
+// Текст пакетного менеджера всегда вставляется буквально, включая разметку.
+class StoreLog final : public QTextEdit {
+public:
+    explicit StoreLog(QWidget *parent) : QTextEdit(parent) {
+        setAcceptRichText(false);
+    }
+
+    void appendPlainText(const QString &line) {
+        QTextCursor cursor(document());
+        cursor.movePosition(QTextCursor::End);
+        if (!document()->isEmpty()) {
+            cursor.insertBlock();
+        }
+        cursor.insertText(line);
+        setTextCursor(cursor);
+        ensureCursorVisible();
+    }
+};
 
 class StoreWindow final : public QMainWindow {
   public:
@@ -410,7 +429,7 @@ class StoreWindow final : public QMainWindow {
         actions->addWidget(install_);
         catalogLayout->addLayout(actions);
 
-        log_ = new QPlainTextEdit(catalogPage);
+        log_ = new StoreLog(catalogPage);
         log_->setReadOnly(true);
         log_->document()->setMaximumBlockCount(500);
         log_->setMaximumHeight(120);
@@ -440,6 +459,42 @@ class StoreWindow final : public QMainWindow {
         sourceLayout->addWidget(showSynapse_);
         sourceLayout->addWidget(showFlathub_);
         sourceLayout->addWidget(showDebian_);
+        auto *suggested = new QPushButton(QStringLiteral("Приложения редакции…"), sources);
+        sourceLayout->addWidget(suggested);
+        connect(suggested, &QPushButton::clicked, this, [this] {
+            if (installing_ || plusRunning_ || catalogUpdating_ || !showFlathub_->isChecked()) return;
+            if (!QFileInfo(QStringLiteral("/bin/flatpak")).isExecutable()) {
+                QMessageBox::information(this, QStringLiteral("Flathub"), QStringLiteral("Сначала установите Flatpak"));
+                return;
+            }
+            QStringList titles, ids;
+            auto add = [&](const char *name, const char *id) {
+                titles << QString::fromUtf8(name);
+                ids << QString::fromLatin1(id);
+            };
+            add("Firefox", "org.mozilla.firefox");
+            add("Kate", "org.kde.kate");
+            add("Okular", "org.kde.okular");
+            add("LibreOffice", "org.libreoffice.LibreOffice");
+            add("Ark", "org.kde.ark");
+            add("Gwenview", "org.kde.gwenview");
+            QFile edition(QStringLiteral("/etc/synapse-edition"));
+            if (edition.open(QIODevice::ReadOnly) && edition.readLine().trimmed() == "extended") {
+                add("Audacity", "org.audacityteam.Audacity");
+                add("GIMP", "org.gimp.GIMP");
+                add("Inkscape", "org.inkscape.Inkscape");
+                add("Blender", "org.blender.Blender");
+            }
+            bool accepted = false;
+            const auto title = QInputDialog::getItem(this, QStringLiteral("Приложения редакции"),
+                QStringLiteral("Установить из Flathub"), titles, 0, false, &accepted);
+            if (!accepted || installing_ || plusRunning_ || catalogUpdating_) return;
+            const int index = titles.indexOf(title);
+            if (index < 0) return;
+            const QString id = ids.at(index);
+            changePackage({Source::Flathub, id, title, QStringLiteral("stable"), {}, false, true,
+                           id, QStringLiteral("flathub")}, false);
+        });
         settingsLayout->addWidget(sources);
 
         auto *behavior = new QGroupBox(QStringLiteral("Каталог и отображение"), settingsPage);
@@ -1405,7 +1460,10 @@ class StoreWindow final : public QMainWindow {
             return;
         }
 
-        const Package package = packages_[visible_[row]];
+        changePackage(packages_[visible_[row]], remove);
+    }
+
+    void changePackage(Package package, bool remove) {
         const bool update = canUpdate(package);
         if ((!remove && package.installed && !update) || (remove && !package.installed)) {
             return;
@@ -1670,7 +1728,7 @@ class StoreWindow final : public QMainWindow {
     QPushButton *install_ = nullptr;
     QPushButton *remove_ = nullptr;
     QTimer *debianSearchTimer_ = nullptr;
-    QPlainTextEdit *log_ = nullptr;
+    StoreLog *log_ = nullptr;
     QCheckBox *showSynapse_ = nullptr;
     QCheckBox *showFlathub_ = nullptr;
     QCheckBox *showDebian_ = nullptr;

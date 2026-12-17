@@ -134,3 +134,4 @@ $(BUILD_ROOT)/synapse-recorder/.built: $(BUILD_ROOT)/zlib/.built
 
 $(BUILD_ROOT)/synapse-modules/.built: $(BUILD_ROOT)/qt6-base/.built $(BUILD_ROOT)/qt6-wayland/.built
 $(BUILD_ROOT)/synapse-devices/.built: $(BUILD_ROOT)/synapse-modules/.built
+$(BUILD_ROOT)/backup-qt/.built: $(BUILD_ROOT)/qt6-wayland/.built $(ROOT)/pkgs/qt6-base/launch.c $(ROOT)/build/cxx-shared.sh
