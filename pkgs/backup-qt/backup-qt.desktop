@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Synapse Backup
+Name[ru]=Резервные копии
+Exec=/bin/backup-qt
+Icon=drive-harddisk
+Categories=System;Utility;

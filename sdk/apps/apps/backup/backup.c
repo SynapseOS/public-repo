@@ -5,7 +5,7 @@
 // Создание и проверка архивов перед сохранением или восстановлением
 // Подсистема: установка и начальная настройка системы
 // Первое изменение в истории Git: 11.10.2026
-// Последнее изменение: 14.10.2026
+// Последнее изменение: 17.12.2026
 // Доступ: общедоступный
 
 // Проверяем архив перед сохранением и извлечением
@@ -289,14 +289,17 @@ static void preflight(const char *path, dev_t device, unsigned depth) {
     closedir(d);
 }
 static void help(void) {
+    puts("backup -t | job list | job save NAME HH:MM|off DEST PATH... | job run NAME | job due");
     puts("backup create ARCHIVE [--root DIR] [--include-boot] [PATH ...]\n"
          "backup list ARCHIVE | backup test ARCHIVE\n"
          "backup restore ARCHIVE EMPTY-DIRECTORY\n"
          "Defaults: etc var/lib/setup root var/www. Uncompressed tar; no "
          "links/devices.");
 }
+int backup_jobs(int argc, char **argv);
 int main(int argc, char **argv) {
     atexit(cleanup);
+    if (argc > 1 && (!strcmp(argv[1], "job") || !strcmp(argv[1], "-t"))) return backup_jobs(argc, argv);
     if (argc < 2 || !strcmp(argv[1], "-h") || !strcmp(argv[1], "--help")) {
         help();
         return argc < 2 ? 1 : 0;

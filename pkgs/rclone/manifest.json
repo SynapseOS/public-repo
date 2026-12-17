@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "name": "rclone",
+  "version": "1.76.1-r0",
+  "description": "Remote storage transport for backups",
+  "kind": "application",
+  "arch": "x86_64",
+  "abi": "synapse-x86_64-v1",
+  "depends": [],
+  "conflicts": [],
+  "files": []
+}

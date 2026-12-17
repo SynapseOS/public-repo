@@ -1,0 +1,7 @@
+{
+  "name": "backup-qt",
+  "version": "1.0.0-r0",
+  "description": "Synapse Backup graphical job manager",
+  "build_system": "recipe",
+  "status": "experimental"
+}

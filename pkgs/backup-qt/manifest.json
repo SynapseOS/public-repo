@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "name": "backup-qt",
+  "version": "1.0.0-r0",
+  "description": "Synapse Backup graphical job manager",
+  "kind": "application",
+  "arch": "x86_64",
+  "abi": "synapse-x86_64-v1",
+  "depends": [
+    "qt6-base",
+    "qt6-wayland"
+  ],
+  "conflicts": [],
+  "files": []
+}
