@@ -291,7 +291,6 @@
     }
   ],
   "excluded_packages": [
-    "amd-gpu",
     "audio-hda",
     "usb-rndis",
     "vbox-guest-agent"
