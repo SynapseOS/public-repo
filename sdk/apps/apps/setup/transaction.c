@@ -5,7 +5,7 @@
 // Журналирование изменений файлов и подготовка загрузочных записей
 // Подсистема: пакетный менеджер setup
 // Первое изменение в истории Git: 11.10.2026
-// Последнее изменение: 03.12.2026
+// Последнее изменение: 18.12.2026
 // Доступ: общедоступный
 
 #include "setup.h"
@@ -1513,8 +1513,14 @@ void transact(void) {
             struct file *f = p->files + k;
             required += f->size;
             int owner = old_owner(f->path);
+            struct package *file_previous = previous;
             if (owner >= 0 && strcmp(installed[owner]->name, p->name)) {
-                fail("file %s belongs to %s", f->path, installed[owner]->name);
+                struct package *replacement = new_package(installed[owner]->name);
+                // Передать путь только при обновлении прежнего владельца без этого файла
+                if (replacement == NULL || replacement->installed || find_file(replacement, f->path) != NULL) {
+                    fail("file %s belongs to %s", f->path, installed[owner]->name);
+                }
+                file_previous = installed[owner];
             }
 
             for (int a = 0; a < i; a++) {
@@ -1572,8 +1578,8 @@ void transact(void) {
                     }
                 }
             }
-            if (f->config && exists && (previous || owner < 0)) {
-                struct file *oldfile = previous ? find_file(previous, f->path) : NULL;
+            if (f->config && exists && (file_previous || owner < 0)) {
+                struct file *oldfile = file_previous ? find_file(file_previous, f->path) : NULL;
                 char h[65];
                 sha_file(full, h);
                 if (!oldfile || strcmp(h, oldfile->hash)) {
