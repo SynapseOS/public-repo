@@ -3,15 +3,22 @@
 // Проверка сообщений с ограниченным числом токенов
 // Подсистема: пользовательские системные утилиты
 // Создан: 11.10.2026
-// Последнее изменение: 28.10.2026
+// Последнее изменение: 21.12.2026
 // Доступ: общедоступный
 
 // JSON-парсер хранит смещения токенов, чтобы передавать QMP id без преобразования
 #include "json.h"
+#ifdef SYN_NATIVE_CONSOLE
+#include <synlibc.h>
+static int isdigit(int value) {
+    return value >= '0' && value <= '9';
+}
+#else
 #include <ctype.h>
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#endif
 
 static void whitespace(struct json *j) {
 	while (j->pos < j->len && strchr(" \r\n\t", j->text[j->pos])) {
@@ -391,7 +398,22 @@ int json_integer(const struct json *j, int n, int64_t *out) {
 	}
 
 	size_t len = j->t[n].end - j->t[n].start;
-	char buf[32], *end;
+#ifdef SYN_NATIVE_CONSOLE
+    const char *text = j->text + j->t[n].start;
+    bool neg = text[0] == '-';
+    uint64_t limit = ((uint64_t)1 << 63) - !neg;
+    uint64_t v = 0;
+    for (size_t i = neg; i < len; ++i) {
+        unsigned digit = (unsigned)(text[i] - '0');
+        if (digit > 9 || v > (limit - digit) / 10) {
+            return -1;
+        }
+        v = 10 * v + digit;
+    }
+    *out = (int64_t)(neg ? 0 - v : v);
+    return 0;
+#else
+    char buf[32], *end;
 
 	if (len >= sizeof(buf)) {
 		return -1;
@@ -408,6 +430,7 @@ int json_integer(const struct json *j, int n, int64_t *out) {
 
 	*out = num;
 	return 0;
+#endif
 }
 
 int json_boolean(const struct json *j, int n, int *out) {

@@ -1,17 +1,23 @@
 // cloud-init.c: Начальная настройка облачной системы
 // Автор: Елчинян Арен Артурович, 2026
-// Архитектура: x86_64, ABI: Linux (ELF64)
+// Архитектура: x86_64, ABI: SynAPI или Linux (ELF64)
 //
 // Ограниченный набор cloud-config и получение метаданных OpenStack
 // Подсистема: установка и начальная настройка системы
 // Первое изменение в истории Git: 11.10.2026
-// Последнее изменение: 25.11.2026
+// Последнее изменение: 21.12.2026
 // Доступ: общедоступный
 
 // Поддерживается ограниченный набор cloud-config для OpenStack:
 // hostname, ssh_authorized_keys, root/password, users(root),
 // write_files (path/content/permissions/owner/encoding b64),
 // runcmd (строки через sh -c и списки аргументов)
+#ifdef SYN_NATIVE_CONSOLE
+#include <synlibc.h>
+static int isspace(unsigned char c) {
+    return c == ' ' || (c >= '\t' && c <= '\r');
+}
+#else
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -33,6 +39,110 @@
 #include <sys/wait.h>
 #include "../qemu-ga/json.h"
 #include "../common/service_log.h"
+#endif
+static char hostname[256], instance[256];
+static int simple(const char *s) {
+    if (!*s) {
+        return 0;
+    }
+    for (; *s; ++s) {
+        if (strchr("\r\n[]=;", *s)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+static char *trim(char *s) {
+    while (isspace((unsigned char)*s)) {
+        s++;
+    }
+
+    size_t n = strlen(s);
+    while (n && isspace((unsigned char)s[n - 1])) {
+        s[--n] = 0;
+    }
+    if (n >= 2 &&
+        ((s[0] == '"' && s[n - 1] == '"') || (s[0] == '\'' && s[n - 1] == '\''))) {
+        s[n - 1] = 0;
+        s++;
+    }
+    return s;
+}
+static int parse_nocloud_metadata(char *data) {
+    while (data && *data) {
+        char *line = data;
+        data = strchr(line, '\n');
+        if (data) {
+            *data++ = 0;
+        }
+        char *key = trim(line);
+        char *colon = strchr(key, ':');
+
+        if (colon == NULL || *key == '#') {
+            continue;
+        }
+
+        *colon = 0;
+        char *value = trim(colon + 1);
+
+        if (!strcmp(key, "instance-id") && simple(value) && strlen(value) < sizeof(instance)) {
+            strcpy(instance, value);
+        } else if ((!strcmp(key, "local-hostname") || !strcmp(key, "hostname")) &&
+                   simple(value) && strlen(value) < sizeof(hostname)) {
+            strcpy(hostname, value);
+        }
+    }
+
+    return simple(instance) ? 0 : -1;
+}
+
+#ifdef SYN_NATIVE_CONSOLE
+// Нативный профиль принимает только локальные метаданные NoCloud.
+// Не исполняем user-data и не перезаписываем настройки установленной системы.
+int main(void) {
+    static char data[16385];
+    int fd = syn_vfs_open("/etc/cloud/seed/nocloud/meta-data", O_RDONLY | O_NOFOLLOW, 0);
+    if (fd < 0) {
+        return 1;
+    }
+    size_t used = 0;
+    while (used < sizeof(data)) {
+        ssize_t n = syn_vfs_read(fd, data + used, sizeof(data) - used);
+        if (n < 0) {
+            syn_vfs_close(fd);
+            return 1;
+        }
+        if (!n) {
+            break;
+        }
+        used += n;
+    }
+    syn_vfs_close(fd);
+    if (used == sizeof(data) || strlen(data) != used || parse_nocloud_metadata(data) || !*hostname) {
+        const char invalid[] = "cloud-init: invalid NoCloud metadata\n";
+        syn_vfs_write(2, invalid, sizeof(invalid) - 1);
+        return 1;
+    }
+    char settings[320] = "[System]\nHostname = ";
+    strcat(settings, hostname);
+    strcat(settings, "\n");
+    fd = syn_vfs_open("/etc/cloud/settings.ini", O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+    if (fd < 0) {
+        const char keep[] = "cloud-init: settings not created\n";
+        syn_vfs_write(2, keep, sizeof(keep) - 1);
+        return 1;
+    }
+    size_t len = strlen(settings);
+    ssize_t n = syn_vfs_write(fd, settings, len);
+    int rc = syn_vfs_close(fd);
+    if (n != (ssize_t)len || rc < 0) {
+        return 1;
+    }
+    const char ready[] = "cloud-init: NoCloud settings created\n";
+    syn_vfs_write(1, ready, sizeof(ready) - 1);
+    return 0;
+}
+#else
 #define LIMIT 262144
 #define MAX_WRITE_FILES 32
 #define MAX_FILE_BYTES (64 * 1024)
@@ -40,7 +150,7 @@
 #define MAX_RUNCMD_TEXT 4096
 #define MAX_NET_IFACES 8
 #define MAX_NET_ROUTES 16
-static char hostname[256], instance[256], password[256], password_hash[256];
+static char password[256], password_hash[256];
 static char keys[32768], network[32768], dns[2048];
 static const char *test_mac;
 static int failed;
@@ -84,25 +194,6 @@ static long long milliseconds(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
     return (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
-}
-static int simple(const char *s) {
-    return *s && !strpbrk(s, "\r\n[]=;");
-}
-static char *trim(char *s) {
-    while (isspace((unsigned char)*s)) {
-        s++;
-    }
-
-    size_t n = strlen(s);
-    while (n && isspace((unsigned char)s[n - 1])) {
-        s[--n] = 0;
-    }
-    if (n >= 2 &&
-        ((s[0] == '"' && s[n - 1] == '"') || (s[0] == '\'' && s[n - 1] == '\''))) {
-        s[n - 1] = 0;
-        s++;
-    }
-    return s;
 }
 static int append(char *out, size_t cap, const char *text) {
     size_t n = strlen(out), m = strlen(text);
@@ -1417,32 +1508,6 @@ static char *config_metadata(const char *root) {
 }
 
 // Прочитать обязательный идентификатор экземпляра NoCloud
-static int parse_nocloud_metadata(char *data) {
-    char *save;
-
-    for (char *line = strtok_r(data, "\n", &save); line != NULL;
-         line = strtok_r(NULL, "\n", &save)) {
-        char *key = trim(line);
-        char *colon = strchr(key, ':');
-
-        if (colon == NULL || *key == '#') {
-            continue;
-        }
-
-        *colon = 0;
-        char *value = trim(colon + 1);
-
-        if (!strcmp(key, "instance-id") && simple(value) && strlen(value) < sizeof(instance)) {
-            strcpy(instance, value);
-        } else if ((!strcmp(key, "local-hostname") || !strcmp(key, "hostname")) &&
-                   simple(value) && strlen(value) < sizeof(hostname)) {
-            strcpy(hostname, value);
-        }
-    }
-
-    return simple(instance) ? 0 : -1;
-}
-
 static char *find_configdrive(char root[256]) {
     glob_t g;
     memset(&g, 0, sizeof(g));
@@ -1716,3 +1781,5 @@ int main(int argc, char **argv) {
     printf("[cloud-init] %s configuration ready for instance %s\n", method, instance);
     return 0;
 }
+
+#endif /* SYN_NATIVE_CONSOLE */

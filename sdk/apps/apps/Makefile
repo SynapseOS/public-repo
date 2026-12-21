@@ -67,6 +67,9 @@ export COMMON_DIR := $(CURDIR)/common
 # ============================================================
 APP_DIRS := $(filter-out dropbear/,$(dir $(wildcard */Makefile))) dropbear/
 APP_DIRS := $(APP_DIRS:./=)
+ifeq ($(MUSL_ARCH),x86_64)
+APP_DIRS := $(filter-out ip/,$(APP_DIRS))
+endif
 
 .PHONY: all clean $(APP_DIRS)
 

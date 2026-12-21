@@ -1,16 +1,129 @@
 /*
     qemu-ga.c: Гостевой агент QEMU
     Автор: Елчинян Арен Артурович 2026
-    Архитектура: x86_64, ABI: пользовательский Linux ABI
+    Архитектура: x86_64, ABI: SynAPI или Linux
 
     Описание: Обработка запросов QEMU через VirtIO или последовательный порт
     Подсистема: гостевой агент
     Первое изменение: 11.10.2026
-    Последнее изменение: 01.12.2026
+    Последнее изменение: 21.12.2026
     Доступ: общедоступный
 */
 
 #include "json.h"
+#ifdef SYN_NATIVE_CONSOLE
+#include <synlibc.h>
+
+static int send_bytes(int fd, const char *text, size_t count) {
+    while (count) {
+        ssize_t n = syn_vfs_write(fd, text, count);
+        if (n <= 0) {
+            return -1;
+        }
+        count -= n;
+        text += n;
+    }
+    return 0;
+}
+
+static int respond(int fd, const char *frame, size_t size) {
+    static struct json request;
+    static const char info[] = "{\"version\":\"SynAPI\",\"supported_commands\":["
+        "{\"name\":\"guest-ping\",\"enabled\":true,\"success-response\":true},"
+        "{\"name\":\"guest-get-time\",\"enabled\":true,\"success-response\":true},"
+        "{\"name\":\"guest-info\",\"enabled\":true,\"success-response\":true},"
+        "{\"name\":\"guest-sync\",\"enabled\":true,\"success-response\":true},"
+        "{\"name\":\"guest-sync-delimited\",\"enabled\":true,\"success-response\":true}]}";
+    char time_value[21];
+    const char *result = NULL;
+    const char *error = "{\"error\":{\"class\":\"GenericError\",\"desc\":\"Invalid request\"}";
+    int id = -1;
+    char cmd[96];
+    bool delimited = false;
+    size_t len = 0;
+    if (!json_parse(&request, frame, size) && request.t[0].type == J_OBJECT) {
+        id = json_get(&request, 0, "id");
+        int args = json_get(&request, 0, "arguments");
+        int key = json_get(&request, 0, "execute");
+        if ((args < 0 || request.t[args].type == J_OBJECT) &&
+            json_string(&request, key, cmd, sizeof(cmd)) >= 0) {
+            if (!strcmp(cmd, "guest-ping")) {
+                result = "{}";
+            } else if (!strcmp(cmd, "guest-info")) {
+                result = info;
+            } else if (!strcmp(cmd, "guest-get-time")) {
+                int64_t stamp = syn_clock_realtime();
+                if (stamp >= 0) {
+                    char *at = time_value + sizeof(time_value);
+                    *--at = 0;
+                    do {
+                        *--at = '0' + stamp % 10;
+                        stamp /= 10;
+                    } while (stamp);
+                    result = at;
+                }
+            } else if (!strcmp(cmd, "guest-sync") || !strcmp(cmd, "guest-sync-delimited")) {
+                delimited = !strcmp(cmd, "guest-sync-delimited");
+                int token = json_get(&request, args, "id");
+                int64_t value;
+                if (!json_integer(&request, token, &value)) {
+                    result = frame + request.t[token].start;
+                    len = request.t[token].end - request.t[token].start;
+                }
+            } else {
+                error = "{\"error\":{\"class\":\"CommandNotFound\",\"desc\":\"Unsupported command\"}";
+            }
+        }
+    }
+    if (delimited && send_bytes(fd, "\xff", 1)) {
+        return -1;
+    }
+    if (result) {
+        if (send_bytes(fd, "{\"return\":", 10) || send_bytes(fd, result, len ? len : strlen(result))) {
+            return -1;
+        }
+    } else if (send_bytes(fd, error, strlen(error))) {
+        return -1;
+    }
+    if (id >= 0 && (send_bytes(fd, ",\"id\":", 6) ||
+                    send_bytes(fd, frame + request.t[id].start, request.t[id].end - request.t[id].start))) {
+        return -1;
+    }
+    return send_bytes(fd, "}\n", 2);
+}
+
+int main(void) {
+    static char frame[8192];
+    char block[512];
+    int fd;
+    while ((fd = syn_vfs_open("/dev/virtio-ports/org.qemu.guest_agent.0", O_RDWR, 0)) < 0) {
+        syn_sleep(250);
+    }
+    size_t used = 0;
+    bool discard = false;
+    for (;;) {
+        ssize_t n = syn_vfs_read(fd, block, sizeof(block));
+        if (n <= 0) {
+            syn_sleep(50);
+            continue;
+        }
+        for (ssize_t i = 0; i < n; ++i) {
+            unsigned char c = block[i];
+            if (c == 0xff || c == '\n') {
+                if (c == '\n' && !discard && used && respond(fd, frame, used)) {
+                    return 1;
+                }
+                used = 0;
+                discard = false;
+            } else if (used < sizeof(frame)) {
+                frame[used++] = c;
+            } else {
+                discard = true;
+            }
+        }
+    }
+}
+#else
 #include <arpa/inet.h>
 #include <ctype.h>
 #include <crypt.h>
@@ -1407,3 +1520,5 @@ int main(int argc, char **argv) {
 	log_msg("Shutting down");
 	return 0;
 }
+
+#endif /* SYN_NATIVE_CONSOLE */

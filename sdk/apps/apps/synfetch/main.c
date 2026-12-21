@@ -1,12 +1,42 @@
 // main.c: Сводка сведений о системе
 // Автор: Елчинян Арен Артурович, 2026
-// Архитектура: x86_64, ABI: Linux (ELF64)
+// Архитектура: x86_64, ABI: SynAPI или Linux (ELF64)
 //
 // Подсистема: Сводка сведений о системе в пользовательском пространстве
 // Первое изменение в истории Git: 09.10.2026
-// Последнее изменение: 27.10.2026
+// Последнее изменение: 21.12.2026
 // Доступ: общедоступный
 
+#ifdef SYN_NATIVE_CONSOLE
+#include <synlibc.h>
+
+int main(void) {
+    struct syn_abi_info abi;
+    struct syn_system_snapshot_v1 system;
+    struct syn_cpu_info cpu;
+    if (syn_abi_get_info(&abi) || syn_system_snapshot(&system) || syn_cpu_get_info(&cpu)) {
+        return 1;
+    }
+    syn_write_text("SynapseOS  SynAPI v");
+    syn_write_u64(abi.version);
+    syn_write_text("\nAvailable calls  ");
+    syn_write_u64(abi.available_calls);
+    syn_write_text(" / ");
+    syn_write_u64(abi.catalog_calls);
+    syn_write_text("\nCPUs  ");
+    syn_write_u64(cpu.installed_cpus);
+    syn_write_text("\nUptime  ");
+    syn_write_u64(system.uptime_seconds);
+    syn_write_text(" s\nRAM free  ");
+    syn_write_u64(system.free_bytes / 1048576);
+    syn_write_text(" / ");
+    syn_write_u64(system.total_bytes / 1048576);
+    syn_write_text(" MiB\nProcesses  ");
+    syn_write_u64(system.process_count);
+    syn_write_text("\n");
+    return 0;
+}
+#else
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdbool.h>
@@ -435,3 +465,5 @@ int main(int argc, char *argv[]) {
     synfetch();
     return 0;
 }
+
+#endif

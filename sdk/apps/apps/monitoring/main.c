@@ -1,12 +1,57 @@
 // main.c: Счётчики и статистика системы
 // Автор: Елчинян Арен Артурович, 2026
 // Подсистема: Счётчики и статистика системы в пользовательском пространстве
-// Архитектура: x86_64, ABI: Linux (ELF64)
+// Архитектура: x86_64, ABI: SynAPI и Linux (ELF64)
 // Первое изменение: 09.10.2026
-// Последнее изменение: 20.11.2026
+// Последнее изменение: 21.12.2026
 // Доступ: общедоступный
 
 #define _GNU_SOURCE
+#ifndef STATS_LINUX
+#include <synapse/management.h>
+#ifdef SYN_NATIVE_CONSOLE
+#include <synlibc.h>
+#else
+#include <unistd.h>
+#endif
+
+static int system_snapshot(struct syn_system_snapshot_v1 *info) {
+#ifdef SYN_NATIVE_CONSOLE
+    return syn_system_snapshot(info);
+#else
+    return (int)syscall(SYS_SYN_SYSTEM_SNAPSHOT, info, sizeof(*info));
+#endif
+}
+#endif
+
+#ifdef SYN_NATIVE_CONSOLE
+// Явный локальный запрос. Не читает токен, не создаёт соединений и не меняет согласие.
+static void print_value(const char *label, uint64_t value) {
+    char buf[21];
+    char *end = buf + sizeof(buf);
+    *--end = '\n';
+    do {
+        *--end = '0' + value % 10;
+        value /= 10;
+    } while (value);
+    syn_vfs_write(1, label, strlen(label));
+    syn_vfs_write(1, end, buf + sizeof(buf) - end);
+}
+
+int main(void) {
+    struct syn_system_snapshot_v1 info;
+    if (system_snapshot(&info) != 0) {
+        const char error[] = "stats: system snapshot unavailable\n";
+        syn_vfs_write(2, error, sizeof(error) - 1);
+        return 1;
+    }
+    print_value("uptime_seconds=", info.uptime_seconds);
+    print_value("total_bytes=", info.total_bytes);
+    print_value("free_bytes=", info.free_bytes);
+    print_value("process_count=", info.process_count);
+    return 0;
+}
+#else
 #include "../common/settings/settings.h"
 #include "../common/tls/tls.h"
 #include <mbedtls/sha256.h>
@@ -744,6 +789,8 @@ int main(int argc, char **argv) {
             https_send(server_ip, server_port, simd_json);
         }
         send_pci_chunks(server_ip, server_port, anon_uuid);
+        tel_packet_t pkt = {0};
+#ifdef STATS_LINUX
         struct sysinfo s_i;
         if (sysinfo(&s_i) != 0) {
             LOG("sysinfo failed, retrying in %u sec. Error: %s", interval,
@@ -752,11 +799,22 @@ int main(int argc, char **argv) {
             continue;
         }
 
-        tel_packet_t pkt = {0};
         pkt.uptime = (uint64_t)s_i.uptime;
         pkt.total_ram = (uint64_t)s_i.totalram * s_i.mem_unit;
         pkt.free_ram = (uint64_t)s_i.freeram * s_i.mem_unit;
         pkt.proc_count = (uint64_t)s_i.procs;
+#else
+        struct syn_system_snapshot_v1 sample;
+        if (system_snapshot(&sample) != 0) {
+            LOG("SynAPI snapshot failed, retrying in %u sec", interval);
+            sleep(interval);
+            continue;
+        }
+        pkt.uptime = sample.uptime_seconds;
+        pkt.total_ram = sample.total_bytes;
+        pkt.free_ram = sample.free_bytes;
+        pkt.proc_count = sample.process_count;
+#endif
 
         LOG("System stats: Up=%llu, RAM=%lluMB, Free=%lluMB, Procs=%llu",
             (unsigned long long)pkt.uptime,
@@ -795,3 +853,5 @@ int main(int argc, char **argv) {
     }
     return 0;
 }
+
+#endif /* SYN_NATIVE_CONSOLE */

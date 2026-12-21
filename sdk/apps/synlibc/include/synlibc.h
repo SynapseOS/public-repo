@@ -4,7 +4,7 @@
     Архитектура: x86_64, SynAPI ABI
     Подсистема: synlibc
     Первое изменение: 09.10.2026
-    Последнее изменение: 25.10.2026
+    Последнее изменение: 21.12.2026
     Статус доступа: общедоступный
 */
 #ifndef SYNLIBC_H
@@ -16,6 +16,8 @@
 #include <stdarg.h>
 #include <syscalls.h>
 #include <synapse/syn.h>
+#include <synapse/management.h>
+#include <lumine/process.h>
 #include <synapse/inference.h>
 #include <dev/hid.h>
 
@@ -31,6 +33,13 @@ typedef long intptr_t;
 
 #define printf syn_printf
 
+int syn_proc_snapshot(struct lumine_process_info_v3 *items, size_t count);
+int syn_module_snapshot(struct syn_module_info_v1 *items, size_t count);
+int syn_module_state(const char *name);
+int syn_module_active(const char *name);
+int syn_module_unload(const char *name);
+void syn_write_text(const char *text);
+void syn_write_u64(uint64_t n);
 void syn_yield(void);
 int syn_log(const char *message, size_t length);
 void *syn_alloc_pages(size_t count);
@@ -54,6 +63,11 @@ uint64_t syn_proc_get_count(void);
 int64_t syn_thread_gettid(void);
 int syn_proc_kill(int64_t pid);
 int syn_run_app(const char *path);
+int syn_proc_spawn(const char *const argv[]);
+int syn_netdev_ipv4_snapshot(int index, struct syn_netdev_ipv4_info_v1 *info);
+int syn_netdev_set_ipv4(int index, const struct syn_netdev_ipv4_info_v1 *info);
+// PID > 0 ждёт выбранного ребёнка, -1 возвращает PID любого завершившегося.
+int64_t syn_proc_wait(int64_t child_pid);
 
 // HID
 int syn_kbd_read_event(kbd_event_t *event);
@@ -89,6 +103,13 @@ int syn_vfs_mknodat(int dirfd, const char *pathname, mode_t mode);
 // misc
 int syn_getuptime(uint64_t *usec, uint64_t *sec);
 uint64_t syn_clock_monotonic(void);
+// Наносекунды UNIX, отрицательный результат при ошибке.
+int64_t syn_clock_realtime(void);
+int syn_proc_get_name(char *buf, size_t size);
+int syn_vfs_dup(int fd);
+int syn_vfs_stat(int fd, struct syn_file_info_v1 *info);
+int syn_netdev_snapshot(int index, struct syn_netdev_info_v1 *info);
+int syn_system_snapshot(struct syn_system_snapshot_v1 *info);
 
 size_t strlen(const char *str);
 char *strcpy(char *dest, const char *src);

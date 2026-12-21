@@ -4,11 +4,79 @@
     Архитектура: x86_64, SynAPI ABI
     Подсистема: synlibc
     Первое изменение: 09.10.2026
-    Последнее изменение: 25.10.2026
+    Последнее изменение: 21.12.2026
     Статус доступа: общедоступный
 */
 
 #include <synlibc.h>
+
+int64_t syn_clock_realtime(void) {
+    return (int64_t)syscall0(SYS_SYN_CLOCK_REALTIME);
+}
+
+int syn_proc_get_name(char *buf, size_t size) {
+    return (int)syscall2(SYS_SYN_PROC_GET_NAME, (uintptr_t)buf, size);
+}
+
+int syn_vfs_dup(int fd) {
+    return (int)syscall1(SYS_SYN_VFS_DUP, fd);
+}
+
+int syn_vfs_stat(int fd, struct syn_file_info_v1 *info) {
+    return (int)syscall3(SYS_SYN_VFS_STAT, fd, (uintptr_t)info, sizeof(*info));
+}
+
+int syn_netdev_snapshot(int index, struct syn_netdev_info_v1 *info) {
+    return (int)syscall3(SYS_SYN_NETDEV_SNAPSHOT, index, (uintptr_t)info, sizeof(*info));
+}
+
+int syn_system_snapshot(struct syn_system_snapshot_v1 *info) {
+    return (int)syscall2(SYS_SYN_SYSTEM_SNAPSHOT, (uintptr_t)info, sizeof(*info));
+}
+
+int syn_proc_snapshot(struct lumine_process_info_v3 *items, size_t count) {
+    return (int)syscall3(SYS_SYN_PROC_SNAPSHOT_V3, (uintptr_t)items, count, sizeof(*items));
+}
+
+int syn_module_snapshot(struct syn_module_info_v1 *items, size_t count) {
+    return (int)syscall3(SYS_SYN_MODULE_SNAPSHOT, (uintptr_t)items, count, sizeof(*items));
+}
+
+int syn_module_state(const char *name) {
+    return (int)syscall1(SYS_SYN_MODULE_STATE, (uintptr_t)name);
+}
+
+int syn_module_active(const char *name) {
+    int state = syn_module_state(name);
+    return state < 0 ? state : state == SYN_MODULE_RUNNING;
+}
+
+int syn_module_unload(const char *name) {
+    return (int)syscall1(SYS_SYN_MODULE_UNLOAD, (uintptr_t)name);
+}
+
+void syn_write_text(const char *text) {
+    size_t left = strlen(text);
+    while (left) {
+        ssize_t written = syn_vfs_write(1, text, left);
+        if (written <= 0) {
+            break;
+        }
+        text += written;
+        left -= written;
+    }
+}
+
+void syn_write_u64(uint64_t n) {
+    char buf[21];
+    char *end = buf + sizeof(buf);
+    *--end = 0;
+    do {
+        *--end = '0' + n % 10;
+        n /= 10;
+    } while (n);
+    syn_write_text(end);
+}
 
 void syn_yield(void) {
 	syscall0(SYS_SYN_YIELD);
@@ -125,6 +193,44 @@ int64_t syn_thread_gettid(void) {
 
 int syn_proc_kill(int64_t pid) {
 	return (int)syscall1(SYS_SYN_PROC_KILL, (uint64_t)pid);
+}
+
+int64_t syn_proc_wait(int64_t child_pid) {
+    return (int64_t)syscall1(SYS_SYN_PROC_WAIT, (uint64_t)child_pid);
+}
+
+int syn_proc_spawn(const char *const argv[]) {
+    char block[SYN_SPAWN_MAX_BYTES];
+    size_t bytes = 0;
+    if (!argv || !argv[0] || argv[0][0] != '/') {
+        return -1;
+    }
+    for (size_t i = 0; argv[i]; ++i) {
+        if (i == SYN_SPAWN_MAX_ARGS) {
+            return -1;
+        }
+        const char *p = argv[i];
+        do {
+            if (bytes == sizeof(block)) {
+                return -1;
+            }
+            block[bytes++] = *p;
+        } while (*p++);
+    }
+    return (int)syscall2(SYS_SYN_PROC_SPAWN, (uintptr_t)block, bytes);
+}
+
+int syn_netdev_ipv4_snapshot(int index, struct syn_netdev_ipv4_info_v1 *info) {
+    return (int)syscall3(SYS_SYN_NETDEV_IPV4_SNAPSHOT, index, (uintptr_t)info, sizeof(*info));
+}
+
+int syn_netdev_set_ipv4(int index, const struct syn_netdev_ipv4_info_v1 *info) {
+    if (!info || index < 0) {
+        return -1;
+    }
+    uint32_t wire[3] = {__builtin_bswap32(info->address), __builtin_bswap32(info->netmask),
+                        __builtin_bswap32(info->gateway)};
+    return (int)syscall2(SYS_SYN_NETDEV_SET_IPV4, index, (uintptr_t)wire);
 }
 
 int syn_run_app(const char *path) {

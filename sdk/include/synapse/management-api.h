@@ -20,6 +20,10 @@ static inline long syn_module_load_image(const void *image, size_t bytes) {
     return syscall(SYS_SYN_MODULE_LOAD, image, bytes);
 }
 // Выгрузить модуль только при выполнении контракта остановки
+static inline long syn_module_state_by_name(const char *name) {
+    return syscall(SYS_SYN_MODULE_STATE, name);
+}
+
 static inline long syn_module_unload_name(const char *name) {
     return syscall(SYS_SYN_MODULE_UNLOAD, name);
 }

@@ -3,14 +3,17 @@
     Автор: Елчинян Арен Артурович 2026
     Архитектура: x86_64, ABI: Linux-compatible userspace
 
-    Описание: Сканирование, подключение и сохранение профиля через /dev/wifi
+    Описание: Сканирование, подключение и сохранение профиля через сетевой интерфейс
     Подсистема: пользовательские сетевые программы
     Первое изменение: 16.11.2026
-    Последнее изменение: 14.12.2026
+    Последнее изменение: 21.12.2026
     Доступ: общедоступный
 */
 
 #include <lumine/wifi.h>
+#ifdef SYN_WIFI_NATIVE
+#include <synapse/management.h>
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <stdbool.h>
@@ -74,6 +77,21 @@ static const struct wifi_adapter *adapter;
 
 // На плате предпочитать подключённый USB-адаптер, сохраняя выбор на всё время команды
 static int wifi_open(void) {
+#ifdef SYN_WIFI_NATIVE
+    for (unsigned kind = 0; kind < 2; ++kind) {
+        if (adapter && adapter != &adapters[2] && adapter != &adapters[kind])
+            continue;
+        struct syn_netdev_info_v1 net;
+        for (int i = 0; syscall(SYS_SYN_NETDEV_SNAPSHOT, i, &net, sizeof(net)) == 0; ++i) {
+            if (!(net.flags & SYN_NET_WIFI) || !!(net.flags & SYN_NET_WIFI_USB) != (kind == 0))
+                continue;
+            adapter = &adapters[kind];
+            return (int)net.index;
+        }
+    }
+    fprintf(stderr, "wifi: no matching wireless interface\n");
+    return -1;
+#else
     const int flags = O_RDWR | O_CLOEXEC | O_NOFOLLOW;
     if (!adapter) {
         for (unsigned i = 0; i < 2; ++i) {
@@ -94,12 +112,39 @@ static int wifi_open(void) {
         fprintf(stderr, "wifi: %s: %s\n", adapter->device, strerror(errno));
     }
     return fd;
+#endif
+}
+
+static void wifi_close(int fd) {
+#ifdef SYN_WIFI_NATIVE
+    (void)fd; // Индекс сетевого интерфейса не занимает файловый дескриптор.
+#else
+    close(fd);
+#endif
+}
+
+static int wifi_command(int fd, unsigned operation, void *data) {
+#ifdef SYN_WIFI_NATIVE
+    size_t size;
+    switch (operation) {
+    case SYN_WIFI_IOCTL_STATUS: size = sizeof(struct syn_wifi_status); break;
+    case SYN_WIFI_IOCTL_SCAN: size = sizeof(struct syn_wifi_scan); break;
+    case SYN_WIFI_IOCTL_CONNECT: size = sizeof(struct syn_wifi_connect); break;
+    case SYN_WIFI_IOCTL_DISCONNECT: size = 0; break;
+    case SYN_WIFI_IOCTL_SET_ENABLED: size = sizeof(struct syn_wifi_enabled); break;
+    case SYN_WIFI_IOCTL_PHY_STATS: size = sizeof(struct syn_wifi_phy_stats); break;
+    default: errno = EINVAL; return -1;
+    }
+    return (int)syscall(SYS_SYN_WIFI_CONTROL, fd, operation, data, size);
+#else
+    return ioctl(fd, operation, data);
+#endif
 }
 
 static int wifi_scan(int fd) {
     struct syn_wifi_scan result = {.version = SYN_WIFI_ABI_VERSION};
 
-    if (ioctl(fd, SYN_WIFI_IOCTL_SCAN, &result) < 0) {
+    if (wifi_command(fd, SYN_WIFI_IOCTL_SCAN, &result) < 0) {
         perror("wifi: scan");
         return 1;
     }
@@ -146,7 +191,7 @@ static int wifi_scan(int fd) {
 static int wifi_status(int fd) {
     struct syn_wifi_status status = {.version = SYN_WIFI_ABI_VERSION};
 
-    if (ioctl(fd, SYN_WIFI_IOCTL_STATUS, &status) < 0) {
+    if (wifi_command(fd, SYN_WIFI_IOCTL_STATUS, &status) < 0) {
         perror("wifi: status");
         return 1;
     }
@@ -383,8 +428,8 @@ static int wifi_connect_stdin(const char *name) {
         result = 1;
         int fd = wifi_open();
         if (fd >= 0) {
-            int submitted = ioctl(fd, SYN_WIFI_IOCTL_CONNECT, &request);
-            close(fd);
+            int submitted = wifi_command(fd, SYN_WIFI_IOCTL_CONNECT, &request);
+            wifi_close(fd);
             if (submitted >= 0) {
                 if (wifi_save_profile(&request)) {
                     result = 0;
@@ -448,7 +493,7 @@ static int wifi_connect(int fd, int argc, char **argv, bool automatic) {
         }
     }
 
-    int result = ioctl(fd, SYN_WIFI_IOCTL_CONNECT, &request);
+    int result = wifi_command(fd, SYN_WIFI_IOCTL_CONNECT, &request);
 
     if (result < 0) {
         perror("wifi: connect");
@@ -492,7 +537,7 @@ static void wifi_phy_metadata(const struct syn_wifi_phy_stats *value) {
 // Cached GET является единственным ioctl и не инициирует query или ожидание
 static int wifi_phy_cached(int fd) {
     struct syn_wifi_phy_stats value = {.version = SYN_WIFI_PHY_VERSION, .size = sizeof(value)};
-    int result = ioctl(fd, SYN_WIFI_IOCTL_PHY_STATS, &value);
+    int result = wifi_command(fd, SYN_WIFI_IOCTL_PHY_STATS, &value);
     int error = errno;
     wifi_phy_metadata(&value);
     if (result) {
@@ -519,7 +564,7 @@ static int wifi_phy_stats(int fd) {
     _Static_assert(sizeof(struct syn_wifi_phy_stats) == 136, "PHY public ABI v1");
     struct syn_wifi_phy_stats value = {.version = SYN_WIFI_PHY_VERSION,
         .size = sizeof(value), .flags = SYN_WIFI_PHY_QUERY};
-    if (ioctl(fd, SYN_WIFI_IOCTL_PHY_STATS, &value) < 0) {
+    if (wifi_command(fd, SYN_WIFI_IOCTL_PHY_STATS, &value) < 0) {
         if (errno == ENOTTY || errno == ENOTSUP) {
             fputs("wifi: PHY diagnostics are not supported by this driver\n", stderr);
         } else {
@@ -542,7 +587,7 @@ static int wifi_phy_stats(int fd) {
     for (unsigned attempt = 0; attempt < 81; ++attempt) {
         value = (struct syn_wifi_phy_stats){.version = SYN_WIFI_PHY_VERSION,
             .size = sizeof(value), .generation = generation};
-        int result = ioctl(fd, SYN_WIFI_IOCTL_PHY_STATS, &value);
+        int result = wifi_command(fd, SYN_WIFI_IOCTL_PHY_STATS, &value);
         if (!result) {
             if (!wifi_phy_response_valid(&value) ||
                 value.generation != generation || value.request_serial != serial ||
@@ -661,7 +706,7 @@ int main(int argc, char **argv) {
     } else if (!strcmp(argv[1], "status") && argc == 2) {
         result = wifi_status(fd);
     } else if (!strcmp(argv[1], "disconnect") && argc == 2) {
-        if (ioctl(fd, SYN_WIFI_IOCTL_DISCONNECT, 0) < 0) {
+        if (wifi_command(fd, SYN_WIFI_IOCTL_DISCONNECT, 0) < 0) {
             perror("wifi: disconnect");
             result = 1;
         }
@@ -669,7 +714,7 @@ int main(int argc, char **argv) {
         struct syn_wifi_enabled enabled = {.version = SYN_WIFI_ABI_VERSION,
                                            .enabled = (uint32_t)!strcmp(argv[1], "on")};
 
-        if (ioctl(fd, SYN_WIFI_IOCTL_SET_ENABLED, &enabled) < 0) {
+        if (wifi_command(fd, SYN_WIFI_IOCTL_SET_ENABLED, &enabled) < 0) {
             perror("wifi: power");
             result = 1;
         }
@@ -678,6 +723,6 @@ int main(int argc, char **argv) {
         result = 2;
     }
 
-    close(fd);
+    wifi_close(fd);
     return result;
 }

@@ -1,0 +1,152 @@
+--- a/lib/libnetlink.c
++++ b/lib/libnetlink.c
+@@ -206,13 +206,13 @@
+ 	}
+ 
+ 	if (setsockopt(rth->fd, SOL_SOCKET, SO_SNDBUF,
+-		       &sndbuf, sizeof(sndbuf)) < 0) {
++		       &sndbuf, sizeof(sndbuf)) < 0 && errno != ENOPROTOOPT) {
+ 		perror("SO_SNDBUF");
+ 		goto err;
+ 	}
+ 
+ 	if (setsockopt(rth->fd, SOL_SOCKET, SO_RCVBUF,
+-		       &rcvbuf, sizeof(rcvbuf)) < 0) {
++		       &rcvbuf, sizeof(rcvbuf)) < 0 && errno != ENOPROTOOPT) {
+ 		perror("SO_RCVBUF");
+ 		goto err;
+ 	}
+@@ -332,7 +332,7 @@
+ 			return err;
+ 	}
+ 
+-	return send(rth->fd, &req, sizeof(req), 0);
++	return send(rth->fd, &req, req.nlh.nlmsg_len, 0);
+ }
+ 
+ int rtnl_addrlbldump_req(struct rtnl_handle *rth, int family)
+@@ -374,7 +374,7 @@
+ 			return err;
+ 	}
+ 
+-	return send(rth->fd, &req, sizeof(req), 0);
++	return send(rth->fd, &req, req.nlh.nlmsg_len, 0);
+ }
+ 
+ int rtnl_ruledump_req(struct rtnl_handle *rth, int family)
+@@ -416,7 +416,7 @@
+ 			return err;
+ 	}
+ 
+-	return send(rth->fd, &req, sizeof(req), 0);
++	return send(rth->fd, &req, req.nlh.nlmsg_len, 0);
+ }
+ 
+ int rtnl_neightbldump_req(struct rtnl_handle *rth, int family)
+--- a/ip/ip.c
++++ b/ip/ip.c
+@@ -15,6 +15,9 @@
+ #include <errno.h>
+ 
+ #include "version.h"
++#include <arpa/inet.h>
++#include <synapse/management.h>
++extern int syn_configure_ipv4(int index, const void *address);
+ #include "utils.h"
+ #include "ip_common.h"
+ #include "namespace.h"
+@@ -161,6 +164,39 @@
+ 	return ret;
+ }
+ 
++/* Keep the static configuration command used by the SynapseOS web panel. */
++static int syn_set(int argc, char **argv)
++{
++	struct syn_netdev_info_v1 dev;
++	struct in_addr address[3];
++	uint32_t mask;
++	int i;
++
++	if (argc != 6)
++		return EXIT_FAILURE;
++	for (i = 0; i < 3; i++)
++		if (inet_pton(AF_INET, argv[i+3], &address[i]) != 1)
++			goto invalid;
++	mask = ~ntohl(address[1].s_addr);
++	if (!address[0].s_addr || !address[1].s_addr || (mask & (mask+1)))
++		goto invalid;
++	for (i = 0; syscall(SYS_SYN_NETDEV_SNAPSHOT, i, &dev, sizeof(dev)) == 0; i++) {
++		if (strcmp(argv[2], dev.name))
++			continue;
++		if (syn_configure_ipv4(dev.index, address) < 0) {
++			perror("ip: configuration");
++			return EXIT_FAILURE;
++		}
++		puts("IPv4 configuration queued.");
++		return EXIT_SUCCESS;
++	}
++	fprintf(stderr, "ip: interface not found\n");
++	return EXIT_FAILURE;
++invalid:
++	fprintf(stderr, "ip: invalid IPv4 configuration\n");
++	return EXIT_FAILURE;
++}
++
+ int main(int argc, char **argv)
+ {
+ 	const char *libbpf_version;
+@@ -180,6 +216,9 @@
+ 			strcmp(argv[2], "exec") != 0)
+ 		drop_cap();
+ 
++	if (argc > 1 && !strcmp(argv[1], "set"))
++		return syn_set(argc, argv);
++
+ 	basename = strrchr(argv[0], '/');
+ 	if (basename == NULL)
+ 		basename = argv[0];
+--- a/ip/iproute.c
++++ b/ip/iproute.c
+@@ -1701,6 +1701,10 @@
+ 	struct rtmsg *rtm = NLMSG_DATA(nlh);
+ 	int err;
+ 
++	/* Without strict dump support the existing userspace filter selects routes. */
++	if (!(rth.flags & RTNL_HANDLE_F_STRICT_CHK))
++		return 0;
++
+ 	rtm->rtm_protocol = filter.protocol;
+ 	if (filter.cloned)
+ 		rtm->rtm_flags |= RTM_F_CLONED;
+--- a/ip/ipaddress.c
++++ b/ip/ipaddress.c
+@@ -161,26 +161,9 @@
+ {
+ 	int qlen;
+ 
+-	if (tb[IFLA_TXQLEN])
+-		qlen = rta_getattr_u32(tb[IFLA_TXQLEN]);
+-	else {
+-		struct ifreq ifr = {};
+-		int s = socket(AF_INET, SOCK_STREAM, 0);
+-
+-		if (s < 0)
+-			return;
+-
+-		strcpy(ifr.ifr_name, rta_getattr_str(tb[IFLA_IFNAME]));
+-		if (ioctl(s, SIOCGIFTXQLEN, &ifr) < 0) {
+-			fprintf(stderr,
+-				"ioctl(SIOCGIFTXQLEN) failed: %s\n",
+-				strerror(errno));
+-			close(s);
+-			return;
+-		}
+-		close(s);
+-		qlen = ifr.ifr_qlen;
+-	}
++	if (!tb[IFLA_TXQLEN])
++		return;
++	qlen = rta_getattr_u32(tb[IFLA_TXQLEN]);
+ 	if (qlen)
+ 		print_int(PRINT_ANY, "txqlen", "qlen %d", qlen);
+ }

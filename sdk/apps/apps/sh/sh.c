@@ -1,15 +1,288 @@
 /*
     sh.c: Командная оболочка и разбор команд
     Автор изменений: Елчинян Арен Артурович 2026
-    Архитектура: x86_64, ABI: Linux (ELF64)
+    Архитектура: x86_64, ABI: SynAPI или Linux (ELF64)
 
     Описание: Запуск программ, перенаправления и условные списки команд
     Подсистема: пользовательская командная оболочка
     Первое изменение: исходная дата не установлена
-    Последнее изменение: 14.11.2026
+    Последнее изменение: 21.12.2026
     Доступ: общедоступный
 */
 
+#ifdef SYN_NATIVE_CONSOLE
+#include <synlibc.h>
+
+static void show_file(const char *path, bool metadata) {
+    int fd = syn_vfs_open(path, O_RDONLY, 0);
+    if (fd < 0) {
+        syn_write_text("Open failed\n");
+        return;
+    }
+    if (metadata) {
+        struct syn_file_info_v1 info;
+        if (syn_vfs_stat(fd, &info) == 0) {
+            syn_write_text("inode=");
+            syn_write_u64(info.inode);
+            syn_write_text(" bytes=");
+            syn_write_u64(info.size);
+            syn_write_text(" links=");
+            syn_write_u64(info.links);
+            syn_write_text("\n");
+        } else {
+            syn_write_text("Stat failed\n");
+        }
+    } else {
+        char buf[512];
+        ssize_t n;
+        while ((n = syn_vfs_read(fd, buf, sizeof(buf))) > 0) {
+            for (ssize_t pos = 0; pos < n;) {
+                ssize_t sent = syn_vfs_write(1, buf + pos, n - pos);
+                if (sent <= 0) {
+                    syn_vfs_close(fd);
+                    return;
+                }
+                pos += sent;
+            }
+        }
+        if (n < 0) {
+            syn_write_text("Read failed\n");
+        }
+    }
+    syn_vfs_close(fd);
+}
+
+// Разобрать аргументы без подстановок, сохраняя пустые строки в кавычках.
+static void run_program(char *line) {
+    const char *argv[SYN_SPAWN_MAX_ARGS + 1];
+    unsigned argc = 0;
+    char *dst = line;
+    while (*line) {
+        while (*line == ' ' || *line == '\t') {
+            ++line;
+        }
+        if (!*line) {
+            break;
+        }
+        if (argc == SYN_SPAWN_MAX_ARGS) {
+            syn_write_text("Too many arguments\n");
+            return;
+        }
+        argv[argc++] = dst;
+        char quote = 0;
+        while (*line) {
+            char c = *line++;
+            if (!quote && (c == ' ' || c == '\t')) {
+                break;
+            }
+            if (c == '\\' && quote != '\'') {
+                if (!*line) {
+                    syn_write_text("Incomplete escape\n");
+                    return;
+                }
+                *dst++ = *line++;
+            } else if (quote && c == quote) {
+                quote = 0;
+            } else if (!quote && (c == '\'' || c == '"')) {
+                quote = c;
+            } else {
+                *dst++ = c;
+            }
+        }
+        if (quote) {
+            syn_write_text("Unclosed quote\n");
+            return;
+        }
+        *dst++ = 0;
+    }
+    if (!argc) {
+        return;
+    }
+    argv[argc] = NULL;
+    char path[sizeof("/bin/") + 255];
+    if (argv[0][0] != '/') {
+        if (!*argv[0] || strchr(argv[0], '/') || strlen(argv[0]) > 255) {
+            syn_write_text("Invalid command name\n");
+            return;
+        }
+        strcpy(path, "/bin/");
+        strcat(path, argv[0]);
+        argv[0] = path;
+    }
+    int pid = syn_proc_spawn(argv);
+    if (pid <= 0 || syn_proc_wait(pid) != pid) {
+        syn_write_text("Cannot run program\n");
+    }
+}
+
+static void execute(char *line) {
+    if (!strcmp(line, "help")) {
+        syn_write_text("help  abi  mem  stats  uptime  pid  pwd  hostname  echo TEXT  exit\ncd DIR  cat FILE  stat FILE  run /PATH [ARGS]  ip  wifi  netstat  time  top  synfetch  modules [NAME]\n");
+    } else if (!strcmp(line, "abi")) {
+        struct syn_abi_info info;
+        if (syn_abi_get_info(&info) == 0) {
+            syn_write_text("SynAPI v");
+            syn_write_u64(info.version);
+            syn_write_text(" calls=");
+            syn_write_u64(info.available_calls);
+            syn_write_text(syn_feature_available(SYN_FEATURE_POSIX) == 1 ? " POSIX=yes\n" : " POSIX=no\n");
+        }
+    } else if (!strcmp(line, "hostname")) {
+        int fd = syn_vfs_open("/etc/cloud/settings.ini", O_RDONLY | O_NOFOLLOW, 0);
+        char settings[320];
+        if (fd >= 0) {
+            ssize_t n = syn_vfs_read(fd, settings, sizeof(settings) - 1);
+            syn_vfs_close(fd);
+            if (n > 0) {
+                settings[n] = 0;
+                char *value = strstr(settings, "Hostname = ");
+                if (value) {
+                    value += 11;
+                    char *end = strchr(value, '\n');
+                    if (end) {
+                        *end = 0;
+                    }
+                    syn_write_text(value);
+                    syn_write_text("\n");
+                    return;
+                }
+            }
+        }
+        syn_write_text("Hostname unavailable\n");
+    } else if (!strcmp(line, "stats")) {
+        int pid = syn_run_app("/bin/stats");
+        if (pid <= 0 || syn_proc_wait(pid) != pid) {
+            syn_write_text("Cannot run stats\n");
+        }
+    } else if (!strcmp(line, "mem")) {
+        struct syn_memory_info mem;
+        if (syn_memory_get_info(&mem) == 0) {
+            syn_write_u64(mem.free_bytes / 1048576);
+            syn_write_text(" MiB free of ");
+            syn_write_u64(mem.total_bytes / 1048576);
+            syn_write_text(" MiB\n");
+        }
+    } else if (!strncmp(line, "cat ", 4)) {
+        show_file(line + 4, false);
+    } else if (!strncmp(line, "stat ", 5)) {
+        show_file(line + 5, true);
+    } else if (!strncmp(line, "cd ", 3)) {
+        if (syn_vfs_chdir(line + 3) < 0) {
+            syn_write_text("Cannot change directory\n");
+        }
+    } else if (!strncmp(line, "run ", 4)) {
+        run_program(line + 4);
+    } else if (!strcmp(line, "modules") || !strncmp(line, "modules ", 8)) {
+        static const char *states[] = {"unloaded", "loading", "loaded", "running", "failed", "unloading"};
+        if (line[7]) {
+            int state = syn_module_state(line + 8);
+            syn_write_text((unsigned)state < sizeof(states) / sizeof(*states) ? states[state] : "unknown");
+            syn_write_text("\n");
+            return;
+        }
+        int count = syn_module_snapshot(NULL, 0);
+        if (count < 0 || count > 4096) {
+            syn_write_text("Module list unavailable\n");
+            return;
+        }
+        if (!count) {
+            syn_write_text("No modules\n");
+            return;
+        }
+        size_t pages = ((size_t)count * sizeof(struct syn_module_info_v1) + 4095) / 4096;
+        struct syn_module_info_v1 *items = syn_alloc_pages(pages);
+        if (!items || (uintptr_t)items == UINTPTR_MAX) {
+            syn_write_text("Out of memory\n");
+            return;
+        }
+        int n = syn_module_snapshot(items, count);
+        if (n < 0) {
+            syn_write_text("Module list changed, retry\n");
+        }
+        for (int i = 0; i < n; ++i) {
+            syn_write_text(items[i].name);
+            syn_write_text(" ");
+            uint32_t state = items[i].state;
+            syn_write_text(state < sizeof(states) / sizeof(*states) ? states[state] : "unknown");
+            syn_write_text(" refs=");
+            syn_write_u64(items[i].references);
+            syn_write_text("\n");
+        }
+        syn_free_pages(items, pages);
+    } else if (!strcmp(line, "time")) {
+        int64_t stamp = syn_clock_realtime();
+        if (stamp < 0) {
+            syn_write_text("Clock unavailable\n");
+        } else {
+            syn_write_u64(stamp);
+            syn_write_text(" ns UNIX\n");
+        }
+    } else if (!strcmp(line, "pid")) {
+        char name[256];
+        if (syn_proc_get_name(name, sizeof(name)) == 0) {
+            syn_write_text(name);
+            syn_write_text(" ");
+        }
+        syn_write_text("pid=");
+        syn_write_u64(syn_proc_getpid());
+        syn_write_text(" parent=");
+        syn_write_u64(syn_proc_getppid());
+        syn_write_text("\n");
+    } else if (!strcmp(line, "uptime")) {
+        syn_write_u64(syn_clock_monotonic() / 1000000);
+        syn_write_text(" s\n");
+    } else if (!strcmp(line, "pwd")) {
+        char cwd[512];
+        if (syn_vfs_getcwd(cwd, sizeof(cwd)) >= 0) {
+            syn_write_text(cwd);
+            syn_write_text("\n");
+        }
+    } else if (!strncmp(line, "echo ", 5)) {
+        syn_write_text(line + 5);
+        syn_write_text("\n");
+    } else if (*line) {
+        run_program(line);
+    }
+}
+
+int main(void) {
+    char line[256];
+    syn_write_text("synsh (SynAPI)\n");
+    for (;;) {
+        size_t used = 0;
+        bool overflow = false;
+        syn_write_text("synsh> ");
+        for (;;) {
+            char c;
+            if (syn_vfs_read(0, &c, 1) != 1) {
+                syn_sleep(10);
+                continue;
+            }
+            if (c == '\n' || c == '\r') {
+                break;
+            }
+            if (c == '\b' || c == 127) {
+                if (used) {
+                    --used;
+                }
+            } else if (used + 1 < sizeof(line)) {
+                line[used++] = c;
+            } else {
+                overflow = true;
+            }
+        }
+        if (overflow) {
+            syn_write_text("Command too long\n");
+            continue;
+        }
+        line[used] = 0;
+        if (!strcmp(line, "exit")) {
+            return 0;
+        }
+        execute(line);
+    }
+}
+#else
 #include <signal.h>
 #include <termios.h>
 #include <sys/ioctl.h>
@@ -1186,3 +1459,5 @@ static struct cmd *nulterminate(struct cmd *cmd) {
     }
     return cmd;
 }
+
+#endif /* SYN_NATIVE_CONSOLE */

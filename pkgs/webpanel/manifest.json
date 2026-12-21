@@ -11,7 +11,7 @@
     "nginx >= 1.30.5-r2",
     "service >= 0.0.0-r1",
     "setup >= 0.1.512-r4",
-    "ip >= 0.0.0-r1"
+    "iproute2 >= 6.15.0-r1"
   ],
   "conflicts": [],
   "files": [
