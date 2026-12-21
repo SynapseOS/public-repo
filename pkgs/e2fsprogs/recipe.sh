@@ -26,5 +26,7 @@ cppflags="-I$work/include -I. -I$build/lib -I$source/lib"
 make -C "$build" -j"$JOBS" libs CPPFLAGS="$cppflags"
 make -C "$build/e2fsck" -j"$JOBS" CPPFLAGS="$cppflags"
 
+make -C "$build/resize" -j"$JOBS" CPPFLAGS="$cppflags" resize2fs
 copy "$build/e2fsck/e2fsck" bin/e2fsck
+copy "$build/resize/resize2fs" bin/resize2fs
 copy "$source/NOTICE" usr/share/licenses/e2fsprogs/NOTICE

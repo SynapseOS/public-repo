@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Live hardware and partitions
+Name[ru]=Диагностика и разделы
+Exec=/bin/live-control
+Icon=utilities-system-monitor
+Categories=System;Utility;

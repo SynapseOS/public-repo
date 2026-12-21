@@ -5,7 +5,7 @@
 // Настройка аккаунтов, терминалов, сети и запуск служб
 // Подсистема: init
 // Первое изменение в истории Git: 09.10.2026
-// Последнее изменение: 17.12.2026
+// Последнее изменение: 18.12.2026
 // Доступ: общедоступный
 
 #define _GNU_SOURCE
@@ -2081,8 +2081,8 @@ static pid_t start_desktop_session(const syn_cfg_t *cfg) {
 
 // При первом запуске ждём завершения HI
 // Выбор языка должен завершиться до запуска пользовательской сессии
-static int run_first_boot_setup(void) {
-    if (access("/var/lib/hi/complete", F_OK) == 0) {
+static int run_first_boot_setup(bool installer) {
+    if (!installer && access("/var/lib/hi/complete", F_OK) == 0) {
         return 0;
     }
     if (access("/bin/hi", X_OK) != 0 || access("/dev/tty0", R_OK | W_OK) != 0) {
@@ -2112,7 +2112,7 @@ static int run_first_boot_setup(void) {
         unsetenv("LUMINE_LOG_CONSOLE_FD");
         setenv("SHELL_TTY", "/dev/tty0", 1);
         setenv("TERM", "linux", 1);
-        execl("/bin/hi", "hi", "--first-boot", (char *)NULL);
+        execl("/bin/hi", "hi", installer ? "--install" : "--first-boot", (char *)NULL);
         _exit(127);
     }
 
@@ -2133,6 +2133,12 @@ static int run_first_boot_setup(void) {
 
             sleep(1);
         }
+    }
+    if (installer) {
+        if (waited != child || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+            fprintf(stderr, "[init] installer failed, retry with hi --install\n");
+        }
+        return 0;
     }
     if (waited == child && WIFEXITED(status) && WEXITSTATUS(status) == 0 &&
         access("/var/lib/hi/complete", F_OK) == 0) {
@@ -2331,8 +2337,8 @@ static void load_test_usb_wifi(void) {
 }
 #endif
 
-// Тот же отдельный параметр загрузки резервирует Intel GPU в его нативном драйвере.
-static bool i915_reserves_gpu(void) {
+// Сопоставляем только целые параметры командной строки ядра.
+static bool boot_has_flag(const char *flag) {
     FILE *cmdline = fopen("/proc/cmdline", "r");
     if (!cmdline) return false;
     char *line = NULL;
@@ -2342,7 +2348,7 @@ static bool i915_reserves_gpu(void) {
         char *save;
         for (char *arg = strtok_r(line, " \t\r\n", &save); arg;
              arg = strtok_r(NULL, " \t\r\n", &save)) {
-            if (!strcmp(arg, "i915_pci_prepare")) {
+            if (!strcmp(arg, flag)) {
                 reserved = true;
                 break;
             }
@@ -2370,7 +2376,7 @@ static void load_kernel_modules(bool boot, unsigned added) {
         load_test_usb_wifi();
     }
 #endif
-    bool reserved_gpu = boot && i915_reserves_gpu();
+    bool reserved_gpu = boot && boot_has_flag("i915_pci_prepare");
     glob_t files = {0};
     if (!glob("/etc/modules-load.d/*.conf", 0, NULL, &files)) {
         for (size_t i = 0; i < files.gl_pathc; i++) {
@@ -2686,8 +2692,17 @@ int main(int argc, char **argv, char **envp) {
             0;
 
     int first_boot_result = 0;
-    if (desktop_ready || live) {
-        first_boot_result = run_first_boot_setup();
+    if (live && boot_has_flag("iso_install")) {
+        config.desktop_enabled = desktop_ready = 0;
+        printf("[init] ISO installer\n");
+        run_first_boot_setup(true);
+    } else if (live && boot_has_flag("iso_live")) {
+        printf("[init] ISO live session\n");
+        if (desktop_ready) {
+            setenv("SYNAPSE_LIVE_DESKTOP", "1", 1);
+        }
+    } else if (desktop_ready || live) {
+        first_boot_result = run_first_boot_setup(false);
     }
     if (first_boot_result > 0) {
         // Применяем настройки HI до запуска оболочек и служб

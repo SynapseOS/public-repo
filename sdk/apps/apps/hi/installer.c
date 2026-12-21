@@ -52,6 +52,7 @@ struct disk {
     struct gpt_header primary, backup;
     unsigned char *entries;
     size_t entries_bytes;
+    bool blank;
 };
 
 static int is_ru;
@@ -158,6 +159,15 @@ static int disk_open(struct disk *d, const char *path) {
     unsigned char sector[SECTOR];
     if (sectors < 4096 || read_full(d->fd, sector, sizeof(sector), SECTOR)) {
         goto bad;
+    }
+    // Только кандидат. Полная проверка выполняется после выбора и подтверждения.
+    static const unsigned char zero[512];
+    if (!(d->bytes % SECTOR) && !memcmp(sector, zero, sizeof(zero)) &&
+        !read_full(d->fd, sector, sizeof(sector), 0) && !memcmp(sector, zero, sizeof(zero)) &&
+        !read_full(d->fd, sector, sizeof(sector), d->bytes - SECTOR) &&
+        !memcmp(sector, zero, sizeof(zero))) {
+        d->blank = true;
+        return 0;
     }
     memcpy(&d->primary, sector, sizeof(d->primary));
     if (valid_header(&d->primary, sectors, 1)) {
@@ -325,11 +335,14 @@ static int find_empty(struct disk *d) {
     return -1;
 }
 
-static bool esp_type(const unsigned char type[16]) {
-    static const unsigned char esp[16] = {0x28, 0x73, 0x2a, 0xc1, 0x1f, 0xf8,
+static const unsigned char linux_type[16] = {0xaf, 0x3d, 0xc6, 0x0f, 0x83, 0x84,
+                                                 0x72, 0x47, 0x8e, 0x79, 0x3d, 0x69,
+                                                 0xd8, 0x47, 0x7d, 0xe4};
+static const unsigned char esp_guid[16] = {0x28, 0x73, 0x2a, 0xc1, 0x1f, 0xf8,
                                           0xd2, 0x11, 0xba, 0x4b, 0x00, 0xa0,
                                           0xc9, 0x3e, 0xc9, 0x3b};
-    return !memcmp(type, esp, 16);
+static bool esp_type(const unsigned char type[16]) {
+    return !memcmp(type, esp_guid, 16);
 }
 
 static void partition_path(const struct disk *d, unsigned index, char *path,
@@ -703,7 +716,8 @@ static void random_guid(unsigned char guid[16]) {
         if (fd >= 0) {
             close(fd);
         }
-        uint64_t x = (uint64_t)time(NULL) ^ (uint64_t)getpid();
+        static uint64_t sequence;
+        uint64_t x = (uint64_t)time(NULL) ^ (uint64_t)getpid() ^ (++sequence << 16);
         for (int i = 0; i < 16; i++) {
             x = x * 6364136223846793005ULL + 1;
             guid[i] = (unsigned char)(x >> 32);
@@ -796,6 +810,179 @@ static int edit_partition(struct disk *d, bool remove) {
     return commit_gpt(d);
 }
 
+// Проверяем весь выбранный диск до первой записи, включая резервную GPT.
+static int check_blank(struct disk *d) {
+    static const unsigned char zeros[262144];
+    unsigned char *buf = malloc(sizeof(zeros));
+    if (!buf) return -1;
+    for (uint64_t off = 0; off < d->bytes;) {
+        size_t n = d->bytes - off < sizeof(zeros) ? d->bytes - off : sizeof(zeros);
+        if (read_full(d->fd, buf, n, (off_t)off)) {
+            free(buf);
+            errno = EIO;
+            return -1;
+        }
+        if (memcmp(buf, zeros, n)) {
+            free(buf);
+            errno = EEXIST;
+            return -1;
+        }
+        off += n;
+        if (!(off % (256ULL << 20))) {
+            printf("\r%s %llu / %llu MiB", tt("Checking", "Проверка"),
+                   (unsigned long long)(off >> 20), (unsigned long long)(d->bytes >> 20));
+            fflush(stdout);
+        }
+    }
+    free(buf);
+    puts("");
+    return 0;
+}
+
+#define ESP_START 2048ULL
+#define ESP_COUNT (128ULL * 2048)
+#define ROOT_START (ESP_START + ESP_COUNT)
+
+static int plan_blank(struct disk *d, uint64_t bytes) {
+    uint64_t sectors = d->bytes / SECTOR;
+    if (!d->blank || !bytes || bytes % SECTOR || sectors <= ROOT_START + 33 ||
+        bytes / SECTOR > sectors - ROOT_START - 33) {
+        errno = ENOSPC;
+        return -1;
+    }
+    d->entries_bytes = 128 * sizeof(struct gpt_entry);
+    d->entries = calloc(1, d->entries_bytes);
+    if (!d->entries) return -1;
+    d->primary = (struct gpt_header){
+        .signature = "EFI PART", .revision = 0x10000, .header_size = sizeof(struct gpt_header),
+        .current_lba = 1, .backup_lba = sectors - 1, .first_usable_lba = 34,
+        .last_usable_lba = sectors - 34, .entries_lba = 2,
+        .entry_count = 128, .entry_size = sizeof(struct gpt_entry)
+    };
+    random_guid(d->primary.disk_guid);
+    d->backup = d->primary;
+    d->backup.current_lba = sectors - 1;
+    d->backup.backup_lba = 1;
+    d->backup.entries_lba = sectors - 33;
+    struct gpt_entry *esp = entry_at(d, 0), *root = entry_at(d, 1);
+    memcpy(esp->type, esp_guid, 16);
+    random_guid(esp->unique);
+    esp->first_lba = ESP_START;
+    esp->last_lba = ROOT_START - 1;
+    set_name(esp, "SYNAPSE_BOOT");
+    memcpy(root->type, linux_type, 16);
+    random_guid(root->unique);
+    root->first_lba = ROOT_START;
+    root->last_lba = d->primary.last_usable_lba;
+    set_name(root, "SYNAPSE_ROOT");
+    return 0;
+}
+
+static int commit_blank(struct disk *d) {
+    unsigned char mbr[512] = {0};
+    uint64_t count = d->bytes / SECTOR - 1;
+    uint32_t length = count > UINT32_MAX ? UINT32_MAX : (uint32_t)count;
+    mbr[448] = 2;
+    mbr[450] = 0xee;
+    memset(mbr + 451, 0xff, 3);
+    mbr[454] = 1;
+    memcpy(mbr + 458, &length, 4);
+    mbr[510] = 0x55;
+    mbr[511] = 0xaa;
+    if (commit_gpt(d) || write_full(d->fd, mbr, sizeof(mbr), 0) || fsync(d->fd)) return -1;
+    return 0;
+}
+
+// До публикации GPT узла раздела ещё нет. Обе утилиты e2fsprogs
+// поддерживают смещение в байтах через ext2fs_open2.
+static int run_ext_tool(const char *tool, const char *first, const char *second) {
+    fflush(stdout);
+    pid_t pid = fork();
+    if (pid < 0) return -1;
+    if (!pid) {
+        execl(tool, tool, first, second, (char *)NULL);
+        _exit(127);
+    }
+    int status;
+    pid_t ret;
+    do {
+        ret = waitpid(pid, &status, 0);
+    } while (ret < 0 && errno == EINTR);
+    if (ret < 0) return -1;
+    if (!WIFEXITED(status) || WEXITSTATUS(status)) {
+        fprintf(stderr, "%s %s\n", tool, tt("failed", "завершился с ошибкой"));
+        errno = EIO;
+        return -1;
+    }
+    return 0;
+}
+
+static int grow_root(struct disk *d, uint64_t image_bytes) {
+    struct gpt_entry *root = entry_at(d, 1);
+    uint64_t offset = root->first_lba * SECTOR;
+    uint64_t blocks = (root->last_lba - root->first_lba + 1) / 8;
+    struct stat st;
+    // resize2fs может обрезать обычный файл. Разрешаем только блочное устройство.
+    if (fstat(d->fd, &st) || !S_ISBLK(st.st_mode) || device_size(d->fd) != d->bytes) {
+        errno = ENODEV;
+        return -1;
+    }
+    char target[192], count[32];
+    snprintf(target, sizeof(target), "%s?offset=%llu", d->path, (unsigned long long)offset);
+    snprintf(count, sizeof(count), "%llu", (unsigned long long)blocks);
+    for (int pass = 0; pass < 2; ++pass) {
+        // Размер блока из mkfs.ext4 -b 4096. Не допускаем выхода за резерв GPT.
+        uint32_t sb[256];
+        if (read_full(d->fd, sb, sizeof(sb), offset + 1024)) return -1;
+        uint64_t actual = sb[1] | ((uint64_t)sb[84] << 32);
+        if ((sb[14] & 0xffff) != 0xef53 || sb[6] != 2 || !sb[8] ||
+            actual > blocks || actual * 4096 < image_bytes ||
+            (!pass && actual * 4096 != image_bytes) ||
+            (pass && blocks != actual && (actual % sb[8] || blocks - actual >= sb[8]))) {
+            errno = EINVAL;
+            return -1;
+        }
+        // Слишком короткую последнюю группу ext4 может округлить вниз.
+        if (pass || actual == blocks) break;
+        puts(tt("Expanding ext4...", "Расширение ext4..."));
+        if (run_ext_tool("/bin/resize2fs", target, count) || fsync(d->fd)) return -1;
+    }
+    return run_ext_tool("/bin/e2fsck", "-fn", target);
+}
+
+static int install_blank(struct disk *d, const char *payload) {
+    uint64_t bytes = payload_size(payload);
+    char image[320];
+    const char *slash = strrchr(payload, '/');
+    if (!slash || (size_t)(slash - payload) + sizeof("/esp.xz") > sizeof(image)) {
+        errno = EINVAL;
+        return -1;
+    }
+    snprintf(image, sizeof(image), "%.*s/esp.xz", (int)(slash - payload), payload);
+    if (access(image, R_OK) || plan_blank(d, bytes) || access("/bin/resize2fs", X_OK) ||
+        access("/bin/e2fsck", X_OK)) return -1;
+    printf("%s %s\nGPT / UEFI x86_64\nSYNAPSE_BOOT  128 MiB (FAT32 120 MiB + Necromant 8 MiB)\n"
+           "SYNAPSE_ROOT  ext4 %llu MiB (%s)\n",
+           tt("Target disk", "Целевой диск"), d->path,
+           (unsigned long long)((d->primary.last_usable_lba - ROOT_START + 1) / 2048),
+           tt("all remaining space", "всё оставшееся место"));
+    puts(tt("The entire disk must contain only zeros. Type INSTALL to check and install.",
+            "Весь диск должен содержать только нули. Для проверки и установки введите INSTALL."));
+    fflush(stdout);
+    if (!confirm_word("INSTALL")) return 0;
+    if (device_size(d->fd) != d->bytes || check_blank(d)) {
+        puts(tt("\nDisk changed, unreadable or contains data. Nothing written.",
+                "\nДиск изменился, не читается или содержит данные. Записи не было."));
+        return -1;
+    }
+    if (copy_stream_to_disk(image, d->fd, ESP_START * SECTOR, ESP_COUNT * SECTOR, ESP_COUNT * SECTOR) ||
+        copy_stream_to_disk(payload, d->fd, ROOT_START * SECTOR, bytes, bytes) ||
+        grow_root(d, bytes) || commit_blank(d)) return -1;
+    puts(tt("Installed. Remove the ISO and boot the disk in UEFI mode.",
+            "Установка завершена. Извлеките носитель и загрузитесь с диска в режиме UEFI."));
+    return 0;
+}
+
 static int install_system(struct disk *d, const char *payload) {
     uint64_t image_bytes = payload_size(payload), start, end;
     int slot = find_empty(d);
@@ -863,9 +1050,6 @@ static int install_system(struct disk *d, const char *payload) {
 
     struct gpt_entry *e = entry_at(d, (unsigned)slot);
     memset(e, 0, d->primary.entry_size);
-    static const unsigned char linux_type[16] = {0xaf, 0x3d, 0xc6, 0x0f, 0x83, 0x84,
-                                                 0x72, 0x47, 0x8e, 0x79, 0x3d, 0x69,
-                                                 0xd8, 0x47, 0x7d, 0xe4};
     memcpy(e->type, linux_type, 16);
     random_guid(e->unique);
     e->first_lba = start;
@@ -916,15 +1100,15 @@ int hi_installer(int russian) {
     }
     if (!count) {
         fprintf(stderr, "%s\n",
-                tt("No writable GPT disk with valid primary and backup tables found.",
-                   "Не найден доступный для записи GPT-диск с исправными основной и "
-                   "резервной таблицами."));
+                tt("No writable blank or valid GPT disk found.",
+                   "Нет доступных для записи пустых дисков или дисков с исправной GPT."));
         return 1;
     }
     puts("\033[2J\033[HHI : SynapseOS installer\n");
     for (int i = 0; i < count; ++i) {
-        printf("  %d. %s  %llu MiB\n", i + 1, disks[i].path,
-               (unsigned long long)(disks[i].bytes / 1048576));
+        printf("  %d. %s  %llu MiB  %s\n", i + 1, disks[i].path,
+               (unsigned long long)(disks[i].bytes / 1048576),
+               disks[i].blank ? tt("No partition table (check required)", "Без разметки (нужна проверка)") : "GPT");
     }
 
     int selected =
@@ -938,7 +1122,8 @@ int hi_installer(int russian) {
 
     struct disk *d = &disks[selected];
     int result = 0;
-    for (;;) {
+    if (d->blank) result = install_blank(d, payload);
+    while (!d->blank) {
         show_partitions(d);
         uint64_t a = 0, b = 0;
         if (!largest_free(d, &a, &b)) {

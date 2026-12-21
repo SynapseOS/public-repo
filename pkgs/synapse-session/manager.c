@@ -4,7 +4,7 @@
 // Описание: Проверить пароль и передать графический ввод сеансу пользователя
 // Подсистема: графический сеанс
 // Первое изменение: 30.10.2026
-// Последнее изменение: 17.12.2026
+// Последнее изменение: 18.12.2026
 // Доступ: общедоступный
 
 #define _GNU_SOURCE
@@ -539,6 +539,29 @@ static void save_last_user(const char *name) {
 }
 
 // Повторять вход после выхода из рабочего стола, сохраняя root только у менеджера
+// Временная учётная запись существует только в корне Live ISO.
+static bool live_account(struct session_account *account) {
+    const char *live = getenv("SYNAPSE_LIVE");
+    const char *desktop = getenv("SYNAPSE_LIVE_DESKTOP");
+    if (!live || strcmp(live, "1") || !desktop || strcmp(desktop, "1") ||
+        access("/dev/ram0", F_OK) != 0) {
+        return false;
+    }
+    struct passwd *pw = getpwnam("live");
+    if (!pw || pw->pw_uid != 1000 || pw->pw_gid != 1000 ||
+        !pw->pw_dir || strcmp(pw->pw_dir, "/home/live")) {
+        return false;
+    }
+    struct spwd *shadow = getspnam("live");
+    if (!shadow || !shadow->sp_pwdp || strcmp(shadow->sp_pwdp, "!")) {
+        return false;
+    }
+    account->uid = account->gid = 1000;
+    strcpy(account->name, "live");
+    strcpy(account->home, "/home/live");
+    return true;
+}
+
 int main(void) {
     if (geteuid() != 0) {
         fputs("synapse-session-manager: root required\n", stderr);
@@ -576,15 +599,19 @@ int main(void) {
 #endif
     while (!stopping) {
         struct session_account account = {0};
-#ifdef SYN_I915_TEST_INIT
-        bool automatic = first_test_login && session_account_hash("aren", &account) != NULL &&
-                         account.uid != 0 && account.gid != 0 && strcmp(account.name, "aren") == 0;
-        first_test_login = false;
+        bool automatic = live_account(&account);
         if (automatic) {
+            fputs("synapse-session-manager: live desktop\n", stderr);
+        }
+#ifdef SYN_I915_TEST_INIT
+        if (!automatic && first_test_login && session_account_hash("aren", &account) != NULL &&
+            account.uid != 0 && account.gid != 0 && strcmp(account.name, "aren") == 0) {
+            automatic = true;
             fputs("synapse-session-manager: test login aren\n", stderr);
-        } else
+        }
+        first_test_login = false;
 #endif
-        {
+        if (!automatic) {
             struct login_request request = {0};
             if (!show_greeter(&request, error_text)) {
                 clear_secret(&request, sizeof(request));

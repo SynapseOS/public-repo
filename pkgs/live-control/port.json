@@ -1,0 +1,7 @@
+{
+  "name": "live-control",
+  "version": "1.0.0-r0",
+  "description": "Synapse Live diagnostics and partitions",
+  "build_system": "recipe",
+  "status": "experimental"
+}

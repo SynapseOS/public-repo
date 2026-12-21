@@ -1,8 +1,8 @@
 {
   "format": 1,
   "name": "e2fsprogs",
-  "version": "1.47.4-r1",
-  "description": "Offline ext filesystem repair utility",
+  "version": "1.47.4-r2",
+  "description": "Offline ext filesystem check, repair and resize utilities",
   "kind": "application",
   "arch": "x86_64",
   "abi": "synapse-x86_64-v1",
@@ -13,6 +13,12 @@
   "files": [
     {
       "path": "bin/e2fsck",
+      "type": "file",
+      "mode": 493,
+      "config": false
+    },
+    {
+      "path": "bin/resize2fs",
       "type": "file",
       "mode": 493,
       "config": false
