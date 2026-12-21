@@ -17,6 +17,8 @@
 #include <QComboBox>
 #include <QDateTime>
 #include <QDialog>
+#include <QCryptographicHash>
+#include <QThread>
 #include <QDir>
 #include <QDockWidget>
 #include <QFile>
@@ -65,6 +67,7 @@
 #include <ctime>
 #include <cstring>
 #include <fcntl.h>
+#include <memory>
 #include <unistd.h>
 
 static void filesStartupMark(const char *phase) {
@@ -371,8 +374,8 @@ public:
 		connect(places, &QListWidget::itemActivated, this, [this](QListWidgetItem *item) {
 			navigate(item->data(Qt::UserRole).toString());
 		});
-		connect(details, &QTreeView::doubleClicked, this, &FilesWindow::open);
-		connect(icons, &QListView::doubleClicked, this, &FilesWindow::open);
+		connect(details, &QTreeView::activated, this, &FilesWindow::open);
+		connect(icons, &QListView::activated, this, &FilesWindow::open);
 		for (QAbstractItemView *view : {static_cast<QAbstractItemView *>(details),
 		                              static_cast<QAbstractItemView *>(icons)}) {
 			view->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -627,7 +630,116 @@ private:
 		pasteAction->setEnabled(!clipboardPaths.isEmpty());
 	}
 
+	// Выбрать обработчик по расширению до попытки прочитать файл как изображение или текст
 	void open(const QModelIndex &index) {
+		const QFileInfo info(model->filePath(index));
+		if (info.isFile() && info.suffix().compare("apk", Qt::CaseInsensitive) == 0) {
+			openApk(info.absoluteFilePath());
+			return;
+		}
+		preview(index);
+	}
+
+	// Запускать Android отдельно, чтобы закрытие окна файлов не оборвало сеанс разрешений
+	void launchApk(const QString &path) {
+		if (!QProcess::startDetached(QStringLiteral("/bin/android-run"), {path})) {
+			QMessageBox::warning(this, QStringLiteral("Android"), QStringLiteral("Не удалось запустить android-run"));
+		}
+	}
+
+	// Запрашивать установку только для новой сборки основного профиля
+	void installApk(const QString &path) {
+		QMessageBox question(QMessageBox::Question, QStringLiteral("Android"),
+		    QStringLiteral("Установить и открыть «%1»?\nПриложение с таким же именем пакета может быть обновлено "
+		                   "даже при другой подписи.").arg(QFileInfo(path).fileName()),
+		    QMessageBox::Yes | QMessageBox::Cancel, this);
+		question.setTextFormat(Qt::PlainText);
+		question.setDefaultButton(QMessageBox::Cancel);
+		if (question.exec() != QMessageBox::Yes) {
+			return;
+		}
+
+		auto *job = new QProcess(this);
+		statusBar()->showMessage(QStringLiteral("Установка APK…"));
+		connect(job, &QProcess::errorOccurred, this, [this, job](QProcess::ProcessError error) {
+			if (error == QProcess::FailedToStart) {
+				statusBar()->clearMessage();
+				QMessageBox::warning(this, QStringLiteral("Android"), job->errorString());
+				job->deleteLater();
+			}
+		});
+		connect(job, &QProcess::finished, this, [this, job, path](int code, QProcess::ExitStatus result) {
+			statusBar()->clearMessage();
+			const QString detail = QString::fromUtf8(job->readAllStandardError()).right(1200);
+			job->deleteLater();
+			if (result == QProcess::NormalExit && code == 0) {
+				launchApk(path);
+				return;
+			}
+			QMessageBox error(QMessageBox::Warning, QStringLiteral("Android"),
+			    QStringLiteral("Не удалось установить APK"), QMessageBox::Ok, this);
+			error.setDetailedText(detail);
+			error.exec();
+		});
+		job->start(QStringLiteral("/bin/android-run"), {QStringLiteral("--install"), path});
+	}
+
+	// Сверить содержимое с выводом android-run --list вне потока интерфейса
+	void openApk(const QString &path) {
+		QFile enabled(QStringLiteral("/synapse/subsys/android/enabled"));
+		if (!QFileInfo(QStringLiteral("/bin/android-run")).isExecutable() ||
+		    !QFileInfo(QStringLiteral("/usr/share/android-rt/activity.template")).isFile() ||
+		    !enabled.open(QIODevice::ReadOnly) || enabled.read(1) != "1") {
+			if (!QProcess::startDetached(QStringLiteral("/bin/synapse-desktop"),
+			        {QStringLiteral("--settings"), QStringLiteral("--subsystem=android")})) {
+				QMessageBox::warning(this, QStringLiteral("Android"),
+				    QStringLiteral("Не удалось открыть настройки Android. Проверьте установку android-rt."));
+			}
+			return;
+		}
+
+		statusBar()->showMessage(QStringLiteral("Проверка APK…"));
+		auto result = std::make_shared<QVariant>();
+		auto *worker = QThread::create([path, result]() {
+			QFile file(path);
+			QCryptographicHash hash(QCryptographicHash::Sha256);
+			if (!file.open(QIODevice::ReadOnly) || !hash.addData(&file)) {
+				return;
+			}
+			QProcess list;
+			list.start(QStringLiteral("/bin/android-run"), {QStringLiteral("--list")});
+			if (!list.waitForFinished() || list.exitStatus() != QProcess::NormalExit || list.exitCode()) {
+				return;
+			}
+
+			const QByteArray suffix = "/" + hash.result().toHex() + ".apk";
+			bool installed = false;
+			for (const auto &row : list.readAllStandardOutput().split('\n')) {
+				const auto fields = row.split('\t');
+				if (fields.size() == 4 && fields[1] == "main" && fields[3].endsWith(suffix)) {
+					installed = true;
+					break;
+				}
+			}
+			*result = installed;
+		});
+		connect(worker, &QThread::finished, this, [this, result, path]() {
+			statusBar()->clearMessage();
+			if (!result->isValid()) {
+				QMessageBox::warning(this, QStringLiteral("Android"),
+				    QStringLiteral("Не удалось прочитать APK или список приложений Android."));
+			} else if (result->toBool()) {
+				launchApk(path);
+			} else {
+				installApk(path);
+			}
+		});
+		connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+		worker->start();
+	}
+
+	// Сохранить явный выбор встроенного просмотра для APK
+	void preview(const QModelIndex &index) {
 		const QString path = model->filePath(index);
 		QFileInfo info(path);
 		if (info.isDir()) {
@@ -691,7 +803,7 @@ private:
 			return;
 		}
 		if (program == QStringLiteral("Встроенный просмотр")) {
-			open(activeView()->currentIndex());
+			preview(activeView()->currentIndex());
 			return;
 		}
 		if (!QProcess::startDetached(program, {path})) {
