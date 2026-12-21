@@ -51,12 +51,13 @@ prepare
 # Старые {root} пути рецептов продолжают обозначать общий корень SDK и пакетов
 substitute() {
 	local text=$1 compiler_headers
+	text=${text//\{root\}\/.sdk\//"$SDK/"}
+	text=${text//\{root\}\/apps\//"$SDK/apps/"}
+	text=${text//\{root\}\/pkgs\/.work\//"$BUILD_ROOT/"}
 	if [[ $TARGET_ARCH == aarch64 ]]; then
 		if [[ $text == linux-x86_64 ]]; then text=linux-aarch64; fi
-		text=${text//\{root\}\/pkgs\/.work\//"$BUILD_ROOT/"}
 		text=${text//--host=x86_64-linux-musl/--host=aarch64-linux-musl}
 		text=${text//--build=x86_64-linux-gnu/--build=$(gcc -dumpmachine)}
-		text=${text//\{root\}\/apps\//"$SDK/apps/"}
 	fi
 	text=${text//\{root\}/$ROOT}
 	if [[ $TARGET_ARCH == aarch64 ]]; then
@@ -162,7 +163,7 @@ if jq -e .license_file "$spec" >/dev/null; then
 fi
 
 while IFS=$'\t' read -r destination origin; do
-	copy "$ROOT/$origin" "$destination"
+	copy "$(substitute "{root}/$origin")" "$destination"
 done \
 	< <(jq -r '.additional_files // {} | to_entries[] | [.key,.value] | @tsv' "$spec")
 

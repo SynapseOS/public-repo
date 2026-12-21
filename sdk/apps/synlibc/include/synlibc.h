@@ -37,6 +37,7 @@ int syn_proc_snapshot(struct lumine_process_info_v3 *items, size_t count);
 int syn_module_snapshot(struct syn_module_info_v1 *items, size_t count);
 int syn_module_state(const char *name);
 int syn_module_active(const char *name);
+int syn_module_load_file(const char *path);
 int syn_module_unload(const char *name);
 void syn_write_text(const char *text);
 void syn_write_u64(uint64_t n);
@@ -108,6 +109,8 @@ int64_t syn_clock_realtime(void);
 int syn_proc_get_name(char *buf, size_t size);
 int syn_vfs_dup(int fd);
 int syn_vfs_stat(int fd, struct syn_file_info_v1 *info);
+int syn_netdev_list(struct syn_netdev_info_v1 *items, size_t capacity);
+int syn_get_hostname(char *out, size_t size);
 int syn_netdev_snapshot(int index, struct syn_netdev_info_v1 *info);
 int syn_system_snapshot(struct syn_system_snapshot_v1 *info);
 

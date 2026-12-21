@@ -238,7 +238,7 @@ cmake -S "$source" -B "$work/build" \
 	-DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER \
 	-DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY \
 	-DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY \
-	-DICONV_INCLUDE_DIR="$ROOT/apps/musl/include" \
+	-DICONV_INCLUDE_DIR="$SDK/apps/musl/include" \
 	-DTRIEHASH_EXECUTABLE="$work/triehash-root/usr/bin/triehash" \
 	-DOPENSSL_ROOT_DIR="$sysroot/usr" \
 	-DCMAKE_INSTALL_PREFIX=/usr \

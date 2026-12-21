@@ -2510,6 +2510,11 @@ static void load_kernel_modules(bool boot, unsigned added) {
                     continue;
                 }
 
+                if (!strcmp(path, "/synapse/modules/linuxenv.skm") &&
+                    syn_module_state_by_name("linuxenv") == SYN_MODULE_RUNNING) {
+                    continue;
+                }
+
                 if (reserved_gpu && !strcmp(path, "/synapse/modules/intel-gpu.skm")) {
                     puts("[init] intel-gpu.skm skipped: GPU reserved for i915");
                     continue;
@@ -2918,6 +2923,11 @@ int main(int argc, char **argv, char **envp) {
                 report_necromant("F cloud-init retry fork failed");
             }
         }
+    }
+    // Существующий каталог или ссылку владельца сохраняем.
+    if (!access("/subsys/linuxkpi/mods", F_OK) &&
+        symlink("../subsys/linuxkpi/mods", "/lib/modules") < 0 && errno != EEXIST) {
+        perror("[init] /lib/modules");
     }
     load_kernel_modules(true, 0);
     parse_setup(&config);

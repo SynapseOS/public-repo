@@ -49,6 +49,29 @@ int valid_name(const char *s) {
     }
     return 1;
 }
+// Разрешены только индекс и файлы конкретного ABI, без произвольных путей подсистем.
+static int linuxkpi_path(const char *package, const char *path) {
+    static const char prefix[] = "subsys/linuxkpi/mods/6.12.121+deb13-amd64/";
+    static const char parts[] = "linuxkpi-modules-";
+    if (!strcmp(path, "sbin/modprobe")) {
+        return !strcmp(package, "linuxkpi");
+    }
+    if (strncmp(path, prefix, sizeof prefix - 1)) {
+        return 0;
+    }
+    path += sizeof prefix - 1;
+    if (!strcmp(path, "linuxkpi.dep")) {
+        return !strcmp(package, "linuxkpi-modules");
+    }
+    if (strncmp(package, parts, sizeof parts - 1) || strlen(package) != sizeof parts + 1 ||
+        strspn(package + sizeof parts - 1, "0123456789") != 2 || strncmp(path, "kernel/", 7)) {
+        return 0;
+    }
+    path += 7;
+    size_t n = strspn(path, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_");
+    return n && n <= 252 && !strcmp(path + n, ".ko");
+}
+
 int safe_path(const char *s) {
     if (!*s || *s == '/' || strlen(s) >= 512) {
         return 0;
@@ -515,7 +538,7 @@ struct package *parse_manifest(struct json *j, int t, enum package_origin origin
         if (!safe_path(f->path) || !strncmp(f->path, "lib/modules/", 12) ||
             (!strncmp(f->path, "synapse/modules/", 16) &&
              (strlen(f->path) < 21 || strcmp(f->path + strlen(f->path) - 4, ".skm"))) ||
-            (strncmp(f->path, "bin/", 4) && strncmp(f->path, "usr/bin/", 8) &&
+            (!linuxkpi_path(p->name, f->path) && strncmp(f->path, "bin/", 4) && strncmp(f->path, "usr/bin/", 8) &&
              strncmp(f->path, "lib/", 4) && strncmp(f->path, "synapse/modules/", 16) && strcmp(f->path, "lib64/ld-linux-x86-64.so.2") &&
              strncmp(f->path, "usr/share/", 10) && strncmp(f->path, "usr/lib/", 8) &&
              strncmp(f->path, "usr/include/", 12) &&

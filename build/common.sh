@@ -11,7 +11,7 @@ export LC_ALL=C.UTF-8
 
 # Загрузить закреплённый файл, проверить также ранее загруженные данные
 fetch() {
-	local url=$1 sum=$2 dest=$3
+	local url=$1 sum=$2 dest=$3 cached
 	[[ $sum =~ ^[a-f0-9]{64}$ ]] ||
 		{
 			echo 'Invalid SHA-256' >&2
@@ -20,8 +20,13 @@ fetch() {
 	mkdir -p "$(dirname "$dest")"
 
 	if [[ ! -f $dest ]]; then
-		curl --fail --location --connect-timeout 20 --max-time 900 --retry 3 \
-			--proto '=https' --proto-redir '=https' "$url" -o "$dest.download"
+		cached=${SYN_SOURCE_CACHE:-}/${dest#"$BUILD_ROOT/"}
+		if [[ -n ${SYN_SOURCE_CACHE:-} && $dest == "$BUILD_ROOT/"* && -f $cached ]]; then
+			cp --reflink=auto "$cached" "$dest.download"
+		else
+			curl --fail --location --connect-timeout 20 --max-time 900 --retry 3 \
+				--proto '=https' --proto-redir '=https' "$url" -o "$dest.download"
+		fi
 		printf '%s  %s\n' "$sum" "$dest.download" | sha256sum --check --status
 		mv "$dest.download" "$dest"
 	fi

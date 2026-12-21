@@ -117,7 +117,7 @@ static void run_program(char *line) {
 
 static void execute(char *line) {
     if (!strcmp(line, "help")) {
-        syn_write_text("help  abi  mem  stats  uptime  pid  pwd  hostname  echo TEXT  exit\ncd DIR  cat FILE  stat FILE  run /PATH [ARGS]  ip  wifi  netstat  time  top  synfetch  modules [NAME]\n");
+        syn_write_text("help  abi  mem  stats  uptime  pid  pwd  hostname  echo TEXT  exit\ncd DIR  cat FILE  stat FILE  run /PATH [ARGS]  ip  wifi  netstat  time  top  synfetch  modules [NAME]  modules load /synapse/modules/NAME.skm\n");
     } else if (!strcmp(line, "abi")) {
         struct syn_abi_info info;
         if (syn_abi_get_info(&info) == 0) {
@@ -128,27 +128,13 @@ static void execute(char *line) {
             syn_write_text(syn_feature_available(SYN_FEATURE_POSIX) == 1 ? " POSIX=yes\n" : " POSIX=no\n");
         }
     } else if (!strcmp(line, "hostname")) {
-        int fd = syn_vfs_open("/etc/cloud/settings.ini", O_RDONLY | O_NOFOLLOW, 0);
-        char settings[320];
-        if (fd >= 0) {
-            ssize_t n = syn_vfs_read(fd, settings, sizeof(settings) - 1);
-            syn_vfs_close(fd);
-            if (n > 0) {
-                settings[n] = 0;
-                char *value = strstr(settings, "Hostname = ");
-                if (value) {
-                    value += 11;
-                    char *end = strchr(value, '\n');
-                    if (end) {
-                        *end = 0;
-                    }
-                    syn_write_text(value);
-                    syn_write_text("\n");
-                    return;
-                }
-            }
+        char name[256];
+        if (syn_get_hostname(name, sizeof(name)) == 0) {
+            syn_write_text(name);
+            syn_write_text("\n");
+        } else {
+            syn_write_text("Hostname unavailable\n");
         }
-        syn_write_text("Hostname unavailable\n");
     } else if (!strcmp(line, "stats")) {
         int pid = syn_run_app("/bin/stats");
         if (pid <= 0 || syn_proc_wait(pid) != pid) {
@@ -172,6 +158,12 @@ static void execute(char *line) {
         }
     } else if (!strncmp(line, "run ", 4)) {
         run_program(line + 4);
+    } else if (!strncmp(line, "modules load ", 13)) {
+        if (syn_module_load_file(line + 13) != 0) {
+            syn_write_text("Module load failed\n");
+        } else {
+            syn_write_text("Module loaded\n");
+        }
     } else if (!strcmp(line, "modules") || !strncmp(line, "modules ", 8)) {
         static const char *states[] = {"unloaded", "loading", "loaded", "running", "failed", "unloading"};
         if (line[7]) {

@@ -26,6 +26,52 @@ int syn_vfs_stat(int fd, struct syn_file_info_v1 *info) {
     return (int)syscall3(SYS_SYN_VFS_STAT, fd, (uintptr_t)info, sizeof(*info));
 }
 
+int syn_netdev_list(struct syn_netdev_info_v1 *items, size_t capacity) {
+    return (int)syscall3(SYS_SYN_NETDEV_LIST, (uintptr_t)items, capacity, sizeof(*items));
+}
+
+// Общий источник имени для synsh и гостевого агента. Отбрасываем обрезанные строки.
+int syn_get_hostname(char *out, size_t size) {
+    int fd = syn_vfs_open("/etc/cloud/settings.ini", O_RDONLY | O_NOFOLLOW, 0);
+    if (fd < 0) {
+        return -1;
+    }
+    char settings[512];
+    ssize_t n = syn_vfs_read(fd, settings, sizeof(settings) - 1);
+    syn_vfs_close(fd);
+    if (!out || n <= 0) {
+        return -1;
+    }
+    settings[n] = 0;
+    for (char *line = settings; line && *line;) {
+        char *end = strchr(line, '\n');
+        if (!end && (size_t)n == sizeof(settings) - 1) {
+            return -1;
+        }
+        if (end) {
+            *end++ = 0;
+        }
+        if (!strncmp(line, "Hostname = ", 11)) {
+            const char *name = line + 11;
+            size_t len = strlen(name);
+            if (!len || len >= size) {
+                return -1;
+            }
+            for (size_t i = 0; i < len; ++i) {
+                char c = name[i];
+                if (!(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') &&
+                    !(c >= '0' && c <= '9') && c != '.' && c != '-' && c != '_') {
+                    return -1;
+                }
+            }
+            memcpy(out, name, len + 1);
+            return 0;
+        }
+        line = end;
+    }
+    return -1;
+}
+
 int syn_netdev_snapshot(int index, struct syn_netdev_info_v1 *info) {
     return (int)syscall3(SYS_SYN_NETDEV_SNAPSHOT, index, (uintptr_t)info, sizeof(*info));
 }
@@ -49,6 +95,10 @@ int syn_module_state(const char *name) {
 int syn_module_active(const char *name) {
     int state = syn_module_state(name);
     return state < 0 ? state : state == SYN_MODULE_RUNNING;
+}
+
+int syn_module_load_file(const char *path) {
+    return (int)syscall1(SYS_SYN_MODULE_LOAD_FILE, (uintptr_t)path);
 }
 
 int syn_module_unload(const char *name) {

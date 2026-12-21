@@ -3,8 +3,8 @@
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." &&
 	pwd)
-musl="$root/apps/musl"
-sysroot="$root/pkgs/.work/libstdcxx/sysroot"
+musl="${SDK:-$root/.sdk}/apps/musl"
+sysroot="${BUILD_ROOT:-$root/pkgs/.work}/libstdcxx/sysroot"
 headers=$(gcc -print-file-name=include)
 link=1
 

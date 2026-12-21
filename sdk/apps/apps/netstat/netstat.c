@@ -12,9 +12,14 @@
 #include <synlibc.h>
 
 int main(void) {
-    struct syn_netdev_info_v1 dev;
-    int pos = 0;
-    while (syn_netdev_snapshot(pos, &dev) == 0) {
+    struct syn_netdev_info_v1 items[SYN_NETDEV_LIST_MAX];
+    int count = syn_netdev_list(items, SYN_NETDEV_LIST_MAX);
+    if (count < 0) {
+        syn_write_text("Network snapshot unavailable\n");
+        return 1;
+    }
+    for (int pos = 0; pos < count; ++pos) {
+        struct syn_netdev_info_v1 dev = items[pos];
         syn_write_text(dev.name);
         syn_write_text(dev.link_up ? " up mtu=" : " down mtu=");
         syn_write_u64(dev.mtu);
@@ -23,10 +28,9 @@ int main(void) {
         syn_write_text(" tx_bytes=");
         syn_write_u64(dev.tx_bytes);
         syn_write_text("\n");
-        ++pos;
     }
     syn_write_text("interfaces=");
-    syn_write_u64(pos);
+    syn_write_u64(count);
     syn_write_text("\n");
     return 0;
 }

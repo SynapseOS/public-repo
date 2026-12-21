@@ -4,7 +4,7 @@
 # Первое изменение: 18.10.2026, последнее изменение: 18.10.2026
 # Статус доступа: общедоступный
 
-"$CC" -O2 -I"$SDK/apps/apps/common" "$port/main.c" -lcrypt -o "$payload/bin/webpanel"
+"$CC" -O2 -I"$SDK/apps/apps/common" -I"$SDK/include" "$port/main.c" -lcrypt -o "$payload/bin/webpanel"
 
 for file in index.html app.js style.css; do
 	copy "$port/files/$file" "usr/share/webpanel/$file"

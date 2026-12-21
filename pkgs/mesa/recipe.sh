@@ -2,7 +2,7 @@
 # Автор: Елчинян Арен Артурович, 2026
 # Архитектура: x86_64, ABI: synapse-x86_64-v1
 # Подсистема: сборка пакетов
-# Первое изменение: 18.10.2026, последнее изменение: 08.12.2026
+# Первое изменение: 18.10.2026, последнее изменение: 21.12.2026
 # Статус доступа: общедоступный
 
 mako_available() {
@@ -112,14 +112,14 @@ if [[ ! -e $alias_path ]]; then
 fi
 [[ $(realpath "$alias_path") == $(realpath "$work/wayland-sdk") ]]
 # pkg-config не должен возвращать Meson путь с кириллицей, alias обязан переживать перезапуски
-sysroot_link=/tmp/synapse-public-mesa
-if [[ -L $sysroot_link ]]; then
-	[[ $(realpath "$sysroot_link") == $(realpath "$alias_path") ]]
-elif [[ -e $sysroot_link ]]; then
-	echo "$sysroot_link already exists and is not the expected symlink" >&2
-	exit 1
-else
-	ln -s "$(realpath "$alias_path")" "$sysroot_link"
+sysroot_link="$alias_path"
+if [[ $alias_path == *[!a-zA-Z0-9_./+-]* ]]; then
+	suffix=$(printf '%s' "$alias_path" | sha256sum | cut -c1-24)
+	sysroot_link="/tmp/synapse-sysroot-$UID-$suffix"
+	if [[ ! -L $sysroot_link ]]; then
+		ln -sT "$(realpath "$alias_path")" "$sysroot_link"
+	fi
+	[[ -L $sysroot_link && $(realpath "$sysroot_link") == $(realpath "$alias_path") ]]
 fi
 export PKG_CONFIG_SYSROOT_DIR="$sysroot_link"
 export PKG_CONFIG_LIBDIR="$sysroot_link/usr/lib/pkgconfig:$sysroot_link/usr/share/pkgconfig"

@@ -47,7 +47,7 @@ BUILD_INPUTS := $(filter-out $(ROOT)/build/repository.sh $(ROOT)/build/repositor
 all: native $(PACKAGES)
 list:
 	@printf '%s\n' $(PACKAGES)
-check-tools:
+check-tools: host-tools
 	@for tool in bash jq curl sha256sum tar bsdtar patch flock make gcc readelf; do \
 		command -v $$tool >/dev/null; \
 	done
@@ -125,7 +125,12 @@ dos-launcher: $(BUILD_ROOT)/qt6-base/.built $(BUILD_ROOT)/qt6-wayland/.built
 include $(ROOT)/build/dependencies.mk
 
 # Нативные приложения используют тот же открытый SDK, что и пакетные рецепты
-.PHONY: native native-libs
+.PHONY: native native-libs native-services
+ifeq ($(TARGET_ARCH),x86_64)
+native: native-services
+native-services: sdk
+	+$(MAKE) -C "$(SDK)/apps/synlibc" NATIVE_OUT="$(BUILD_ROOT)/native-services" native-system native-tests
+endif
 native-libs: sdk
 	+$(MAKE) -C "$(SDK)/apps/synlibc" -j"$(JOBS)"
 	+$(MAKE) -C "$(SDK)/apps/libs" -j"$(JOBS)"
