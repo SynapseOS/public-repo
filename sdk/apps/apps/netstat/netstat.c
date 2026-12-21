@@ -1,13 +1,37 @@
 // netstat.c: Просмотр сетевых интерфейсов
 // Автор: Елчинян Арен Артурович, 2026
-// Архитектура: x86_64, ABI: Linux (ELF64)
+// Архитектура: x86_64, ABI: SynAPI или Linux (ELF64)
 //
 // Получение адресов и состояния устройств через SynAPI
 // Подсистема: пользовательские системные утилиты
 // Первое изменение в истории Git: 11.10.2026
-// Последнее изменение: 14.10.2026
+// Последнее изменение: 21.12.2026
 // Доступ: общедоступный
 
+#ifdef SYN_NATIVE_CONSOLE
+#include <synlibc.h>
+
+int main(void) {
+    struct syn_netdev_info_v1 dev;
+    int pos = 0;
+    while (syn_netdev_snapshot(pos, &dev) == 0) {
+        syn_write_text(dev.name);
+        syn_write_text(dev.link_up ? " up mtu=" : " down mtu=");
+        syn_write_u64(dev.mtu);
+        syn_write_text(" rx_bytes=");
+        syn_write_u64(dev.rx_bytes);
+        syn_write_text(" tx_bytes=");
+        syn_write_u64(dev.tx_bytes);
+        syn_write_text("\n");
+        ++pos;
+    }
+    syn_write_text("interfaces=");
+    syn_write_u64(pos);
+    syn_write_text("\n");
+    return 0;
+}
+
+#else
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <string.h>
@@ -49,3 +73,5 @@ int main(int argc, char **argv) {
     }
     return 0;
 }
+
+#endif

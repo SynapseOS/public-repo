@@ -1,13 +1,189 @@
 // ip.c: Адреса интерфейсов и подключённые маршруты
 // Автор: Елчинян Арен Артурович, 2026
-// Архитектура: x86_64, ABI: Linux (ELF64)
+// Архитектура: x86_64, ABI: SynAPI или Linux (ELF64)
 //
-// Адреса получаем через SynAPI, сведения о маршрутах : из procfs
+// Подключённые сети и шлюзы из SynAPI или procfs
 // Подсистема: пользовательские сетевые утилиты
 // Первое изменение в истории Git: 11.10.2026
-// Последнее изменение: 14.10.2026
+// Последнее изменение: 21.12.2026
 // Доступ: общедоступный
 
+#ifdef SYN_NATIVE_CONSOLE
+#include <synlibc.h>
+#include <dev/net.h>
+
+static int parse_ipv4(const char *text, uint32_t *value) {
+    uint32_t v = 0;
+    for (unsigned i = 0; i < 4; ++i) {
+        if (*text < '0' || *text > '9') {
+            return -1;
+        }
+        unsigned octet = 0;
+        const char *start = text;
+        while (*text >= '0' && *text <= '9') {
+            octet = 10 * octet + (*text++ - '0');
+            if (octet > 255 || (text - start > 1 && *start == '0')) {
+                return -1;
+            }
+        }
+        if (*text != (i == 3 ? 0 : '.')) {
+            return -1;
+        }
+        ++text;
+        v = (v << 8) | octet;
+    }
+    *value = v;
+    return 0;
+}
+
+static void ipv4(uint32_t address) {
+    for (int shift = 24; shift >= 0; shift -= 8) {
+        if (shift != 24) {
+            syn_write_text(".");
+        }
+        syn_write_u64((address >> shift) & 255);
+    }
+}
+
+static int prefix(uint32_t mask) {
+    uint32_t inverse = ~mask;
+    if (!mask || (inverse & (inverse + 1))) {
+        return -1;
+    }
+    int bits = 0;
+    for (; mask; mask <<= 1) {
+        ++bits;
+    }
+    return bits;
+}
+
+static void link_info(const struct syn_netdev_info_v1 *dev) {
+    syn_write_u64(dev->index);
+    syn_write_text(": ");
+    syn_write_text(dev->name);
+    syn_write_text(" mtu ");
+    syn_write_u64(dev->mtu);
+    syn_write_text(dev->link_up ? " state UP\n" : " state DOWN\n");
+    uint8_t mac[6];
+    if (syn_netdev_mac_get(dev->index, mac, sizeof(mac)) == 6) {
+        const char hex[] = "0123456789abcdef";
+        char text[18];
+        for (int i = 0; i < 6; ++i) {
+            text[i * 3] = hex[mac[i] >> 4];
+            text[i * 3 + 1] = hex[mac[i] & 15];
+            text[i * 3 + 2] = i == 5 ? 0 : ':';
+        }
+        syn_write_text("    link/ether ");
+        syn_write_text(text);
+        syn_write_text("\n");
+    }
+}
+
+static void show(const struct syn_netdev_info_v1 *dev, int route, int link) {
+    if (!route) {
+        link_info(dev);
+    }
+    if (link || (route && !dev->link_up)) {
+        return;
+    }
+    struct syn_netdev_ipv4_info_v1 ip;
+    if (!syn_netdev_ipv4_snapshot(dev->index, &ip) && ip.address) {
+        int bits = prefix(ip.netmask);
+        if (route && bits < 0) {
+            return;
+        }
+        if (route && ip.gateway) {
+            syn_write_text("default via ");
+            ipv4(ip.gateway);
+            syn_write_text(" dev ");
+            syn_write_text(dev->name);
+            syn_write_text("\n");
+        }
+        if (!route) {
+            syn_write_text("    inet ");
+        }
+        ipv4(route ? ip.address & ip.netmask : ip.address);
+        if (bits >= 0) {
+            syn_write_text("/");
+            syn_write_u64(bits);
+        }
+        if (route) {
+            syn_write_text(" dev ");
+            syn_write_text(dev->name);
+            syn_write_text(" src ");
+            ipv4(ip.address);
+        }
+        syn_write_text("\n");
+    }
+    char v6[40] = {0};
+    if (!route && syn_netdev_get_ipv6(dev->index, v6, sizeof(v6)) > 0 && strcmp(v6, "::")) {
+        syn_write_text("    inet6 ");
+        syn_write_text(v6);
+        syn_write_text("\n");
+    }
+}
+
+int main(int argc, char **argv) {
+    const char *cmd = argc > 1 ? argv[1] : "addr";
+    int set = !strcmp(cmd, "set");
+    int route = !strcmp(cmd, "route") || !strcmp(cmd, "r");
+    int link = !strcmp(cmd, "link") || !strcmp(cmd, "l");
+    const char *name = NULL;
+    if (set && argc == 6) {
+        name = argv[2];
+    } else if (!set && (link || route || !strcmp(cmd, "addr") || !strcmp(cmd, "a"))) {
+        int i = 2;
+        if (i < argc && !strcmp(argv[i], "show")) {
+            ++i;
+        }
+        if (i < argc && !strcmp(argv[i], "dev")) {
+            if (++i == argc) {
+                goto usage;
+            }
+        }
+        if (i < argc) {
+            name = argv[i++];
+        }
+        if (i < argc) {
+            goto usage;
+        }
+    } else {
+        goto usage;
+    }
+    struct syn_netdev_info_v1 dev;
+    for (int pos = 0; !syn_netdev_snapshot(pos, &dev); ++pos) {
+        if (name && strcmp(dev.name, name)) {
+            continue;
+        }
+        if (set) {
+            struct syn_netdev_ipv4_info_v1 ip;
+            if (parse_ipv4(argv[3], &ip.address) || parse_ipv4(argv[4], &ip.netmask) ||
+                parse_ipv4(argv[5], &ip.gateway) || !ip.address || prefix(ip.netmask) < 0) {
+                syn_write_text("ip: invalid IPv4 configuration\n");
+                return 1;
+            }
+            if (syn_netdev_set_ipv4(dev.index, &ip)) {
+                syn_write_text("ip: configuration failed\n");
+                return 1;
+            }
+            syn_write_text("IPv4 configuration queued.\n");
+            return 0;
+        }
+        show(&dev, route, link);
+        if (name) {
+            return 0;
+        }
+    }
+    if (name) {
+        syn_write_text("ip: interface not found\n");
+        return 1;
+    }
+    return 0;
+usage:
+    syn_write_text("ip [link|addr|route] [show] [dev NAME]\nip set NAME ADDRESS NETMASK GATEWAY\n");
+    return 1;
+}
+#else
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdint.h>
@@ -125,3 +301,5 @@ int main(int argc, char **argv) {
     }
     return 0;
 }
+
+#endif

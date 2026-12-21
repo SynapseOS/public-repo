@@ -1,13 +1,70 @@
 // init.c: Инициализация пользовательского пространства
 // Автор: Елчинян Арен Артурович, 2026
-// Архитектура: x86_64, ABI: Linux (ELF64)
+// Архитектура: x86_64, ABI: SynAPI или Linux (ELF64)
 //
 // Настройка аккаунтов, терминалов, сети и запуск служб
 // Подсистема: init
 // Первое изменение в истории Git: 09.10.2026
-// Последнее изменение: 17.12.2026
+// Последнее изменение: 21.12.2026
 // Доступ: общедоступный
 
+#ifdef SYN_NATIVE_CONSOLE
+#include <synlibc.h>
+
+// Отдельный профиль для нативной консоли, без служб рабочего стола.
+int main(void) {
+    int seed = syn_vfs_open("/etc/cloud/seed/nocloud/meta-data", O_RDONLY | O_NOFOLLOW, 0);
+    if (seed >= 0) {
+        syn_vfs_close(seed);
+        int cloud = syn_run_app("/bin/cloud-init");
+        if (cloud <= 0 || syn_proc_wait(cloud) != cloud) {
+            const char msg[] = "syninit: cloud-init launch or wait failed\n";
+            syn_vfs_write(2, msg, sizeof(msg) - 1);
+        }
+    }
+    // Отсутствие агента в образе не должно блокировать локальную консоль.
+    int agent = syn_vfs_open("/bin/qemu-ga", O_RDONLY | O_NOFOLLOW, 0);
+    bool manage_agent = agent >= 0;
+    if (manage_agent) {
+        syn_vfs_close(agent);
+    }
+    const char ready[] = "syninit: SynAPI console ready\n";
+    syn_vfs_write(1, ready, sizeof(ready) - 1);
+    int64_t shell = 0;
+    int64_t qga = 0;
+    for (;;) {
+        if (manage_agent && qga <= 0) {
+            qga = syn_run_app("/bin/qemu-ga");
+            if (qga <= 0) {
+                const char msg[] = "syninit: QGA failed to start\n";
+                syn_vfs_write(2, msg, sizeof(msg) - 1);
+            }
+        }
+        if (shell <= 0) {
+            shell = syn_run_app("/bin/synsh");
+            if (shell <= 0) {
+                const char msg[] = "syninit: cannot start /bin/synsh\n";
+                syn_vfs_write(2, msg, sizeof(msg) - 1);
+                syn_sleep(1000);
+                continue;
+            }
+        }
+        // Собираем также осиротевшие дочерние процессы, не запуская вторую оболочку.
+        int64_t exited = syn_proc_wait(-1);
+        if (exited == shell) {
+            shell = 0;
+        } else if (exited > 0 && exited == qga) {
+            qga = 0;
+            const char msg[] = "syninit: QGA exited, restarting\n";
+            syn_vfs_write(2, msg, sizeof(msg) - 1);
+        } else if (exited > 0) {
+            continue;
+        }
+        // Ограничиваем частоту перезапусков, в том числе при немедленном падении службы.
+        syn_sleep(1000);
+    }
+}
+#else
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdint.h>
@@ -3183,3 +3240,5 @@ int main(int argc, char **argv, char **envp) {
 
     return 0;
 }
+
+#endif /* SYN_NATIVE_CONSOLE */

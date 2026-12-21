@@ -5,7 +5,7 @@
     Описание: В пользовательские записи не попадают адреса объектов ядра
     Подсистема: управление оборудованием
     Первое изменение: 03.12.2026
-    Последнее изменение: 03.12.2026
+    Последнее изменение: 21.12.2026
     Доступ: общедоступный
 */
 #ifndef SYNAPSE_MANAGEMENT_H
@@ -21,6 +21,63 @@
 #define SYS_SYN_DEVICE_INPUT_CONTROL 105016UL
 #define SYS_SYN_MODULE_LOAD_FILE 105017UL
 #define SYS_SYN_MODULE_SOURCES 105018UL
+#define SYS_SYN_SYSTEM_SNAPSHOT 105019UL
+#define SYS_SYN_NETDEV_SNAPSHOT 105020UL
+#define SYS_SYN_NETDEV_IPV4_SNAPSHOT 105021UL
+#define SYS_SYN_MODULE_STATE 105022UL
+#define SYS_SYN_WIFI_CONTROL 105023UL
+#define SYN_NET_WIFI (1U << 8)
+#define SYN_NET_WIFI_USB (1U << 9)
+
+// Снимок без удержания модуля. Использование службы требует отдельной ссылки.
+enum syn_module_state_v1 {
+    SYN_MODULE_UNLOADED = 0,
+    SYN_MODULE_LOADING,
+    SYN_MODULE_LOADED,
+    SYN_MODULE_RUNNING,
+    SYN_MODULE_FAILED,
+    SYN_MODULE_UNLOADING
+};
+
+// PROC_SPAWN принимает последовательность строк с завершающими нулями.
+// Первая строка задаёт абсолютный путь и argv[0].
+#define SYN_SPAWN_MAX_ARGS 32U
+#define SYN_SPAWN_MAX_BYTES 4096U
+
+// Адреса представлены в порядке байтов хоста.
+struct syn_netdev_ipv4_info_v1 {
+    uint32_t address;
+    uint32_t netmask;
+    uint32_t gateway;
+};
+
+struct syn_file_info_v1 {
+    uint64_t inode;
+    int64_t size;
+    uint32_t mode;
+    uint32_t links;
+};
+
+struct syn_netdev_info_v1 {
+    char name[16];
+    uint32_t index;
+    uint32_t mtu;
+    uint32_t link_up;
+    uint32_t flags;
+    uint64_t rx_packets;
+    uint64_t tx_packets;
+    uint64_t rx_bytes;
+    uint64_t tx_bytes;
+};
+
+// Только локальные показатели, без идентификаторов и сетевых адресов.
+struct syn_system_snapshot_v1 {
+    uint64_t uptime_seconds;
+    uint64_t total_bytes;
+    uint64_t free_bytes;
+    uint64_t process_count;
+};
+
 #define SYN_MODULE_SOURCE_BOOT 1U
 #define SYN_MODULE_SOURCE_FILE 2U
 #define SYN_MODULE_SOURCE_MEMORY 3U

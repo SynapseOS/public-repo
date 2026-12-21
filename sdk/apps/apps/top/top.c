@@ -1,12 +1,57 @@
 // top.c: Таблица процессов в терминале
 // Автор: Елчинян Арен Артурович, 2026
-// Архитектура: x86_64, ABI: Linux (ELF64)
+// Архитектура: x86_64, ABI: SynAPI или Linux (ELF64)
 //
 // Подсистема: Таблица процессов в терминале в пользовательском пространстве
 // Первое изменение в истории Git: 11.10.2026
-// Последнее изменение: 27.10.2026
+// Последнее изменение: 21.12.2026
 // Доступ: общедоступный
 
+#ifdef SYN_NATIVE_CONSOLE
+#include <synlibc.h>
+
+// Один снимок с фактическим временем CPU, без предположений о частоте таймера.
+int main(void) {
+    size_t count = syn_proc_get_count() + 16;
+    if (count > 4096) {
+        count = 4096;
+    }
+    size_t pages = (count * sizeof(struct lumine_process_info_v3) + 4095) / 4096;
+    struct lumine_process_info_v3 *items = syn_alloc_pages(pages);
+    if (!items || (uintptr_t)items == UINTPTR_MAX) {
+        return 1;
+    }
+    int n = syn_proc_snapshot(items, count);
+    syn_write_text("PID  CPU(us)  RSS(KiB)  THREADS  NAME\n");
+    for (int i = 0; i < n; ++i) {
+        const struct lumine_process_info_v2 *p = &items[i].base;
+        syn_write_u64(p->base.pid);
+        syn_write_text("  ");
+        syn_write_u64(p->cpu_us);
+        syn_write_text("  ");
+        syn_write_u64(p->resident_bytes / 1024);
+        syn_write_text("  ");
+        syn_write_u64(p->base.threads);
+        syn_write_text("  ");
+        for (size_t j = 0; j < sizeof(p->base.name) && p->base.name[j]; ++j) {
+            if ((unsigned char)p->base.name[j] < 32 || p->base.name[j] == 127) {
+                items[i].base.base.name[j] = '?';
+            }
+        }
+        syn_write_text(p->base.name);
+        syn_write_text("\n");
+    }
+    syn_free_pages(items, pages);
+    if (n < 0) {
+        syn_write_text("Process snapshot failed\n");
+        return 1;
+    }
+    if ((size_t)n == count) {
+        syn_write_text("Snapshot limit reached\n");
+    }
+    return 0;
+}
+#else
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
@@ -371,3 +416,5 @@ int main(int argc, char **argv) {
     }
     return result;
 }
+
+#endif

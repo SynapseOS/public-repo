@@ -4,7 +4,7 @@
     Архитектура: x86_64, SynAPI ABI
     Подсистема: synlibc
     Первое изменение: 09.10.2026
-    Последнее изменение: 25.10.2026
+    Последнее изменение: 21.12.2026
     Статус доступа: общедоступный
 */
 #ifndef MOD_SYSCALL_H
@@ -63,6 +63,7 @@ extern void *memcpy(void *restrict dest, const void *restrict src, size_t n);
 #define SYS_SYN_KBD_SET_LEDS (2002 + SYS_SYN_OFFSET)
 #define SYS_SYN_KBD_GET_LEDS (2003 + SYS_SYN_OFFSET)
 #define SYS_SYN_KBD_HAS_EVENT (2004 + SYS_SYN_OFFSET)
+#define SYS_SYN_KBD_SET_SEAT_UID (2005 + SYS_SYN_OFFSET)
 
 // VFS
 #define SYS_SYN_VFS_OPEN (3000 + SYS_SYN_OFFSET)
@@ -226,6 +227,11 @@ extern void *memcpy(void *restrict dest, const void *restrict src, size_t n);
 #define SYS_SYN_TIMER_ARM (7305 + SYS_SYN_OFFSET)
 #define SYS_SYN_TIMER_CANCEL (7306 + SYS_SYN_OFFSET)
 #define SYS_SYN_TIMER_WAIT (7307 + SYS_SYN_OFFSET)
+#define SYS_SYN_THREAD_SET_TLS (1023 + SYS_SYN_OFFSET)
+#define SYS_SYN_SOCKET_GET_NAME (7410 + SYS_SYN_OFFSET)
+#define SYS_SYN_SOCKET_GET_PEER (7411 + SYS_SYN_OFFSET)
+#define SYS_SYN_SOCKET_SEND_MSG (7412 + SYS_SYN_OFFSET)
+#define SYS_SYN_SOCKET_RECEIVE_MSG (7413 + SYS_SYN_OFFSET)
 #define SYS_SYN_SOCKET_CREATE (7400 + SYS_SYN_OFFSET)
 #define SYS_SYN_SOCKET_BIND (7401 + SYS_SYN_OFFSET)
 #define SYS_SYN_SOCKET_LISTEN (7402 + SYS_SYN_OFFSET)
@@ -236,6 +242,11 @@ extern void *memcpy(void *restrict dest, const void *restrict src, size_t n);
 #define SYS_SYN_SOCKET_SHUTDOWN (7407 + SYS_SYN_OFFSET)
 #define SYS_SYN_SOCKET_GET_OPTION (7408 + SYS_SYN_OFFSET)
 #define SYS_SYN_SOCKET_SET_OPTION (7409 + SYS_SYN_OFFSET)
+
+#define SYS_SYN_ANDROID_STATUS (7500 + SYS_SYN_OFFSET)
+#define SYS_SYN_ANDROID_SERVICE_BIND (7501 + SYS_SYN_OFFSET)
+#define SYS_SYN_ANDROID_PROCESS_ENTER (7502 + SYS_SYN_OFFSET)
+#define SYS_SYN_ANDROID_PROCESS_LEAVE (7503 + SYS_SYN_OFFSET)
 
 // VFS
 #define O_ACCMODE (03 | O_PATH)
