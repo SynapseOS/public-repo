@@ -997,20 +997,12 @@ static void discoverSubsystems(QTabWidget *pages, const QString &selected = {}) 
 	auto *dos = add(QStringLiteral("dos"), QStringLiteral("DOS"));
 	dosControls(dos->parentWidget(), dos);
 
-	const QString access = QStringLiteral(
-	    "Доступ к подсистеме закрыт, обратитесь к aren@synapseos.ru и/или t.me/nera00 "
-	    "для доступа к альфа-версии подсистемы");
 	for (const auto &locked : {QPair<QString, QString>{QStringLiteral("winapi"), QStringLiteral("WinAPI")}}) {
 		auto *form = add(locked.first, locked.second);
-		auto *label = new QLabel(access, form->parentWidget());
-		label->setWordWrap(true);
-		label->setTextInteractionFlags(Qt::TextSelectableByMouse);
-		form->addRow(label);
-		auto *disabled = new QCheckBox(QStringLiteral("Включить подсистему"), form->parentWidget());
-		disabled->setEnabled(false);
-		form->addRow(disabled);
+		auto *page = form->parentWidget();
+		auto *enabled = new QCheckBox(QStringLiteral("Включить подсистему"), page);
+		form->addRow(enabled);
 		if (locked.first == QStringLiteral("winapi")) {
-			auto *page = form->parentWidget();
 			auto *core = settingsSection(page, form, QStringLiteral("Совместимость и файлы"));
 			auto *loader = settingsSection(page, form, QStringLiteral("Загрузка библиотек"));
 			auto *graphics = settingsSection(page, form, QStringLiteral("Графика и ввод"));
@@ -1019,20 +1011,17 @@ static void discoverSubsystems(QTabWidget *pages, const QString &selected = {}) 
 			auto choiceIn = [=](QFormLayout *target, const QString &name, const QStringList &values) {
 				auto *value = new QComboBox(target->parentWidget());
 				value->addItems(values);
-				value->setEnabled(false);
 				target->addRow(name, value);
 			};
 			auto textIn = [=](QFormLayout *target, const QString &name, const QString &value) {
 				auto *field = new QLineEdit(value, target->parentWidget());
-				field->setEnabled(false);
 				target->addRow(name, field);
 			};
 			auto toggleIn = [=](QFormLayout *target, const QString &name) {
 				auto *value = new QCheckBox(name, target->parentWidget());
-				value->setEnabled(false);
 				target->addRow(value);
 			};
-			choiceIn(core, QStringLiteral("Совместимость"), {QStringLiteral("Windows 10 22H2")});
+			choiceIn(core, QStringLiteral("Совместимость"), {QStringLiteral("Windows 7 SP1"), QStringLiteral("Windows 8.1"), QStringLiteral("Windows 10 22H2"), QStringLiteral("Windows 11 24H2")});
 			choiceIn(core, QStringLiteral("Архитектура приложений"),
 			    {QStringLiteral("x86_64 и x86"), QStringLiteral("Только x86_64"), QStringLiteral("Только x86")});
 			choiceIn(core, QStringLiteral("Режим WoW64"), {QStringLiteral("Автоматически"), QStringLiteral("Выключен")});
