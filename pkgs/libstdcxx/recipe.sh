@@ -1,13 +1,13 @@
 # recipe.sh: Собрать C++ runtime для целевой libc без заголовков libc хоста
 # Автор: Елчинян Арен Артурович, 2026
 # Подсистема: сборка пакетов
-# Первое изменение: 18.10.2026, последнее изменение: 18.10.2026
+# Первое изменение: 18.10.2026, последнее изменение: 21.12.2026
 # Статус доступа: общедоступный
 
 prepare
 headers=$(gcc -print-file-name=include)
 sed -e '/^base=/,/^musl=/{ /^musl=/!d; }' \
-	-e "/^musl=/i base='$ROOT/apps/apps'" -e 's/exec gcc/exec g++/g' \
+	-e "/^musl=/i base='$SDK/apps/apps'" -e 's/exec gcc/exec g++/g' \
 	-e "s|-nostdinc |-nostdinc -nostdinc++ -isystem $headers |g" \
 	"$SDK/apps/apps/common/musl-cc" >"$work/bootstrap-cxx"
 sh -n "$work/bootstrap-cxx"

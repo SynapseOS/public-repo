@@ -2,7 +2,7 @@
 # Автор: Елчинян Арен Артурович, 2026
 # Архитектура: x86_64, ABI: synapse-x86_64-v1
 # Подсистема: сборка пакетов
-# Первое изменение: 26.10.2026, последнее изменение: 01.11.2026
+# Первое изменение: 26.10.2026, последнее изменение: 21.12.2026
 # Статус доступа: общедоступный
 
 prepare
@@ -11,7 +11,7 @@ sysroot=$(mktemp -d "${TMPDIR:-/tmp}/synapse-gnupg-sysroot.XXXXXX")
 trap 'rm -rf -- "$sysroot"' EXIT
 mkdir -p "$sysroot/usr/include" "$sysroot/usr/lib" "$sysroot/usr/bin"
 
-for package in libgpg-error libassuan libgcrypt libksba npth zlib; do
+for package in libgpg-error libassuan libgcrypt libksba npth zlib sqlite; do
 	stage="$BUILD_ROOT/$package/payload"
 	if [[ -d $stage/usr/include ]]; then
 		cp -a "$stage/usr/include/." "$sysroot/usr/include/"
@@ -41,6 +41,7 @@ mkdir -p "$work/build"
 (
 	cd "$work/build"
 	PATH="$sysroot/usr/bin:$PATH" CC="$CC" \
+		SQLITE3_CFLAGS="-I$sysroot/usr/include" SQLITE3_LIBS="-lsqlite3 -lm" \
 		CFLAGS="-O2 -I$sysroot/usr/include" \
 		LDFLAGS="-static -L$sysroot/usr/lib" \
 		"$source/configure" --build=x86_64-linux-gnu --host=x86_64-linux-musl \

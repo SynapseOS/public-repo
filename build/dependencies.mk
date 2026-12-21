@@ -29,7 +29,7 @@ $(BUILD_ROOT)/synapse-openuri-portal/.built: $(BUILD_ROOT)/glib-gio/.built
 $(BUILD_ROOT)/libassuan/.built: $(BUILD_ROOT)/libgpg-error/.built
 $(BUILD_ROOT)/libgcrypt/.built: $(BUILD_ROOT)/libgpg-error/.built
 $(BUILD_ROOT)/libksba/.built: $(BUILD_ROOT)/libgpg-error/.built
-$(BUILD_ROOT)/gnupg/.built: $(BUILD_ROOT)/libgcrypt/.built $(BUILD_ROOT)/libksba/.built \
+$(BUILD_ROOT)/gnupg/.built: $(BUILD_ROOT)/sqlite/.built $(BUILD_ROOT)/libgcrypt/.built $(BUILD_ROOT)/libksba/.built \
 	$(BUILD_ROOT)/npth/.built $(BUILD_ROOT)/libassuan/.built $(BUILD_ROOT)/zlib/.built
 $(BUILD_ROOT)/gpgme/.built: $(BUILD_ROOT)/libassuan/.built
 $(BUILD_ROOT)/libarchive/.built: $(BUILD_ROOT)/zlib/.built
@@ -62,6 +62,7 @@ $(BUILD_ROOT)/libostree/.built: $(BUILD_ROOT)/gpgme/.built
 $(BUILD_ROOT)/dbus/.built: $(BUILD_ROOT)/expat/.built
 $(BUILD_ROOT)/glibc-dev/.built: $(BUILD_ROOT)/glibc/.built
 $(BUILD_ROOT)/less/.built: $(SDK)/.ncurses-ready
+$(BUILD_ROOT)/htop/.built $(BUILD_ROOT)/zsh/.built: $(SDK)/.ncurses-ready
 $(BUILD_ROOT)/oh-my-zsh/.built: $(BUILD_ROOT)/zsh/.built
 $(BUILD_ROOT)/screen/.built: $(SDK)/.ncurses-ready
 $(BUILD_ROOT)/vim/.built: $(SDK)/.ncurses-ready
@@ -103,6 +104,8 @@ $(BUILD_ROOT)/qt6-llvm-runtime/.built: $(ROOT)/pkgs/qt6-base/runtime.sh
 $(BUILD_ROOT)/qt6-base/.built: $(BUILD_ROOT)/weston/.built $(BUILD_ROOT)/opengl/.built \
 	$(BUILD_ROOT)/qt6-llvm-runtime/.built $(BUILD_ROOT)/libcurl/.built \
 	$(BUILD_ROOT)/pcre2/.built $(ROOT)/build/cxx-shared.sh
+$(BUILD_ROOT)/live-control/.built: $(BUILD_ROOT)/qt6-base/.built $(BUILD_ROOT)/labwc/.built $(ROOT)/pkgs/qt6-base/launch.c
+$(BUILD_ROOT)/synapse-agent/.built $(BUILD_ROOT)/synapse-session/.built: $(BUILD_ROOT)/qt6-base/.built $(ROOT)/pkgs/qt6-base/launch.c $(ROOT)/build/cxx-shared.sh
 $(BUILD_ROOT)/qt6-wayland/.built: $(BUILD_ROOT)/qt6-base/.built
 $(BUILD_ROOT)/synapse-link/.built: $(BUILD_ROOT)/qt6-wayland/.built $(ROOT)/pkgs/qt6-base/launch.c $(ROOT)/build/cxx-shared.sh
 $(BUILD_ROOT)/wayland-pattern-test/.built: $(BUILD_ROOT)/qt6-wayland/.built \
@@ -126,7 +129,8 @@ endif
 $(BUILD_ROOT)/go-runtime/.built: $(BUILD_ROOT)/go/.built
 go: $(BUILD_ROOT)/go-runtime/.built
 
-$(BUILD_ROOT)/caddy/.built: $(BUILD_ROOT)/go-runtime/.built
+# Эти рецепты запускают компилятор из BUILD_ROOT, в том числе при прямом make <пакет>.
+$(addprefix $(BUILD_ROOT)/,3x-ui/.built alertmanager/.built prometheus/.built caddy/.built): $(BUILD_ROOT)/go-runtime/.built
 $(BUILD_ROOT)/gitea/.built: $(BUILD_ROOT)/go-runtime/.built
 $(BUILD_ROOT)/prometheus/.built: $(BUILD_ROOT)/synapse-exporter/.built
 

@@ -1,7 +1,7 @@
 # recipe.sh: Собрать Weston и Wayland с POSIX-адаптациями SynapseOS
 # Автор: Елчинян Арен Артурович, 2026
 # Подсистема: сборка пакетов
-# Первое изменение: 18.10.2026, последнее изменение: 09.12.2026
+# Первое изменение: 18.10.2026, последнее изменение: 21.12.2026
 # Статус доступа: общедоступный
 
 mkdir -p "$work/sdk"
@@ -162,14 +162,14 @@ if [[ ! -e $alias_path ]]; then
 fi
 [[ $(realpath "$alias_path") == $(realpath "$work/sdk") ]]
 # pkg-config не должен экранировать путь с кириллицей, alias сохраняется между запусками
-sysroot_link=/tmp/synapse-public-weston
-if [[ -L $sysroot_link ]]; then
-	[[ $(realpath "$sysroot_link") == $(realpath "$alias_path") ]]
-elif [[ -e $sysroot_link ]]; then
-	echo "$sysroot_link already exists and is not the expected symlink" >&2
-	exit 1
-else
-	ln -s "$(realpath "$alias_path")" "$sysroot_link"
+sysroot_link="$alias_path"
+if [[ $alias_path == *[!a-zA-Z0-9_./+-]* ]]; then
+	suffix=$(printf '%s' "$alias_path" | sha256sum | cut -c1-24)
+	sysroot_link="/tmp/synapse-sysroot-$UID-$suffix"
+	if [[ ! -L $sysroot_link ]]; then
+		ln -sT "$(realpath "$alias_path")" "$sysroot_link"
+	fi
+	[[ -L $sysroot_link && $(realpath "$sysroot_link") == $(realpath "$alias_path") ]]
 fi
 mkdir -p "$work/sdk/usr/bin"
 ln -sfn "$SDK/apps/musl/lib/libc.so" "$work/sdk/usr/lib/libc.musl-x86_64.so.1"

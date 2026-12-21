@@ -2,7 +2,7 @@
 # sdk.sh: подготовка открытого SDK и libc SynapseOS
 # Автор: Елчинян Арен Артурович, 2026
 # Подсистема: сборка пакетов
-# Первое изменение: 18.10.2026, последнее изменение: 22.10.2026
+# Первое изменение: 18.10.2026, последнее изменение: 21.12.2026
 # Статус доступа: общедоступный
 set -euo pipefail
 mkdir -p "$SDK"
@@ -11,7 +11,7 @@ flock 9
 cp -a "$ROOT/sdk/." "$SDK/"
 
 for directory in apps include assets; do
-	if [[ $TARGET_ARCH == x86_64 && ! -e $ROOT/$directory ]]; then
+	if [[ $TARGET_ARCH == x86_64 && $SDK == "$ROOT/.sdk" && ! -e $ROOT/$directory ]]; then
 		ln -s "$SDK/$directory" "$ROOT/$directory"
 	fi
 done

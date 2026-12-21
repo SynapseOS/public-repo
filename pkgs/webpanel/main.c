@@ -20,8 +20,8 @@
 #include <sys/sysinfo.h>
 #include <sys/utsname.h>
 #include <netinet/in.h>
-#include "../../apps/apps/common/service_log.h"
-#include "../../include/lumine/process.h"
+#include "service_log.h"
+#include <lumine/process.h>
 #ifndef WEBPANEL_STATE_DIR
 #define WEBPANEL_STATE_DIR "/var/lib/webpanel"
 #endif
