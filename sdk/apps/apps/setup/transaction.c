@@ -16,7 +16,8 @@
 #include <strings.h>
 #include <sys/utsname.h>
 #include <sys/vfs.h>
-#define MAXOPS 4096
+// Для полного набора Debian нужно более 4096 операций за одну транзакцию.
+#define MAXOPS 5120
 struct operation {
     char relative[512], stage[4096], backup[4096];
     unsigned old_mode, mode;
@@ -31,8 +32,10 @@ static char txn[2304];
 static char *boot_config;
 static size_t boot_config_len;
 static int kernel_pending;
-// Индекс файла posix.skm в текущем пакете ядра, -1 когда подсистема встроена
-static int kernel_module_file = -1;
+// Индексы модулей текущего пакета ядра. Старые пакеты могут содержать только POSIX.
+static const char *const kernel_modules[] = {"posix.skm", "linuxkpi.skm"};
+enum { MODULE_COUNT = sizeof kernel_modules / sizeof kernel_modules[0] };
+static int kernel_files[MODULE_COUNT] = {-1, -1};
 static int kernel_build_file = -1;
 static char *boot_marker;
 static size_t boot_marker_len;
@@ -446,17 +449,24 @@ void recover(void) {
     remove_tree(txn);
     sync_parent(txn);
 }
-// Различать POSIX и остальные модули меню при обновлении подсистемы
-static int posix_module_path(const char *line, size_t length) {
-    while (length > 0 && strchr(" \t\r", line[length - 1]) != NULL) {
+// Обновляем только известные модули из текущего пакета, сохраняя остальные записи.
+static int kernel_module_path(const char *line, size_t length) {
+    while (length && strchr(" \t\r", line[length - 1])) {
         length--;
     }
-    static const char current[] = "/posix.skm";
-    static const char previous[] = "/posix.so";
-    return (length >= sizeof current - 1 &&
-            memcmp(line + length - (sizeof current - 1), current, sizeof current - 1) == 0) ||
-           (length >= sizeof previous - 1 &&
-            memcmp(line + length - (sizeof previous - 1), previous, sizeof previous - 1) == 0);
+    for (int i = 0; i < MODULE_COUNT; ++i) {
+        size_t n = strlen(kernel_modules[i]);
+        if (kernel_files[i] >= 0 && length > n && line[length - n - 1] == '/' &&
+            !memcmp(line + length - n, kernel_modules[i], n)) {
+            return i;
+        }
+    }
+    static const char legacy[] = "/posix.so";
+    if (kernel_files[0] >= 0 && length >= sizeof legacy - 1 &&
+        !memcmp(line + length - (sizeof legacy - 1), legacy, sizeof legacy - 1)) {
+        return 0;
+    }
+    return -1;
 }
 
 // Проверить свободные кластеры с резервом для атомарной замены меню и маркера
@@ -474,8 +484,12 @@ int kernel_boot_has_space(const struct package *p) {
     path(dest, relative);
     uint64_t kernel_bytes = lstat(dest, &st) == 0 && S_ISREG(st.st_mode) ? 0 : p->files[0].size;
     // Модульная подсистема занимает отдельный файл рядом с ядром той же версии
-    if (kernel_module_file >= 0) {
-        snprintf(relative, sizeof relative, "boot/synapse/modules/kernels/%s/posix.skm", p->version);
+    for (int i = 0; i < MODULE_COUNT; ++i) {
+        int kernel_module_file = kernel_files[i];
+        if (kernel_module_file < 0) {
+            continue;
+        }
+        snprintf(relative, sizeof relative, "boot/synapse/modules/kernels/%s/%s", p->version, kernel_modules[i]);
         path(dest, relative);
         kernel_bytes += lstat(dest, &st) == 0 && S_ISREG(st.st_mode) ? 0
                                                                      : p->files[kernel_module_file].size;
@@ -1118,25 +1132,32 @@ static void plan_kernel(struct package *p, int index) {
 
     char payload[512];
     snprintf(payload, sizeof payload, "usr/share/setup/kernels/%s/kernel", p->version);
-    if ((p->nfile < 1 || p->nfile > 3) || strcmp(p->files[0].path, payload) ||
+    if ((p->nfile < 1 || p->nfile > 2 + MODULE_COUNT) || strcmp(p->files[0].path, payload) ||
         p->files[0].type || p->files[0].config) {
         fail("invalid kernel payload layout");
     }
-    kernel_module_file = -1;
+    for (int i = 0; i < MODULE_COUNT; ++i) {
+        kernel_files[i] = -1;
+    }
     kernel_build_file = -1;
     for (int k = 1; k < p->nfile; k++) {
-        char module_payload[512];
-        snprintf(module_payload, sizeof module_payload, "synapse/modules/kernels/%s/posix.skm",
-                 p->version);
-        snprintf(payload, sizeof payload, "usr/share/setup/kernels/%s/build.txt",
-                 p->version);
-        if (!strcmp(p->files[k].path, module_payload) && !p->files[k].type &&
-            !p->files[k].config && kernel_module_file < 0) {
-            kernel_module_file = k;
-        } else if (!strcmp(p->files[k].path, payload) && !p->files[k].type &&
-                   !p->files[k].config && kernel_build_file < 0) {
+        if (p->files[k].type || p->files[k].config) {
+            fail("invalid kernel payload layout");
+        }
+        snprintf(payload, sizeof payload, "usr/share/setup/kernels/%s/build.txt", p->version);
+        if (!strcmp(p->files[k].path, payload) && kernel_build_file < 0) {
             kernel_build_file = k;
-        } else {
+            continue;
+        }
+        int i = 0;
+        for (; i < MODULE_COUNT; ++i) {
+            snprintf(payload, sizeof payload, "synapse/modules/kernels/%s/%s", p->version, kernel_modules[i]);
+            if (kernel_files[i] < 0 && !strcmp(p->files[k].path, payload)) {
+                kernel_files[i] = k;
+                break;
+            }
+        }
+        if (i == MODULE_COUNT) {
             fail("invalid kernel payload layout");
         }
     }
@@ -1244,7 +1265,7 @@ static void plan_kernel(struct package *p, int index) {
     size_t used = first;
     used +=
         snprintf(boot_config + used, capacity - used, "/SynapseOS %s\n", p->version);
-    int replaced_path = 0, limine_protocol = 0, has_cmdline = 0, has_module_path = 0;
+    int replaced_path = 0, limine_protocol = 0, has_cmdline = 0, has_module_path[MODULE_COUNT] = {0};
     for (size_t pos = title_end < len ? title_end + 1 : len; pos < section_end;) {
         size_t end = pos;
         while (end < section_end && config[end] != '\n') {
@@ -1258,16 +1279,17 @@ static void plan_kernel(struct package *p, int index) {
         if (end - trim >= 16 && !memcmp(config + trim, "protocol: limine", 16)) {
             limine_protocol = 1;
         }
+        int module = kernel_module_path(config + trim, end - trim);
         if (end - trim >= 5 && !memcmp(config + trim, "path:", 5)) {
             used += snprintf(boot_config + used, capacity - used,
                              "    path: boot():/boot/kernels/%s/kernel\n", p->version);
             replaced_path++;
         } else if (end - trim >= 12 && !memcmp(config + trim, "module_path:", 12) &&
-                   kernel_module_file >= 0 && posix_module_path(config + trim, end - trim)) {
+                   module >= 0) {
             // Модульная подсистема обновляется вместе с ядром из того же пакета
             used += snprintf(boot_config + used, capacity - used,
-                             "    module_path: boot():/synapse/modules/kernels/%s/posix.skm\n", p->version);
-            has_module_path = 1;
+                             "    module_path: boot():/synapse/modules/kernels/%s/%s\n", p->version, kernel_modules[module]);
+            has_module_path[module] = 1;
         } else if (end - trim >= 8 && !memcmp(config + trim, "cmdline:", 8)) {
             if (has_cmdline++) {
                 fail("first boot entry contains multiple command lines");
@@ -1301,12 +1323,17 @@ static void plan_kernel(struct package *p, int index) {
     if (!limine_protocol || replaced_path != 1) {
         fail("first boot entry must contain one Limine kernel path");
     }
-    if (kernel_module_file >= 0 && !has_module_path) {
-        // Прежняя запись была встроенной, модульные строки добавляем к версии
+    for (int i = 0; i < MODULE_COUNT; ++i) {
+        if (kernel_files[i] < 0 || has_module_path[i]) {
+            continue;
+        }
+        if (used && boot_config[used - 1] != '\n') {
+            boot_config[used++] = '\n';
+        }
         used += snprintf(boot_config + used, capacity - used,
-                         "    module_path: boot():/synapse/modules/kernels/%s/posix.skm\n"
-                         "    module_cmdline: posix\n",
-                         p->version);
+                         "    module_path: boot():/synapse/modules/kernels/%s/%s\n"
+                         "    module_cmdline: %.*s\n",
+                         p->version, kernel_modules[i], (int)strcspn(kernel_modules[i], "."), kernel_modules[i]);
     }
     if (!has_cmdline) {
         if (used && boot_config[used - 1] != '\n') {
@@ -1354,15 +1381,19 @@ static void plan_kernel(struct package *p, int index) {
         o->mode = 0644;
         snprintf(o->stage, sizeof o->stage, "%s/pkg%d/f0", txn, index);
     }
-    if (kernel_module_file >= 0) {
-        snprintf(relative, sizeof relative, "boot/synapse/modules/kernels/%s/posix.skm", p->version);
+    for (int i = 0; i < MODULE_COUNT; ++i) {
+        int kernel_module_file = kernel_files[i];
+        if (kernel_module_file < 0) {
+            continue;
+        }
+        snprintf(relative, sizeof relative, "boot/synapse/modules/kernels/%s/%s", p->version, kernel_modules[i]);
         path(full, relative);
         int module_exists = !lstat(full, &st);
         if (module_exists) {
             char digest[65];
             sha_file(full, digest);
             if (strcmp(digest, p->files[kernel_module_file].hash)) {
-                fail("posix module already exists with different content");
+                fail("kernel module already exists with different content");
             }
         }
         if (!module_exists) {

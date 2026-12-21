@@ -105,6 +105,15 @@ int main(int argc, char **argv) {
     if (!bound) {
         return 9;
     }
+    struct syn_netdev_info_v1 devices[SYN_NETDEV_LIST_MAX];
+    int networks = syn_netdev_list(NULL, 0);
+    if (networks < 1 || syn_netdev_list(devices, SYN_NETDEV_LIST_MAX) != networks ||
+        syn_netdev_list(NULL, 1) >= 0 ||
+        (networks > 1 && syn_netdev_list(devices, 1) >= 0) ||
+        (int64_t)syscall3(SYS_SYN_NETDEV_LIST, (uintptr_t)devices, SYN_NETDEV_LIST_MAX, 1) >= 0) {
+        return 1;
+    }
+    syn_write_text("SynAPI network snapshot OK\n");
     if (syn_module_active("virtio-input") != 1 || syn_module_state("no-such-module") != SYN_MODULE_UNLOADED ||
         syn_module_active("") >= 0 || syn_module_active("posix") != syn_feature_available(SYN_FEATURE_POSIX)) {
         return 12;

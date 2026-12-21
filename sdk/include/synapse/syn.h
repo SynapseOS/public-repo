@@ -17,7 +17,7 @@
 
 #define SYN_ABI_VERSION 2u
 // Включает зарезервированные номера. Наличие обработчика проверяется отдельно.
-#define SYN_ABI_CATALOG_CALLS 226u
+#define SYN_ABI_CATALOG_CALLS 227u
 #define SYN_SYSCALL_NAME_MAX 64u
 #define SYN_FUTEX_SHARED 1u
 #define SYS_SYN_LINUX_COMPAT_SET 105008UL

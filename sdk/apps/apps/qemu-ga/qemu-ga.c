@@ -26,14 +26,100 @@ static int send_bytes(int fd, const char *text, size_t count) {
     return 0;
 }
 
+// Сначала собираем весь ответ, чтобы ошибка снимка не оставила оборванный JSON на порту.
+struct agent_reply {
+    char text[4096];
+    size_t used;
+};
+
+static bool reply_add(struct agent_reply *out, const char *text) {
+    size_t size = strlen(text);
+    if (size >= sizeof(out->text) - out->used) {
+        return false;
+    }
+    memcpy(out->text + out->used, text, size + 1);
+    out->used += size;
+    return true;
+}
+
+static bool reply_uint(struct agent_reply *out, unsigned value) {
+    char buf[12];
+    char *end = buf + sizeof(buf);
+    *--end = 0;
+    do {
+        *--end = (char)('0' + value % 10);
+        value /= 10;
+    } while (value);
+    return reply_add(out, end);
+}
+
+static bool reply_name(struct agent_reply *out, const char *name) {
+    for (; *name; ++name) {
+        unsigned char c = *name;
+        if (c < 32 || c >= 127) {
+            return false;
+        }
+        if ((c == '"' || c == '\\') && !reply_add(out, "\\")) {
+            return false;
+        }
+        if (!reply_add(out, (char[]){*name, 0})) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool reply_network(struct agent_reply *out) {
+    struct syn_netdev_info_v1 devices[SYN_NETDEV_LIST_MAX];
+    int count = syn_netdev_list(devices, SYN_NETDEV_LIST_MAX);
+    if (count < 0 || !reply_add(out, "[")) {
+        return false;
+    }
+    for (int i = 0; i < count; ++i) {
+        if ((i && !reply_add(out, ",")) || !reply_add(out, "{\"name\":\"") ||
+            !reply_name(out, devices[i].name) || !reply_add(out, "\",\"ip-addresses\":[")) {
+            return false;
+        }
+        struct syn_netdev_ipv4_info_v1 ip;
+        if (!syn_netdev_ipv4_snapshot(devices[i].index, &ip) && ip.address) {
+            uint32_t inverse = ~ip.netmask;
+            if ((inverse & (inverse + 1)) ||
+                !reply_add(out, "{\"ip-address-type\":\"ipv4\",\"ip-address\":\"")) {
+                return false;
+            }
+            for (int shift = 24; shift >= 0; shift -= 8) {
+                if ((shift != 24 && !reply_add(out, ".")) ||
+                    !reply_uint(out, (ip.address >> shift) & 255)) {
+                    return false;
+                }
+            }
+            unsigned prefix = 0;
+            for (uint32_t m = ip.netmask; m; m <<= 1) {
+                ++prefix;
+            }
+            if (!reply_add(out, "\",\"prefix\":") || !reply_uint(out, prefix) || !reply_add(out, "}")) {
+                return false;
+            }
+        }
+        if (!reply_add(out, "]}")) {
+            return false;
+        }
+    }
+    return reply_add(out, "]");
+}
+
 static int respond(int fd, const char *frame, size_t size) {
     static struct json request;
     static const char info[] = "{\"version\":\"SynAPI\",\"supported_commands\":["
         "{\"name\":\"guest-ping\",\"enabled\":true,\"success-response\":true},"
         "{\"name\":\"guest-get-time\",\"enabled\":true,\"success-response\":true},"
+        "{\"name\":\"guest-get-host-name\",\"enabled\":true,\"success-response\":true},"
+        "{\"name\":\"guest-network-get-interfaces\",\"enabled\":true,\"success-response\":true},"
         "{\"name\":\"guest-info\",\"enabled\":true,\"success-response\":true},"
         "{\"name\":\"guest-sync\",\"enabled\":true,\"success-response\":true},"
         "{\"name\":\"guest-sync-delimited\",\"enabled\":true,\"success-response\":true}]}";
+    static struct agent_reply reply;
+    reply.used = 0;
     char time_value[21];
     const char *result = NULL;
     const char *error = "{\"error\":{\"class\":\"GenericError\",\"desc\":\"Invalid request\"}";
@@ -51,6 +137,16 @@ static int respond(int fd, const char *frame, size_t size) {
                 result = "{}";
             } else if (!strcmp(cmd, "guest-info")) {
                 result = info;
+            } else if (!strcmp(cmd, "guest-get-host-name")) {
+                char host[256];
+                if (!syn_get_hostname(host, sizeof(host)) && reply_add(&reply, "{\"host-name\":\"") &&
+                    reply_name(&reply, host) && reply_add(&reply, "\"}")) {
+                    result = reply.text;
+                }
+            } else if (!strcmp(cmd, "guest-network-get-interfaces")) {
+                if (reply_network(&reply)) {
+                    result = reply.text;
+                }
             } else if (!strcmp(cmd, "guest-get-time")) {
                 int64_t stamp = syn_clock_realtime();
                 if (stamp >= 0) {
