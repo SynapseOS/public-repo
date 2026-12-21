@@ -54,6 +54,10 @@
       "upstream_license": null
     },
     {
+      "name": "iproute2",
+      "upstream_license": "GPL-2.0-or-later"
+    },
+    {
       "name": "lan",
       "upstream_license": null
     },

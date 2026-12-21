@@ -6,8 +6,22 @@
 # Первое изменение: 16.11.2026, последнее изменение: 16.11.2026
 # Доступ: общедоступный
 
-make -C "$SDK/apps/apps/wifi"
-copy "$SDK/apps/apps/apps-bin/wifi" bin/wifi
+if [[ $TARGET_ARCH == x86_64 ]]; then
+	(
+		set -eu
+		mkdir -p "$work" "$payload/bin"
+		stage=$(mktemp -d "$work/compile.XXXXXXXX")
+		trap 'rm -r -- "$stage"' EXIT
+		source "$ROOT/build/synapi.sh"
+		build_synapi_libc "$stage"
+		"$CC" -std=gnu11 -O2 -Wall -Wextra -Werror -DSYN_WIFI_NATIVE -I"$ROOT/sdk/include" \
+			"$ROOT/sdk/apps/apps/wifi/wifi.c" -o "$payload/bin/wifi"
+		chmod 755 "$payload/bin/wifi"
+	)
+else
+	make -C "$SDK/apps/apps/wifi"
+	copy "$SDK/apps/apps/apps-bin/wifi" bin/wifi
+fi
 copy "$port/files/hw-report" bin/hw-report
 chmod 755 "$payload/bin/hw-report"
 copy "$port/files/wifi" usr/libexec/wifi-auto

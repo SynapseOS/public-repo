@@ -1,0 +1,18 @@
+{
+  "name": "iproute2",
+  "version": "6.15.0-r1",
+  "source": "https://deb.debian.org/debian/pool/main/i/iproute2/iproute2_6.15.0.orig.tar.xz",
+  "sha256": "8041854a882583ad5263466736c9c8c68c74b1a35754ab770d23343f947528fb",
+  "source_directory": "iproute2-6.15.0",
+  "patches": ["patches/0001-synapse.patch"],
+  "license": "GPL-2.0-or-later",
+  "build_system": "recipe",
+  "libmnl": {
+    "source": "https://deb.debian.org/debian/pool/main/libm/libmnl/libmnl_1.0.5.orig.tar.bz2",
+    "sha256": "274b9b919ef3152bfb3da3a13c950dd60d6e2bcd54230ffeca298d03b40d0525"
+  },
+  "db": {
+    "source": "https://deb.debian.org/debian/pool/main/d/db5.3/db5.3_5.3.28+dfsg2.orig.tar.xz",
+    "sha256": "ad41b507415dec8316e828b2230242af2251d2c86eefa3c7aa9ef47c5239ef33"
+  }
+}
