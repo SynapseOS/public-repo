@@ -349,6 +349,9 @@ static bool synapse_fb_open(unsigned int *width, unsigned int *height) {
     struct syn_fb_display_v1 display = {.version = 1};
     synapse_fb_modeset = synapse_kms.fd < 0 && ioctl(synapse_fb_fd, SYN_FB_DISPLAY_QUERY_V1, &display) == 0 &&
         (display.capabilities & SYN_FB_MODESET) != 0;
+    wlr_log(WLR_INFO, "SYNAPSE_DISPLAY backend=%s physical=%ux%u stride=%u",
+        synapse_kms.fd >= 0 ? "kms" : synapse_fb_modeset ? "modeset" : "logical",
+        variable.xres, variable.yres, synapse_fb_stride);
     *width = variable.xres;
     *height = variable.yres;
     return true;

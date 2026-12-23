@@ -17,8 +17,6 @@
 #include <QComboBox>
 #include <QDateTime>
 #include <QDialog>
-#include <QCryptographicHash>
-#include <QThread>
 #include <QDir>
 #include <QDockWidget>
 #include <QFile>
@@ -67,7 +65,6 @@
 #include <ctime>
 #include <cstring>
 #include <fcntl.h>
-#include <memory>
 #include <unistd.h>
 
 static void filesStartupMark(const char *phase) {
@@ -647,44 +644,7 @@ private:
 		}
 	}
 
-	// Запрашивать установку только для новой сборки основного профиля
-	void installApk(const QString &path) {
-		QMessageBox question(QMessageBox::Question, QStringLiteral("Android"),
-		    QStringLiteral("Установить и открыть «%1»?\nПриложение с таким же именем пакета может быть обновлено "
-		                   "даже при другой подписи.").arg(QFileInfo(path).fileName()),
-		    QMessageBox::Yes | QMessageBox::Cancel, this);
-		question.setTextFormat(Qt::PlainText);
-		question.setDefaultButton(QMessageBox::Cancel);
-		if (question.exec() != QMessageBox::Yes) {
-			return;
-		}
-
-		auto *job = new QProcess(this);
-		statusBar()->showMessage(QStringLiteral("Установка APK…"));
-		connect(job, &QProcess::errorOccurred, this, [this, job](QProcess::ProcessError error) {
-			if (error == QProcess::FailedToStart) {
-				statusBar()->clearMessage();
-				QMessageBox::warning(this, QStringLiteral("Android"), job->errorString());
-				job->deleteLater();
-			}
-		});
-		connect(job, &QProcess::finished, this, [this, job, path](int code, QProcess::ExitStatus result) {
-			statusBar()->clearMessage();
-			const QString detail = QString::fromUtf8(job->readAllStandardError()).right(1200);
-			job->deleteLater();
-			if (result == QProcess::NormalExit && code == 0) {
-				launchApk(path);
-				return;
-			}
-			QMessageBox error(QMessageBox::Warning, QStringLiteral("Android"),
-			    QStringLiteral("Не удалось установить APK"), QMessageBox::Ok, this);
-			error.setDetailedText(detail);
-			error.exec();
-		});
-		job->start(QStringLiteral("/bin/android-run"), {QStringLiteral("--install"), path});
-	}
-
-	// Сверить содержимое с выводом android-run --list вне потока интерфейса
+	// Передать APK подсистеме Android: она запустит приложение или предложит установку
 	void openApk(const QString &path) {
 		QFile enabled(QStringLiteral("/synapse/subsys/android/enabled"));
 		if (!QFileInfo(QStringLiteral("/bin/android-run")).isExecutable() ||
@@ -698,44 +658,7 @@ private:
 			return;
 		}
 
-		statusBar()->showMessage(QStringLiteral("Проверка APK…"));
-		auto result = std::make_shared<QVariant>();
-		auto *worker = QThread::create([path, result]() {
-			QFile file(path);
-			QCryptographicHash hash(QCryptographicHash::Sha256);
-			if (!file.open(QIODevice::ReadOnly) || !hash.addData(&file)) {
-				return;
-			}
-			QProcess list;
-			list.start(QStringLiteral("/bin/android-run"), {QStringLiteral("--list")});
-			if (!list.waitForFinished() || list.exitStatus() != QProcess::NormalExit || list.exitCode()) {
-				return;
-			}
-
-			const QByteArray suffix = "/" + hash.result().toHex() + ".apk";
-			bool installed = false;
-			for (const auto &row : list.readAllStandardOutput().split('\n')) {
-				const auto fields = row.split('\t');
-				if (fields.size() == 4 && fields[1] == "main" && fields[3].endsWith(suffix)) {
-					installed = true;
-					break;
-				}
-			}
-			*result = installed;
-		});
-		connect(worker, &QThread::finished, this, [this, result, path]() {
-			statusBar()->clearMessage();
-			if (!result->isValid()) {
-				QMessageBox::warning(this, QStringLiteral("Android"),
-				    QStringLiteral("Не удалось прочитать APK или список приложений Android."));
-			} else if (result->toBool()) {
-				launchApk(path);
-			} else {
-				installApk(path);
-			}
-		});
-		connect(worker, &QThread::finished, worker, &QObject::deleteLater);
-		worker->start();
+		launchApk(path);
 	}
 
 	// Сохранить явный выбор встроенного просмотра для APK

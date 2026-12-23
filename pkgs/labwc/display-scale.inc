@@ -1,6 +1,6 @@
 // Логический режим рабочего стола. Копируем с сохранением пропорций в
 // существующий scanout, не меняя размер или срок жизни отображения fb0.
-static bool desk_scale(struct wlr_output *out, struct wlr_buffer *buf) {
+static bool desk_scale_frame(struct wlr_output *out, struct wlr_buffer *buf) {
     int w = buf->width, h = buf->height;
     int dw = synapse_fb_width, dh = synapse_fb_height;
     if (synapse_kms.fd >= 0 || synapse_fb_modeset || w < 1 || h < 1 ||
@@ -9,19 +9,27 @@ static bool desk_scale(struct wlr_output *out, struct wlr_buffer *buf) {
     uint32_t format;
     size_t stride;
     bool direct = wlr_buffer_begin_data_ptr_access(buf, WLR_BUFFER_DATA_PTR_ACCESS_READ, &pixels, &format, &stride);
-    if (direct && (stride < (size_t)w * 4 || stride > INT32_MAX ||
+    if (direct && (!pixels || stride < (size_t)w * 4 || stride > INT32_MAX || (stride & 3) ||
         (format != DRM_FORMAT_XRGB8888 && format != DRM_FORMAT_ARGB8888))) {
         wlr_buffer_end_data_ptr_access(buf);
         direct = false;
     }
     if (!direct) {
+        if (w > INT32_MAX / 4) return false;
         stride = (size_t)w * 4;
-        pixels = malloc(stride * h);
-        pixman_box32_t box = {0, 0, w, h};
-        if (!pixels || !synapse_fb_readback(out->renderer, buf, &box, 1, false, pixels, stride)) {
-            free(pixels);
-            return false;
+        if ((size_t)h > SIZE_MAX / stride) return false;
+        // Прямоугольник начинается в (0,0) и занимает всю строку. readback
+        // пишет в целевой буфер без промежуточного копирования и realloc.
+        size_t bytes = stride * h;
+        if (bytes > synapse_fb_readback_capacity) {
+            void *next = realloc(synapse_fb_readback_pixels, bytes);
+            if (!next) return false;
+            synapse_fb_readback_pixels = next;
+            synapse_fb_readback_capacity = bytes;
         }
+        pixels = synapse_fb_readback_pixels;
+        pixman_box32_t box = {0, 0, w, h};
+        if (!synapse_fb_readback(out->renderer, buf, &box, 1, false, pixels, stride)) return false;
     }
     int tw = dw, th = (int)((int64_t)dw * h / w);
     if (th > dh) {
@@ -45,7 +53,20 @@ static bool desk_scale(struct wlr_output *out, struct wlr_buffer *buf) {
     if (src) pixman_image_unref(src);
     if (dst) pixman_image_unref(dst);
     if (direct) wlr_buffer_end_data_ptr_access(buf);
-    else free(pixels);
     struct synapse_fb_dirty_rect rect = {.width=dw, .height=dh};
     return ok && !ioctl(synapse_fb_fd, 0x4621, &rect) && !ioctl(synapse_fb_fd, 0x4622, 0);
+}
+
+static bool desk_scale(struct wlr_output *out, struct wlr_buffer *buf) {
+    static int last_w, last_h;
+    static bool last_ok;
+    bool ok = desk_scale_frame(out, buf);
+    if (last_ok != ok || buf->width != last_w || buf->height != last_h) {
+        wlr_log(ok ? WLR_INFO : WLR_ERROR, "SYNAPSE_DISPLAY scale source=%dx%d target=%ux%u presented=%d",
+            buf->width, buf->height, synapse_fb_width, synapse_fb_height, ok);
+        last_w = buf->width;
+        last_h = buf->height;
+        last_ok = ok;
+    }
+    return ok;
 }

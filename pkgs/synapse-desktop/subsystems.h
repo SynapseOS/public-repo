@@ -218,64 +218,222 @@ static void posixKernelControls(QWidget *page, QFormLayout *form) {
 	}
 }
 
-// Выбрать установленный профиль или передать открытый пользователем APK установщику
+// Название и значок берутся из ярлыка, который создаёт установщик
+static QString androidTitle(const QString &package, const QString &profile, QIcon *icon) {
+	const QString id = profile == QStringLiteral("main") ? package : package + QLatin1Char('.') + profile;
+	QFile file(QStringLiteral("/usr/share/applications/%1.desktop").arg(id));
+	QString title = package;
+	if (file.open(QIODevice::ReadOnly)) {
+		for (const QByteArray &line : file.read(4096).split('\n')) {
+			if (line.startsWith("Name=")) {
+				title = QString::fromUtf8(line.mid(5));
+			} else if (line.startsWith("Icon=/")) {
+				*icon = QIcon(QString::fromUtf8(line.mid(5)));
+			}
+		}
+	}
+	return title;
+}
+
+// Показать разрешения одной установки и сохранить решения пользователя
+static void androidPermissions(QWidget *parent, const QString &title, const QString &package, const QString &profile) {
+	QProcess query;
+	query.start(QStringLiteral("/bin/android-run"), {QStringLiteral("--permissions"), package, profile});
+	if (!query.waitForFinished(10000) || query.exitStatus() != QProcess::NormalExit || query.exitCode()) {
+		QMessageBox::warning(parent, QStringLiteral("Android"), QStringLiteral("Не удалось прочитать разрешения."));
+		return;
+	}
+	QDialog dialog(parent);
+	dialog.setWindowTitle(QStringLiteral("Разрешения: ") + title);
+	auto *layout = new QVBoxLayout(&dialog);
+	auto *form = new QFormLayout();
+	layout->addLayout(form);
+	QList<QPair<QString, QComboBox *>> rows;
+	for (const QByteArray &line : query.readAllStandardOutput().split('\n')) {
+		const QList<QByteArray> fields = line.split('\t');
+		if (fields.size() != 3) {
+			continue;
+		}
+		auto *choice = new QComboBox(&dialog);
+		choice->addItem(QStringLiteral("Спрашивать"), QStringLiteral("ask"));
+		choice->addItem(QStringLiteral("Разрешено"), QStringLiteral("allow"));
+		choice->addItem(QStringLiteral("Запрещено"), QStringLiteral("deny"));
+		choice->setCurrentIndex(qMax(0, choice->findData(QString::fromUtf8(fields[1]))));
+		choice->setProperty("saved", choice->currentIndex());
+		auto *label = new QLabel(QString::fromUtf8(fields[2]), &dialog);
+		label->setTextFormat(Qt::PlainText);
+		label->setWordWrap(true);
+		form->addRow(label, choice);
+		rows.append({QString::fromUtf8(fields[0]), choice});
+	}
+	if (rows.isEmpty()) {
+		layout->addWidget(new QLabel(QStringLiteral("Приложение не запрашивает особых разрешений."), &dialog));
+	}
+	auto *buttons = new QDialogButtonBox(&dialog);
+	if (!rows.isEmpty()) {
+		buttons->addButton(QStringLiteral("Сохранить"), QDialogButtonBox::AcceptRole);
+	}
+	buttons->addButton(QStringLiteral("Закрыть"), QDialogButtonBox::RejectRole);
+	layout->addWidget(buttons);
+	QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+	QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+	if (dialog.exec() != QDialog::Accepted) {
+		return;
+	}
+	for (const auto &row : rows) {
+		if (row.second->currentIndex() == row.second->property("saved").toInt()) {
+			continue;
+		}
+		if (QProcess::execute(QStringLiteral("/bin/android-run"), {QStringLiteral("--set-permission"), package, profile,
+		        row.first, row.second->currentData().toString()})) {
+			QMessageBox::warning(parent, QStringLiteral("Android"), QStringLiteral("Не удалось сохранить разрешение."));
+			return;
+		}
+	}
+}
+
+// Управлять установленными приложениями Android и их клонами
 static void androidPackages(QWidget *parent) {
+	enum { Package = Qt::UserRole, Profile };
 	auto *dialog = new QDialog(parent);
 	dialog->setAttribute(Qt::WA_DeleteOnClose);
 	dialog->setWindowTitle(QStringLiteral("Приложения Android"));
-	dialog->resize(540, 330);
+	dialog->resize(640, 440);
 	auto *layout = new QVBoxLayout(dialog);
 	auto *list = new QListWidget(dialog);
+	list->setIconSize(QSize(32, 32));
 	layout->addWidget(list);
-	auto *row = new QHBoxLayout();
-	layout->addLayout(row);
-	auto *open = new QPushButton(QStringLiteral("Открыть"), dialog);
-	auto *install = new QPushButton(QStringLiteral("Установить или обновить…"), dialog);
-	auto *clone = new QPushButton(QStringLiteral("Клонировать…"), dialog);
-	row->addWidget(open);
-	row->addWidget(install);
-	row->addWidget(clone);
+	auto *actions = new QHBoxLayout();
+	auto *storage = new QHBoxLayout();
+	layout->addLayout(actions);
+	layout->addLayout(storage);
+	auto button = [dialog](QHBoxLayout *row, const QString &title) {
+		auto *created = new QPushButton(title, dialog);
+		row->addWidget(created);
+		return created;
+	};
+	auto *open = button(actions, QStringLiteral("Открыть"));
+	auto *stop = button(actions, QStringLiteral("Остановить"));
+	auto *install = button(actions, QStringLiteral("Установить…"));
+	auto *clone = button(actions, QStringLiteral("Клонировать…"));
+	auto *access = button(storage, QStringLiteral("Разрешения…"));
+	auto *cache = button(storage, QStringLiteral("Очистить кэш"));
+	auto *data = button(storage, QStringLiteral("Стереть данные…"));
+	auto *remove = button(storage, QStringLiteral("Удалить…"));
 	auto *status = new QLabel(dialog);
 	status->setWordWrap(true);
 	status->setTextFormat(Qt::PlainText);
 	layout->addWidget(status);
+
 	auto refresh = [=]() {
-		QFile registry("/synapse/subsys/android/packages/identities");
+		QFile registry(QStringLiteral("/synapse/subsys/android/packages/identities"));
 		if (registry.exists() && !registry.open(QIODevice::ReadOnly)) {
 			status->setText(QStringLiteral("Не удалось прочитать список установок."));
 			return;
 		}
+		const auto *current = list->currentItem();
+		const QString selected = current ? current->data(Package).toString() + '\t' + current->data(Profile).toString() :
+		    QString();
 		list->clear();
-		QHash<QByteArray, QListWidgetItem *> installed;
 		while (registry.isOpen() && !registry.atEnd()) {
 			const QList<QByteArray> fields = registry.readLine().simplified().split(' ');
 			if (fields.size() != 5 && fields.size() != 7 && fields.size() != 8) {
 				continue;
 			}
+			const QString package = QString::fromUtf8(fields[3]);
 			const QString profile = fields.size() >= 7 ? QString::fromUtf8(fields[5]) : QStringLiteral("main");
-			const QString filename = QString::fromUtf8(fields[2]);
-			if (filename != QFileInfo(filename).fileName() || !filename.endsWith(".apk")) {
-				continue;
+			QIcon icon = QApplication::style()->standardIcon(QStyle::SP_FileIcon);
+			const QString title = androidTitle(package, profile, &icon);
+			auto *item = new QListWidgetItem(icon, title + QStringLiteral("\n") + package, list);
+			item->setData(Package, package);
+			item->setData(Profile, profile);
+			if (selected == package + '\t' + profile) {
+				list->setCurrentItem(item);
 			}
-			const QString title = QString::fromUtf8(fields[3]) + " · " +
-			                      (profile == "main" ? QStringLiteral("Основная") : profile);
-			auto *&item = installed[fields[3] + '\t' + profile.toUtf8()];
-			if (!item) {
-				item = new QListWidgetItem(title, list);
-			}
-			item->setData(Qt::UserRole, profile);
-			item->setData(Qt::UserRole + 1, QStringLiteral("/synapse/subsys/android/packages/") + filename);
 		}
-		if (list->count()) {
+		if (list->count() && !list->currentItem()) {
 			list->setCurrentRow(0);
 		}
-		open->setEnabled(list->currentItem() != nullptr);
+		for (auto *control : {open, stop, access, cache, data, remove}) {
+			control->setEnabled(list->currentItem() != nullptr);
+		}
+		if (!list->count()) {
+			status->setText(QStringLiteral("Приложений пока нет. Нажмите «Установить…» и выберите файл APK."));
+		}
+	};
+	auto title = [=]() {
+		return list->currentItem()->text().section('\n', 0, 0);
+	};
+	auto manage = [=](const QString &action, const QString &done) {
+		auto *item = list->currentItem();
+		auto *job = new QProcess(dialog);
+		job->setProcessChannelMode(QProcess::MergedChannels);
+		dialog->setEnabled(false);
+		status->setText(QStringLiteral("Выполняется…"));
+		QObject::connect(job, &QProcess::finished, dialog, [=](int code, QProcess::ExitStatus result) {
+			const QString detail = QString::fromUtf8(job->readAll()).trimmed();
+			dialog->setEnabled(true);
+			refresh();
+			status->setText(code == 0 && result == QProcess::NormalExit ? done :
+			    QStringLiteral("Не удалось выполнить действие.\n") + detail.right(500));
+			job->deleteLater();
+		});
+		QObject::connect(job, &QProcess::errorOccurred, dialog, [=](QProcess::ProcessError error) {
+			if (error == QProcess::FailedToStart) {
+				dialog->setEnabled(true);
+				status->setText(job->errorString());
+				job->deleteLater();
+			}
+		});
+		job->start(QStringLiteral("/bin/android-run"),
+		    {action, item->data(Package).toString(), item->data(Profile).toString()});
 	};
 	QObject::connect(open, &QPushButton::clicked, dialog, [=]() {
 		auto *item = list->currentItem();
-		if (item && !QProcess::startDetached("/bin/android-run", {"--profile",
-		        item->data(Qt::UserRole).toString(), item->data(Qt::UserRole + 1).toString()})) {
+		if (!QProcess::startDetached(QStringLiteral("/bin/android-run"), {QStringLiteral("--open"),
+		        item->data(Package).toString(), item->data(Profile).toString()})) {
 			status->setText(QStringLiteral("Не удалось открыть приложение."));
+		}
+	});
+	QObject::connect(stop, &QPushButton::clicked, dialog, [=]() {
+		manage(QStringLiteral("--stop"), QStringLiteral("Приложение остановлено."));
+	});
+	QObject::connect(access, &QPushButton::clicked, dialog, [=]() {
+		auto *item = list->currentItem();
+		androidPermissions(dialog, title(), item->data(Package).toString(), item->data(Profile).toString());
+	});
+	QObject::connect(cache, &QPushButton::clicked, dialog, [=]() {
+		manage(QStringLiteral("--clear-cache"), QStringLiteral("Кэш очищен."));
+	});
+	QObject::connect(data, &QPushButton::clicked, dialog, [=]() {
+		QMessageBox question(QMessageBox::Warning, QStringLiteral("Android"),
+		    QStringLiteral("Стереть все данные «%1»?\nВход в учётные записи и настройки приложения пропадут. "
+		                   "Вернуть их нельзя.").arg(title()), QMessageBox::NoButton, dialog);
+		question.setTextFormat(Qt::PlainText);
+		auto *confirm = question.addButton(QStringLiteral("Стереть"), QMessageBox::DestructiveRole);
+		auto *cancel = question.addButton(QStringLiteral("Отмена"), QMessageBox::RejectRole);
+		question.setDefaultButton(cancel);
+		question.setEscapeButton(cancel);
+		question.exec();
+		if (question.clickedButton() == confirm) {
+			manage(QStringLiteral("--clear-data"), QStringLiteral("Данные приложения стёрты."));
+		}
+	});
+	QObject::connect(remove, &QPushButton::clicked, dialog, [=]() {
+		QMessageBox question(QMessageBox::Question, QStringLiteral("Android"),
+		    QStringLiteral("Удалить «%1»?\nСохранённые данные вернутся при новой установке от того же издателя.")
+		        .arg(title()), QMessageBox::NoButton, dialog);
+		question.setTextFormat(Qt::PlainText);
+		auto *keep = question.addButton(QStringLiteral("Удалить, сохранить данные"), QMessageBox::AcceptRole);
+		auto *erase = question.addButton(QStringLiteral("Удалить вместе с данными"), QMessageBox::DestructiveRole);
+		auto *cancel = question.addButton(QStringLiteral("Отмена"), QMessageBox::RejectRole);
+		question.setDefaultButton(cancel);
+		question.setEscapeButton(cancel);
+		question.exec();
+		if (question.clickedButton() == keep) {
+			manage(QStringLiteral("--uninstall-keep-data"), QStringLiteral("Приложение удалено, данные сохранены."));
+		} else if (question.clickedButton() == erase) {
+			manage(QStringLiteral("--uninstall"), QStringLiteral("Приложение и его данные удалены."));
 		}
 	});
 	auto choose = [=](bool separate) {
@@ -283,49 +441,41 @@ static void androidPackages(QWidget *parent) {
 		if (path.isEmpty()) {
 			return;
 		}
-		QStringList args;
+		QString profile = QStringLiteral("main");
 		if (separate) {
 			bool ok = false;
-			const QString name = QInputDialog::getText(dialog, QStringLiteral("Клон Android"),
+			profile = QInputDialog::getText(dialog, QStringLiteral("Клон Android"),
 				QStringLiteral("Имя профиля (латиница, цифры, дефис, подчёркивание)"), QLineEdit::Normal, {}, &ok);
 			if (!ok) {
 				return;
 			}
-			if (name == "main" || !QRegularExpression("^[a-zA-Z0-9_-]{1,32}$").match(name).hasMatch()) {
+			if (profile == "main" || !QRegularExpression("^[a-zA-Z0-9_-]{1,32}$").match(profile).hasMatch()) {
 				status->setText(QStringLiteral("Выберите имя клона длиной от 1 до 32 знаков."));
 				return;
 			}
-			args << "--clone" << name;
-		} else {
-			args << "--install";
 		}
-		args << path;
-		auto *job = new QProcess(dialog);
-		job->setProcessChannelMode(QProcess::MergedChannels);
-		install->setEnabled(false);
-		clone->setEnabled(false);
-		status->setText(QStringLiteral("Установка APK…"));
-		QObject::connect(job, &QProcess::finished, dialog, [=](int exitCode, QProcess::ExitStatus result) {
-			QString detail = QString::fromUtf8(job->readAllStandardOutput()).trimmed();
-			status->setText(exitCode == 0 && result == QProcess::NormalExit ?
-				QStringLiteral("Приложение установлено.") : detail.right(700));
-			install->setEnabled(true);
-			clone->setEnabled(true);
-			refresh();
-			job->deleteLater();
-		});
-		QObject::connect(job, &QProcess::errorOccurred, dialog, [=](QProcess::ProcessError error) {
-			if (error == QProcess::FailedToStart) {
-				status->setText(job->errorString());
-				install->setEnabled(true);
-				clone->setEnabled(true);
-				job->deleteLater();
-			}
-		});
-		job->start("/bin/android-run", args);
+		if (!QProcess::startDetached(QStringLiteral("/bin/android-settings"),
+		        {QStringLiteral("--android-install"), path, profile})) {
+			status->setText(QStringLiteral("Не удалось открыть окно установки."));
+		}
 	};
 	QObject::connect(install, &QPushButton::clicked, dialog, [=]() { choose(false); });
 	QObject::connect(clone, &QPushButton::clicked, dialog, [=]() { choose(true); });
+
+	// Установка идёт в отдельном окне, поэтому список следит за временем изменения реестра
+	auto *watch = new QTimer(dialog);
+	auto stamp = std::make_shared<QDateTime>();
+	QObject::connect(watch, &QTimer::timeout, dialog, [=]() {
+		const QDateTime modified = QFileInfo(QStringLiteral("/synapse/subsys/android/packages/identities")).lastModified();
+		if (dialog->isEnabled() && modified != *stamp) {
+			if (stamp->isValid()) {
+				status->clear();
+			}
+			*stamp = modified;
+			refresh();
+		}
+	});
+	watch->start(1000);
 	refresh();
 	dialog->show();
 }

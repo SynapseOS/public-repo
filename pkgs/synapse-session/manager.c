@@ -475,6 +475,26 @@ static bool clear_session_children(void) {
     return false;
 }
 
+// Поднять службу необязательной подсистемы Android для владельца сеанса
+// Она завершается вместе с остальными потомками менеджера при выходе пользователя
+static void start_android_service(uid_t uid) {
+    if (access("/bin/android-run", X_OK) != 0) {
+        return;
+    }
+
+    pid_t child = fork();
+    if (child < 0) {
+        perror("synapse-session-manager: Android service");
+        return;
+    }
+    if (child == 0) {
+        char number[16];
+        snprintf(number, sizeof(number), "%u", (unsigned)uid);
+        execl("/bin/android-run", "android-run", "--service", number, (char *)NULL);
+        _exit(127);
+    }
+}
+
 // Запустить графическую оболочку после полного снижения привилегий
 static bool run_user_session(const struct session_account *account) {
     if (prepare_posix_profile(account->uid, account->gid)) perror("POSIX session profile");
@@ -511,6 +531,7 @@ static bool run_user_session(const struct session_account *account) {
     }
 
     fprintf(stderr, "synapse-session-manager: user session child %ld started\n", (long)child);
+    start_android_service(account->uid);
     bool exited = wait_for_child(child);
     fprintf(stderr, "synapse-session-manager: user session child exit %s\n",
             exited ? "clean" : "nonzero");

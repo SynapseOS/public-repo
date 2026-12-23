@@ -232,6 +232,7 @@ static int syn_wl_resize(SynapseVideo *video, int width, int height) {
 			SDL_free(pixels);
 			return -1;
 		}
+#ifndef SYNAPSE_EGL_ONLY
 	} else {
 		OSMesaContext context = OSMesaGetCurrentContext( );
 
@@ -240,6 +241,7 @@ static int syn_wl_resize(SynapseVideo *video, int width, int height) {
 			SDL_free(pixels);
 			return SDL_SetError("OSMesa resize failed");
 		}
+#endif
 	}
 
 	syn_wl_buffers_destroy(video->wayland);
@@ -1020,7 +1022,7 @@ static int syn_wl_init(_THIS) {
 	mouse->FreeCursor = syn_wl_free_cursor;
 	SDL_SetDefaultCursor(syn_wl_system_cursor(SDL_SYSTEM_CURSOR_ARROW));
 	SDL_AddDisplayMode(&_this->displays[0], &mode);
-	SDL_Log("Synapse SDL: Wayland xdg-shell, OSMesa and shared buffers");
+	SDL_Log("Synapse SDL: Wayland xdg-shell and shared buffers");
 	return 0;
 }
 

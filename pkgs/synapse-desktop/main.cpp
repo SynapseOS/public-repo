@@ -80,7 +80,13 @@
 #include <QTabBar>
 #include <QTableWidget>
 #include <QTabWidget>
+#include <QAbstractEventDispatcher>
+#include <QElapsedTimer>
+#include <QImageReader>
+#include <QThreadPool>
 #include <QTimer>
+#include <utility>
+#include <memory>
 #include <QToolButton>
 #include <cstring>
 #include <fcntl.h>
@@ -190,6 +196,7 @@ struct DesktopAppEntry {
 	QString iconName;
 	QString program;
 	QStringList arguments;
+	bool operator==(const DesktopAppEntry &) const = default;
 };
 
 // Разобрать команду Exec, убрав коды подстановки полей
@@ -211,6 +218,10 @@ static QStringList desktopExecArguments(const QString &exec) {
 // Отнести XDG-категории .desktop файла к группе меню
 static QString desktopGroup(const QString &categories) {
 	const QStringList parts = categories.split(QLatin1Char(';'), Qt::SkipEmptyParts);
+
+	if (parts.contains(QStringLiteral("X-Android"))) {
+		return QStringLiteral("Android");
+	}
 
 	for (const QString &part : parts) {
 		if (part == QStringLiteral("Game")) {
@@ -325,61 +336,63 @@ static QList<DesktopAppEntry> scanDesktopEntries(const QSet<QString> &flatpakIds
 	return entries;
 }
 
-// Собрать существующие каталоги значков Flatpak один раз для списка программ
-static QStringList flatpakIconDirectories() {
-	const QStringList roots = {
-	    QDir::homePath() + QStringLiteral("/.local/share/flatpak/exports/share/icons/hicolor/"),
-	    QStringLiteral("/var/lib/flatpak/exports/share/icons/hicolor/")};
-	const QStringList sizes = {QStringLiteral("128x128"), QStringLiteral("64x64"),
-	                           QStringLiteral("48x48"), QStringLiteral("256x256"),
-	                           QStringLiteral("32x32"), QStringLiteral("16x16"),
-	                           QStringLiteral("scalable")};
+// Найти каталоги значков приложений один раз за обновление списка
+static QStringList menuIconDirectories(bool flatpak, QStringList roots = {}) {
+	if (roots.isEmpty() && flatpak) {
+		roots = {QDir::homePath() + QStringLiteral("/.local/share/flatpak/exports/share"),
+		         QStringLiteral("/var/lib/flatpak/exports/share")};
+	} else if (roots.isEmpty()) {
+		roots = QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation);
+	}
 	QStringList directories;
 	for (const QString &root : roots) {
-		for (const QString &size : sizes) {
-			const QString path = root + size + QStringLiteral("/apps/");
-			if (QDir(path).exists()) {
-				directories.append(path);
-			}
-		}
-	}
-
-	return directories;
-}
-
-// Найти значок в том же порядке, что и экспорт Flatpak
-static QIcon flatpakIcon(const QString &name, const QStringList &directories) {
-	if (name.startsWith(QLatin1Char('/'))) {
-		return QIcon(name);
-	}
-
-	for (const QString &directory : directories) {
-		for (const QString &suffix : {QStringLiteral(".png"), QStringLiteral(".svg")}) {
-			const QString path = directory + name + suffix;
-			if (QFileInfo::exists(path)) {
-				return QIcon(path);
-			}
-		}
-	}
-
-	const QStringList sizes = {QStringLiteral("128x128"), QStringLiteral("64x64"),
-	                           QStringLiteral("48x48"), QStringLiteral("256x256"),
-	                           QStringLiteral("32x32"), QStringLiteral("16x16"),
-	                           QStringLiteral("scalable")};
-	const QString active = QStringLiteral("/var/lib/flatpak/app/") + name +
-	                       QStringLiteral("/current/active/export/share/icons/hicolor/");
-	if (QDir(active).exists()) {
-		for (const QString &size : sizes) {
-			for (const QString &suffix : {QStringLiteral(".png"), QStringLiteral(".svg")}) {
-				const QString path = active + size + QStringLiteral("/apps/") + name + suffix;
-				if (QFileInfo::exists(path)) {
-					return QIcon(path);
+		const auto theme = root + QStringLiteral("/icons/hicolor/");
+		if (QDir(theme).exists()) {
+			for (const char *size : {"64x64", "48x48", "32x32", "128x128", "256x256", "scalable", "16x16"}) {
+				const QString path = theme + QLatin1String(size) + QStringLiteral("/apps/");
+				if (QDir(path).exists()) {
+					directories.append(path);
 				}
 			}
 		}
+		if (!flatpak) {
+			directories.append(root + QStringLiteral("/pixmaps/"));
+		}
+	}
+	return directories;
+}
+
+// Разрешить имя значка без обращения к глобальному кэшу QIcon из другого потока
+static QString menuIconPath(const QString &name, const QStringList &directories) {
+	if (name.isEmpty() || name.contains(QLatin1Char('/'))) {
+		return name;
 	}
 
-	return QIcon::fromTheme(name);
+	for (const QString &dir : directories) {
+		for (const char *suffix : {".png", ".svg", ".xpm"}) {
+			const auto path = dir + name + QLatin1String(suffix);
+			if (QFileInfo(path).isFile()) {
+				return path;
+			}
+		}
+	}
+	return {};
+}
+
+// Декодировать только уменьшенные копии значков, QPixmap создаёт поток окна
+static QImage readMenuIcon(const QString &path) {
+	if (path.isEmpty() || !QFileInfo(path).isFile()) {
+		return {};
+	}
+	QImageReader reader(path);
+	const auto size = reader.size();
+	if (!size.isValid() || size.width() > 4096 || size.height() > 4096) {
+		return {};
+	}
+	if (size.width() > 56 || size.height() > 56) {
+		reader.setScaledSize(size.scaled(56, 56, Qt::KeepAspectRatio));
+	}
+	return reader.read();
 }
 
 // Прочитать настройку через службу для пользователя или напрямую для root
@@ -778,6 +791,75 @@ static QString desktopTheme() {
 	return config.mid(start + 6, end - start - 6).trimmed();
 }
 
+// Панель и настройки не зависят от обхода тем диска при первом показе.
+static QIcon shellIcon(QStyle::StandardPixmap id) {
+	QPixmap image(48, 48);
+	image.fill(Qt::transparent);
+	QPainter p(&image);
+	p.scale(2, 2);
+	p.setRenderHint(QPainter::Antialiasing);
+	const auto ink = QApplication::palette().color(QPalette::Window).lightness() < 128
+	    ? QColor(120, 194, 255) : QColor(25, 95, 169);
+	p.setPen(QPen(ink, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+	switch (id) {
+	case QStyle::SP_ComputerIcon:
+		p.drawRoundedRect(2, 4, 20, 13, 2, 2);
+		p.drawLine(12, 17, 12, 21);
+		p.drawLine(8, 21, 16, 21);
+		break;
+	case QStyle::SP_FileDialogDetailedView:
+		for (int y : {5, 12, 19}) {
+			p.drawRoundedRect(3, y - 2, 18, 4, 1, 1);
+			p.drawPoint(6, y);
+		}
+		break;
+	case QStyle::SP_DriveNetIcon:
+		for (int r : {6, 11, 16}) p.drawArc(12 - r, 20 - r, 2*r, 2*r, 45*16, 90*16);
+		p.drawEllipse(11, 19, 2, 2);
+		break;
+	case QStyle::SP_MediaVolume:
+		p.drawPolygon(QPolygon({{3, 9}, {7, 9}, {12, 5}, {12, 19}, {7, 15}, {3, 15}}));
+		for (int r : {5, 9}) p.drawArc(11 - r, 12 - r, 2*r, 2*r, -40*16, 80*16);
+		break;
+	case QStyle::SP_DesktopIcon:
+		p.drawRoundedRect(2, 4, 20, 16, 2, 2);
+		p.drawEllipse(6, 7, 3, 3);
+		p.drawPolyline(QPolygon({{3, 18}, {9, 13}, {12, 16}, {17, 10}, {22, 16}}));
+		break;
+	case QStyle::SP_DirHomeIcon:
+		p.drawEllipse(8, 3, 8, 8);
+		p.drawArc(4, 14, 16, 12, 0, 180*16);
+		break;
+	case QStyle::SP_MessageBoxInformation:
+		p.drawEllipse(3, 3, 18, 18);
+		p.drawPoint(12, 8);
+		p.drawLine(12, 11, 12, 16);
+		break;
+	case QStyle::SP_LineEditClearButton:
+		p.drawLine(6, 6, 18, 18);
+		p.drawLine(6, 18, 18, 6);
+		break;
+	case QStyle::SP_DialogCloseButton:
+		p.drawPolyline(QPolygon({{11, 4}, {4, 4}, {4, 20}, {11, 20}}));
+		p.drawLine(10, 12, 21, 12);
+		p.drawPolyline(QPolygon({{17, 8}, {21, 12}, {17, 16}}));
+		break;
+	case QStyle::SP_MediaPlay:
+		p.drawPolygon(QPolygon({{6, 4}, {20, 12}, {6, 20}}));
+		break;
+	case QStyle::SP_FileIcon:
+		p.drawPolygon(QPolygon({{5, 3}, {14, 3}, {19, 8}, {19, 21}, {5, 21}}));
+		p.drawLine(9, 12, 15, 12);
+		p.drawLine(9, 16, 13, 16);
+		break;
+	default:
+		for (int x : {3, 14})
+			for (int y : {3, 14}) p.drawRoundedRect(x, y, 7, 7, 1, 1);
+	}
+	p.end();
+	return QIcon(image);
+}
+
 class MenuWindow final : public QMainWindow {
 	QPointer<QMainWindow> settingsWindow;
 	void openSettings();
@@ -786,9 +868,9 @@ public:
 	// Показать системное меню с разделами, поиском и быстрыми действиями
 	MenuWindow() {
 		setWindowTitle(QStringLiteral("Программы SynapseOS"));
-		setWindowIcon(QIcon(QStringLiteral("/usr/share/weston/synapse-logo.png")));
+		setWindowIcon(shellIcon(QStyle::SP_ComputerIcon));
 		setObjectName(QStringLiteral("applicationMenu"));
-		resize(600, 540);
+		resize(660, 570);
 		setMinimumSize(520, 440);
 
 		QWidget *content = new QWidget(this);
@@ -804,35 +886,48 @@ public:
 		bodyLayout->setSpacing(10);
 		search = new QLineEdit(body);
 		search->setObjectName(QStringLiteral("menuSearch"));
-		search->setPlaceholderText(QStringLiteral("Поиск программ"));
-		search->setClearButtonEnabled(true);
+		search->setPlaceholderText(QStringLiteral("Поиск по названию или команде   Ctrl+F"));
+		auto *clear = search->addAction(shellIcon(QStyle::SP_LineEditClearButton), QLineEdit::TrailingPosition);
+		clear->setText(QStringLiteral("Очистить поиск"));
+		clear->setVisible(false);
+		connect(clear, &QAction::triggered, search, &QLineEdit::clear);
+		connect(search, &QLineEdit::textChanged, clear, [clear](const QString &text) {
+			clear->setVisible(!text.isEmpty());
+		});
 		search->setMinimumHeight(38);
-		bodyLayout->addWidget(search);
+		auto *toolbar = new QHBoxLayout;
+		toolbar->addWidget(search, 1);
+		pin = new QPushButton(body);
+		pin->setMinimumHeight(38);
+		pin->setMinimumWidth(158);
+		pin->setToolTip(QStringLiteral("Добавить или убрать из избранного (Ctrl+D)"));
+		toolbar->addWidget(pin);
+		bodyLayout->addLayout(toolbar);
 
 		QHBoxLayout *browser = new QHBoxLayout();
 		browser->setSpacing(10);
 		category = new QListWidget(body);
 		category->setObjectName(QStringLiteral("menuCategories"));
-		category->setFixedWidth(190);
+		category->setFixedWidth(200);
 		category->setSpacing(2);
 		category->setIconSize(QSize(22, 22));
 		category->setUniformItemSizes(true);
 		category->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 		category->addItems({QStringLiteral("Все программы"), QStringLiteral("Система"),
 		                    QStringLiteral("Офис"), QStringLiteral("Мультимедиа"), QStringLiteral("Игры"),
-		                    QStringLiteral("Разработка"), QStringLiteral("Сеть"), QStringLiteral("Flatpak")});
-		const char *categoryIcons[] = {"applications-all", "applications-system", "x-office-document",
-		                               "applications-multimedia", "applications-games", "applications-development",
-		                               "network-workgroup", "folder-download"};
+		                    QStringLiteral("Разработка"), QStringLiteral("Сеть"), QStringLiteral("Flatpak"),
+		                    QStringLiteral("Android")});
 		const QStyle::StandardPixmap fallbackIcons[] = {QStyle::SP_ComputerIcon, QStyle::SP_ComputerIcon,
 		    QStyle::SP_FileDialogDetailedView, QStyle::SP_MediaPlay, QStyle::SP_ComputerIcon,
-		    QStyle::SP_FileDialogNewFolder, QStyle::SP_DirIcon, QStyle::SP_DirIcon};
+		    QStyle::SP_FileDialogNewFolder, QStyle::SP_DirIcon, QStyle::SP_DirIcon, QStyle::SP_DesktopIcon};
 		for (int index = 0; index < category->count(); ++index) {
 			QListWidgetItem *item = category->item(index);
-			item->setIcon(QIcon::fromTheme(QString::fromLatin1(categoryIcons[index]),
-			    QApplication::style()->standardIcon(fallbackIcons[index])));
-			item->setSizeHint(QSize(0, 42));
+			item->setIcon(shellIcon(fallbackIcons[index]));
+			item->setSizeHint(QSize(0, 38));
 		}
+		favoritesTab = new QListWidgetItem(QStringLiteral("★  Избранное"));
+		favoritesTab->setSizeHint(QSize(0, 38));
+		category->insertItem(1, favoritesTab);
 		category->setCurrentRow(0);
 		browser->addWidget(category);
 
@@ -848,6 +943,10 @@ public:
 		list->setAlternatingRowColors(false);
 		list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 		browser->addWidget(list, 1);
+		empty = new QLabel(body);
+		empty->setAlignment(Qt::AlignCenter);
+		empty->setWordWrap(true);
+		browser->addWidget(empty, 1);
 		bodyLayout->addLayout(browser, 1);
 		layout->addWidget(body, 1);
 
@@ -858,13 +957,10 @@ public:
 		count = new QLabel(footer);
 		count->setObjectName(QStringLiteral("menuCount"));
 		QPushButton *settings = new QPushButton(QStringLiteral("Настройки"), footer);
-		settings->setIcon(QIcon::fromTheme(QStringLiteral("configure"),
-		    QIcon(QStringLiteral("/usr/share/weston/settings-icon.png"))));
-		const bool loginManager = readSetting(QStringLiteral("Desktop.LoginManager")) ==
-		                          QStringLiteral("1");
-		QPushButton *logout = new QPushButton(loginManager ?
-		    QStringLiteral("Сменить пользователя") : QStringLiteral("Завершить сеанс"), footer);
-		logout->setIcon(QIcon::fromTheme(QStringLiteral("system-log-out")));
+		settings->setIcon(shellIcon(QStyle::SP_FileDialogDetailedView));
+		// Завершение сеанса одинаково в обоих режимах входа.
+		auto *logout = new QPushButton(QStringLiteral("Завершить сеанс"), footer);
+		logout->setIcon(shellIcon(QStyle::SP_DialogCloseButton));
 		actions->addWidget(count);
 		actions->addStretch();
 		actions->addWidget(settings);
@@ -872,15 +968,35 @@ public:
 		layout->addWidget(footer);
 		setCentralWidget(content);
 
-		connect(search, &QLineEdit::textChanged, this, [this]() { refresh(); });
-		auto *closeMenu = new QShortcut(QKeySequence(Qt::Key_Escape), this);
-		connect(closeMenu, &QShortcut::activated, this, &MenuWindow::hide);
-		connect(search, &QLineEdit::returnPressed, this, [this]() {
-			if (!search->text().trimmed().isEmpty() && list->count() > 0) {
-				launch(list->item(0));
+		connect(search, &QLineEdit::textChanged, this, [this]() { filterMenu(); });
+		connect(category, &QListWidget::currentRowChanged, this, [this]() { filterMenu(); });
+		connect(list, &QListWidget::currentItemChanged, this, [this]() { updatePin(); });
+		connect(pin, &QPushButton::clicked, this, &MenuWindow::toggleFavorite);
+		auto shortcut = [this](const QKeySequence &keys, auto action) {
+			connect(new QShortcut(keys, this), &QShortcut::activated, this, action);
+		};
+		shortcut(QKeySequence::Find, [this] { search->setFocus(); search->selectAll(); });
+		shortcut(QKeySequence("Ctrl+D"), [this] { toggleFavorite(); });
+		shortcut(QKeySequence(Qt::Key_Escape), [this] {
+			if (!search->text().isEmpty()) {
+				search->clear();
+				search->setFocus();
+			} else {
+				hide();
 			}
 		});
-		connect(category, &QListWidget::currentRowChanged, this, [this]() { refresh(); });
+		auto *down = new QShortcut(QKeySequence(Qt::Key_Down), search);
+		down->setContext(Qt::WidgetShortcut);
+		connect(down, &QShortcut::activated, this, [this] {
+			if (list->currentItem()) {
+				list->setFocus();
+			}
+		});
+		connect(search, &QLineEdit::returnPressed, this, [this]() {
+			if (!search->text().trimmed().isEmpty() && list->currentItem()) {
+				launch(list->currentItem());
+			}
+		});
 		connect(list, &QListWidget::itemActivated, this, [this](QListWidgetItem *item) {
 			launch(item);
 		});
@@ -891,25 +1007,90 @@ public:
 				                     QStringLiteral("Не удалось вернуться к экрану входа"));
 			}
 		});
-		refresh();
+		// В очередь попадает только одна проверка, даже при повторном открытии
+		worker.setMaxThreadCount(1);
+		connect(qApp, &QCoreApplication::aboutToQuit, this, [this] { worker.waitForDone(); });
+		search->installEventFilter(this);
+		connect(&heartbeat, &QTimer::timeout, this, [this] {
+			maxGap = std::max(maxGap, tick.restart());
+			if (shown.elapsed() >= 3000 || !isVisible()) {
+				heartbeat.stop();
+				std::fprintf(stderr, "menu: tick_ms=25 max_gap_ms=%lld\n", static_cast<long long>(maxGap));
+			}
+		});
+		filterMenu();
 		search->setFocus();
 	}
 
-	// Проверить наличие хотя бы одной доступной программы
+	// Подготовить скрытое окно один раз, не создавая поверхности Wayland
+	void prepare() {
+		ensurePolished();
+		prepared = true;
+		refresh();
+	}
+
+	// Проверить готовность каталога и значков в гостевой системе
 	bool ready() const {
-		return list->count() > 0;
+		return populated && !refreshing && list->count() > 0;
+	}
+
+	// Проверить ввод до обработки очереди с результатами фонового чтения
+	void startSearchTest() {
+		search->insert(QStringLiteral("syn"));
+	}
+
+	// Убедиться, что публикация сохранила запрос и фильтр, затем вернуть весь список
+	bool finishSearchTest() {
+		if (!ready() || search->text() != QStringLiteral("syn")) {
+			return false;
+		}
+		for (int i = 0; i < list->count(); ++i) {
+			const auto *item = list->item(i);
+			if (item->isHidden() == item->data(Terms).toString().contains(search->text())) {
+				return false;
+			}
+		}
+
+		search->clear();
+		return list->currentItem() == list->item(0) && !list->item(0)->isHidden();
+	}
+
+	// Не допустить отправку событий в уже уничтоженное окно
+	~MenuWindow() override {
+		worker.waitForDone();
 	}
 
 protected:
-	// Подхватить установленные программы перед показом уже работающего меню
+	// Записать время обработки первого ввода без текста запроса
+	bool eventFilter(QObject *watched, QEvent *event) override {
+		if (watched == search && event->type() == QEvent::KeyPress && firstInput && isVisible()) {
+			firstInput = false;
+			const auto elapsed = shown.elapsed();
+			QElapsedTimer input;
+			input.start();
+			QTimer::singleShot(0, this, [elapsed, input] {
+				std::fprintf(stderr, "menu: first_input_ms=%lld dispatch_ms=%lld\n",
+				             static_cast<long long>(elapsed), static_cast<long long>(input.elapsed()));
+			});
+		}
+		return QMainWindow::eventFilter(watched, event);
+	}
+
+	// Пока идёт проверка новых пакетов, прежний список остаётся доступен
 	void showEvent(QShowEvent *event) override {
 		QMainWindow::showEvent(event);
-		// Окно показывается сразу, список Flatpak сверяется уже после отрисовки
-		QTimer::singleShot(0, this, [this]() {
-			if (isVisible() && updateFlatpakEntries()) {
-				refresh();
-			}
-		});
+		search->setFocus();
+		search->selectAll();
+		firstInput = true;
+		shown.start();
+		tick.start();
+		maxGap = 0;
+		heartbeat.start(25);
+		// Только первый показ может использовать недавно подготовленный каталог
+		if (!prepared || !snapshot.isValid() || snapshot.elapsed() >= 10000) {
+			refresh();
+		}
+		prepared = false;
 	}
 
 private:
@@ -917,8 +1098,9 @@ private:
 		QString id;
 		QString title;
 		QString path;
-		QIcon icon;
+		QString iconName;
 		bool userInstall;
+		bool operator==(const FlatpakEntry &) const = default;
 	};
 
 	struct ExportStamp {
@@ -933,13 +1115,28 @@ private:
 	QListWidget *category = nullptr;
 	QListWidget *list = nullptr;
 	QLabel *count = nullptr;
-	QList<FlatpakEntry> flatpakEntries;
-	QList<DesktopAppEntry> desktopEntries;
-	std::array<ExportStamp, 2> exportStamps = {};
-	bool exportsReady = false;
+	struct Catalog {
+		QList<int> builtins;
+		QList<DesktopAppEntry> desktopEntries;
+		QList<FlatpakEntry> flatpakEntries;
+		std::array<ExportStamp, 2> exportStamps = {};
+		bool exportsReady = false;
+	};
+
+	Catalog catalog;
+	QThreadPool worker;
+	bool refreshing = false;
+	bool populated = false;
+	bool prepared = false;
+	QElapsedTimer snapshot;
+	bool firstInput = false;
+	QElapsedTimer shown;
+	QElapsedTimer tick;
+	QTimer heartbeat;
+	qint64 maxGap = 0;
 
 	// Перечитать экспорт Flatpak только после изменения каталога приложений
-	bool updateFlatpakEntries() {
+	static void updateFlatpakEntries(Catalog &next) {
 		const QStringList paths = flatpakExportPaths();
 		std::array<ExportStamp, 2> current = {};
 		for (int index = 0; index < 2; index++) {
@@ -951,9 +1148,9 @@ private:
 			}
 		}
 
-		bool changed = !exportsReady;
+		bool changed = !next.exportsReady;
 		for (int index = 0; index < 2; index++) {
-			const ExportStamp &before = exportStamps[index];
+			const ExportStamp &before = next.exportStamps[index];
 			const ExportStamp &after = current[index];
 			changed |= before.exists != after.exists || before.device != after.device ||
 			           before.inode != after.inode || before.modified.tv_sec != after.modified.tv_sec ||
@@ -963,15 +1160,13 @@ private:
 		}
 
 		if (!changed) {
-			return false;
+			return;
 		}
 
-		exportStamps = current;
-		exportsReady = true;
-		flatpakEntries.clear();
+		next.exportStamps = current;
+		next.exportsReady = true;
+		next.flatpakEntries.clear();
 		QSet<QString> listed;
-		QStringList iconDirectories;
-		bool iconDirectoriesReady = false;
 		for (int location = 0; location < paths.size(); location++) {
 			const QDir exports(paths[location]);
 			for (const QFileInfo &file : exports.entryInfoList({QStringLiteral("*.desktop")}, QDir::Files)) {
@@ -996,135 +1191,281 @@ private:
 					continue;
 				}
 
-				if (!iconDirectoriesReady) {
-					iconDirectories = flatpakIconDirectories();
-					iconDirectoriesReady = true;
-				}
+				next.flatpakEntries.append({id, title, path, fields.value(QStringLiteral("Icon")), location == 0});
+			}
+		}
+	}
 
-				flatpakEntries.append({id, title, path,
-				                       flatpakIcon(fields.value(QStringLiteral("Icon")), iconDirectories),
-				                       location == 0});
+	enum { Group = Qt::UserRole + 4, Key, Title, Terms };
+	QStringList favorites;
+	QPushButton *pin = nullptr;
+	QLabel *empty = nullptr;
+	QListWidgetItem *favoritesTab = nullptr;
+
+	void identify(QListWidgetItem *item, const QString &group, const QString &key, const QString &alias) {
+		const QString title = item->text();
+		item->setData(Group, group);
+		item->setData(Key, key);
+		item->setData(Title, title);
+		item->setData(Terms, (title + ' ' + alias).toCaseFolded());
+		if (favorites.contains(key)) {
+			item->setText(QStringLiteral("★  ") + title);
+		}
+	}
+
+	void updatePin() {
+		const auto *item = list->currentItem();
+		const bool valid = item && !item->isHidden();
+		pin->setEnabled(valid);
+		pin->setText(valid && favorites.contains(item->data(Key).toString()) ?
+		    QStringLiteral("★  Убрать") : QStringLiteral("☆  В избранное"));
+	}
+
+	void toggleFavorite() {
+		auto *item = list->currentItem();
+		if (!item || item->isHidden()) {
+			return;
+		}
+		const auto key = item->data(Key).toString();
+		auto next = favorites;
+		const bool adding = !next.removeAll(key);
+		if (adding) {
+			next.append(key);
+		}
+		QSettings prefs("SynapseOS", "Desktop");
+		prefs.setValue("menu/favorites", next);
+		prefs.sync();
+		if (prefs.status() != QSettings::NoError) {
+			QMessageBox::warning(this, windowTitle(), QStringLiteral("Не удалось сохранить избранное"));
+			return;
+		}
+		favorites = next;
+		item->setText((adding ? QStringLiteral("★  ") : QString()) + item->data(Title).toString());
+		filterMenu(key);
+	}
+
+	// При наборе текста меняется только видимость строк. Индексы запуска неизменны.
+	void filterMenu(const QString &keep = {}) {
+		const QStringList words = search->text().simplified().toCaseFolded().split(' ', Qt::SkipEmptyParts);
+		const auto *group = category->currentItem();
+		const bool pinned = group == favoritesTab;
+		QListWidgetItem *current = nullptr;
+		int visible = 0;
+		for (int i = 0; i < list->count(); ++i) {
+			auto *item = list->item(i);
+			const QString key = item->data(Key).toString();
+			bool show = pinned ? favorites.contains(key) :
+			    category->currentRow() == 0 || item->data(Group).toString() == group->text();
+			const QString terms = item->data(Terms).toString();
+			for (const auto &word : words) {
+				if (!terms.contains(word)) {
+					show = false;
+					break;
+				}
+			}
+			if (item->isHidden() == show) {
+				item->setHidden(!show);
+			}
+			if (show) {
+				++visible;
+				if (!current || key == keep) {
+					current = item;
+				}
+			}
+		}
+		list->setCurrentItem(current);
+		if (current) {
+			list->scrollToItem(current, QAbstractItemView::EnsureVisible);
+		}
+		empty->setText(!populated ? QStringLiteral("Загрузка программ…") : pinned && words.isEmpty() ?
+		    QStringLiteral("Здесь будут избранные программы.\nВыберите программу в общем списке и нажмите Ctrl+D.") :
+		    QStringLiteral("Совпадений нет.\nИзмените запрос или выберите другой раздел."));
+		empty->setVisible(!current);
+		list->setVisible(current != nullptr);
+		count->setText(QString::number(visible));
+		count->setToolTip(QStringLiteral("Программ: %1").arg(visible));
+		count->setAccessibleName(count->toolTip());
+		updatePin();
+	}
+
+	// Собрать метаданные без чтения значков и доступа к объектам окна
+	static void readCatalog(Catalog &next) {
+		next.builtins.clear();
+		QHash<QString, bool> available;
+		auto executable = [&available](const char *name) {
+			const QString path = QString::fromUtf8(name);
+			if (!available.contains(path)) {
+				available.insert(path, QFileInfo(path).isExecutable());
+			}
+			return available.value(path);
+		};
+		for (int index = 0; index < static_cast<int>(std::size(applications)); ++index) {
+			const auto &entry = applications[index];
+			if (executable(entry.path) && (!entry.argument || std::strncmp(entry.argument, "--shell=", 8) ||
+			    executable(entry.argument + 8))) {
+				next.builtins.append(index);
 			}
 		}
 
-		return true;
+		QSet<QString> flatpakIds;
+		if (executable("/bin/flatpak")) {
+			updateFlatpakEntries(next);
+			for (const auto &entry : std::as_const(next.flatpakEntries)) {
+				flatpakIds.insert(entry.id);
+			}
+		} else {
+			next.exportsReady = false;
+			next.flatpakEntries.clear();
+		}
+		next.desktopEntries = scanDesktopEntries(flatpakIds);
+		std::sort(next.desktopEntries.begin(), next.desktopEntries.end(),
+		          [](const DesktopAppEntry &a, const DesktopAppEntry &b) {
+			return QString::localeAwareCompare(a.title, b.title) < 0;
+		});
 	}
 
-	// Перестроить список после изменения строки поиска
+	// Читать значки после публикации названий, сохраняя порядок строк
+	static QList<QImage> readIcons(const Catalog &data) {
+		QList<QImage> icons;
+		QHash<QString, QImage> cached;
+		const auto directories = menuIconDirectories(false);
+		const auto exports = data.flatpakEntries.isEmpty() ? QStringList{} : menuIconDirectories(true);
+		auto append = [&](const QString &path) {
+			if (!cached.contains(path)) {
+				cached.insert(path, readMenuIcon(path));
+			}
+			icons.append(cached.value(path));
+		};
+		for (int index : data.builtins) {
+			append(QString::fromUtf8(applications[index].icon));
+		}
+		for (const auto &entry : data.desktopEntries) {
+			append(menuIconPath(entry.iconName, directories));
+		}
+		for (const auto &entry : data.flatpakEntries) {
+			const QString &name = entry.iconName;
+			auto path = menuIconPath(name, exports);
+			if (path.isEmpty() && !name.isEmpty()) {
+				const QString active = QStringLiteral("/var/lib/flatpak/app/") + name +
+				                       QStringLiteral("/current/active/export/share");
+				path = menuIconPath(name, menuIconDirectories(true, {active}));
+			}
+			append(path.isEmpty() ? menuIconPath(name, directories) : path);
+		}
+		return icons;
+	}
+
+	// При наборе текста строки только скрываются, поэтому их индексы сохраняются
+	void loadIcons() {
+		worker.start([this, data = catalog] {
+			QElapsedTimer elapsed;
+			elapsed.start();
+			const auto icons = readIcons(data);
+			const auto ms = elapsed.elapsed();
+			QMetaObject::invokeMethod(this, [this, icons, ms] {
+				QElapsedTimer ui;
+				ui.start();
+				for (int i = 0; i < icons.size(); ++i) {
+					if (!icons[i].isNull()) {
+						list->item(i)->setIcon(QIcon(QPixmap::fromImage(icons[i])));
+					}
+				}
+				refreshing = false;
+				std::fprintf(stderr, "menu: icons_ms=%lld install_ms=%lld\n",
+				             static_cast<long long>(ms), static_cast<long long>(ui.elapsed()));
+			}, Qt::QueuedConnection);
+		});
+	}
+
+	// Только поток окна заменяет список и его индексы запуска
 	void refresh() {
-		updateFlatpakEntries();
+		if (refreshing) {
+			return;
+		}
+		refreshing = true;
+		worker.start([this, next = catalog, first = !populated]() mutable {
+			QElapsedTimer elapsed;
+			elapsed.start();
+			const auto pinned = first ?
+			    QSettings("SynapseOS", "Desktop").value("menu/favorites").toStringList() : QStringList{};
+			readCatalog(next);
+			const auto ms = elapsed.elapsed();
+			QMetaObject::invokeMethod(this, [this, next, pinned, ms] {
+				QElapsedTimer ui;
+				ui.start();
+				const bool changed = !populated || next.builtins != catalog.builtins ||
+				    next.desktopEntries != catalog.desktopEntries || next.flatpakEntries != catalog.flatpakEntries;
+				if (!populated) {
+					favorites = pinned;
+				}
+				catalog = next;
+				populated = true;
+				snapshot.start();
+				if (changed) {
+					publish();
+					loadIcons();
+				} else {
+					refreshing = false;
+				}
+				std::fprintf(stderr, "menu: catalog_ms=%lld publish_ms=%lld rows=%d changed=%d\n",
+				             static_cast<long long>(ms), static_cast<long long>(ui.elapsed()), list->count(), changed);
+			}, Qt::QueuedConnection);
+		});
+	}
+
+	// Показать новый список с текущим запросом и выбранной категорией
+	void publish() {
+		const auto keep = list->currentItem() ? list->currentItem()->data(Key).toString() : QString();
+		const QSignalBlocker guard(list);
+		const QIcon fallback = shellIcon(QStyle::SP_FileIcon);
 		list->clear();
-		QString query = search->text();
 
-		for (int index = 0; index < static_cast<int>(std::size(applications)); index++) {
+		for (int index : std::as_const(catalog.builtins)) {
 			const ApplicationEntry &entry = applications[index];
-			QString title = QString::fromUtf8(entry.name);
-			QString group = QString::fromUtf8(entry.category);
-
-			if (!QFileInfo(QString::fromUtf8(entry.path)).isExecutable() ||
-			    (entry.argument && std::strncmp(entry.argument, "--shell=", 8) == 0 &&
-			     !QFileInfo(QString::fromUtf8(entry.argument + 8)).isExecutable()) ||
-			    !title.contains(query, Qt::CaseInsensitive) ||
-			    (category->currentRow() != 0 && category->currentItem()->text() != group)) {
-				continue;
-			}
-
-			QIcon icon;
-			if (entry.icon != nullptr) {
-				icon = QIcon(QString::fromUtf8(entry.icon));
-			} else if (title == QStringLiteral("Системный монитор")) {
-				icon = QApplication::style()->standardIcon(QStyle::SP_ComputerIcon);
-			}
-			if (icon.isNull()) {
-				icon = QIcon::fromTheme(group == QStringLiteral("Игры") ?
-				    QStringLiteral("applications-games") : QStringLiteral("application-x-executable"),
-				    QApplication::style()->standardIcon(QStyle::SP_FileIcon));
-			}
-
-			QListWidgetItem *item = new QListWidgetItem(icon, title, list);
+			const QString title = QString::fromUtf8(entry.name);
+			const QString group = QString::fromUtf8(entry.category);
+			auto *item = new QListWidgetItem(fallback, title, list);
 			item->setToolTip(QStringLiteral("%1\n%2").arg(title, group));
 			item->setSizeHint(QSize(0, 44));
 			item->setData(Qt::UserRole, index);
+			const auto path = QString::fromUtf8(entry.path);
+			const auto argument = QString::fromUtf8(entry.argument ? entry.argument : "");
+			identify(item, group, "builtin:" + path + ' ' + argument, QFileInfo(path).fileName() + ' ' + argument);
 		}
 
-		// В общем списке экспорт Flatpak уже имеет свой обработчик запуска.
-		QSet<QString> flatpakIds;
-		if (category->currentRow() == 0 && QFileInfo(QStringLiteral("/bin/flatpak")).isExecutable()) {
-			for (const FlatpakEntry &entry : flatpakEntries) {
-				flatpakIds.insert(entry.id);
-			}
-		}
-		desktopEntries = scanDesktopEntries(flatpakIds);
-		std::sort(desktopEntries.begin(), desktopEntries.end(),
-		          [](const DesktopAppEntry &a, const DesktopAppEntry &b) {
-			return QString::localeAwareCompare(a.title, b.title) < 0;
-		          });
-
-		for (int index = 0; index < desktopEntries.size(); index++) {
-			const DesktopAppEntry &entry = desktopEntries[index];
-			if (!entry.title.contains(query, Qt::CaseInsensitive) ||
-			    (category->currentRow() != 0 && category->currentItem()->text() != entry.group)) {
-				continue;
-			}
-
-			QIcon icon;
-			if (!entry.iconName.isEmpty()) {
-				if (entry.iconName.contains(QLatin1Char('/'))) {
-					icon = QIcon(entry.iconName);
-				} else {
-					icon = QIcon::fromTheme(entry.iconName);
-				}
-			}
-			if (icon.isNull()) {
-				const QString fallback = entry.group == QStringLiteral("Игры") ?
-				    QStringLiteral("applications-games") :
-				    (entry.group == QStringLiteral("Мультимедиа") ? QStringLiteral("applications-multimedia") :
-				     QStringLiteral("application-x-executable"));
-				icon = QIcon::fromTheme(fallback,
-				    QApplication::style()->standardIcon(QStyle::SP_FileIcon));
-			}
-
-			QListWidgetItem *item = new QListWidgetItem(icon, entry.title, list);
+		for (int index = 0; index < catalog.desktopEntries.size(); ++index) {
+			const auto &entry = catalog.desktopEntries.at(index);
+			auto *item = new QListWidgetItem(fallback, entry.title, list);
 			item->setToolTip(QStringLiteral("%1\n%2").arg(entry.title, entry.group));
 			item->setSizeHint(QSize(0, 44));
 			item->setData(Qt::UserRole, index);
 			item->setData(Qt::UserRole + 3, QStringLiteral("desktop"));
+			identify(item, entry.group, "desktop:" + entry.program + ' ' + entry.arguments.join(QChar(31)),
+			         QFileInfo(entry.program).fileName());
 		}
 
-		if (!QFileInfo(QStringLiteral("/bin/flatpak")).isExecutable() ||
-		    (category->currentRow() != 0 && category->currentRow() != 7)) {
-			count->setText(QStringLiteral("Доступно программ: %1").arg(list->count()));
-			return;
-		}
-
-		for (const FlatpakEntry &entry : flatpakEntries) {
-			if (!entry.title.contains(query, Qt::CaseInsensitive)) {
-				continue;
-			}
-			QIcon icon = entry.icon;
-			if (icon.isNull()) {
-				icon = QApplication::style()->standardIcon(QStyle::SP_FileIcon);
-			}
-			QListWidgetItem *item = new QListWidgetItem(icon, entry.title, list);
+		for (const auto &entry : std::as_const(catalog.flatpakEntries)) {
+			auto *item = new QListWidgetItem(fallback, entry.title, list);
 			item->setToolTip(QStringLiteral("Flatpak: %1").arg(entry.id));
 			item->setSizeHint(QSize(0, 44));
 			item->setData(Qt::UserRole, entry.id);
 			item->setData(Qt::UserRole + 1, entry.path);
 			item->setData(Qt::UserRole + 2, entry.userInstall);
+			identify(item, "Flatpak", "flatpak:" + entry.id, entry.id);
 		}
 
-		count->setText(QStringLiteral("Доступно программ: %1").arg(list->count()));
+		filterMenu(keep);
 	}
 
 	// Запустить выбранную программу отдельным процессом
 	void launch(QListWidgetItem *item) {
 		if (item->data(Qt::UserRole + 3).toString() == QStringLiteral("desktop")) {
 			const int desktopIndex = item->data(Qt::UserRole).toInt();
-			if (desktopIndex < 0 || desktopIndex >= desktopEntries.size()) {
+			if (desktopIndex < 0 || desktopIndex >= catalog.desktopEntries.size()) {
 				return;
 			}
 
-			const DesktopAppEntry &entry = desktopEntries[desktopIndex];
+			const DesktopAppEntry entry = catalog.desktopEntries.at(desktopIndex);
 			QProcess process;
 			QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
 			if (!environment.contains(QStringLiteral("DBUS_SESSION_BUS_ADDRESS"))) {
@@ -3981,11 +4322,11 @@ private:
 				if (rate->count()==0 || rate->property("maxHz").toUInt()!=s.maximum) {
 					rate->setProperty("maxHz",s.maximum);
 					rate->clear();
-					if (s.maximum==144) {
-						rate->addItem(QStringLiteral("Авто (максимум 144 Гц)"),0);
-						for (int hz : {60,144}) rate->addItem(QStringLiteral("%1 Гц").arg(hz),hz);
+					if (s.maximum>60) {
+						rate->addItem(QStringLiteral("Авто (максимум %1 Гц)").arg(s.maximum),0);
+						for (int hz : {60,int(s.maximum)}) rate->addItem(QStringLiteral("%1 Гц").arg(hz),hz);
 					} else rate->addItem(s.actual ? QStringLiteral("%1 Гц (фиксировано)").arg(s.actual) : QStringLiteral("Недоступна"),0);
-					rate->setEnabled(s.maximum==144);
+					rate->setEnabled(s.maximum>60);
 					rate->setCurrentIndex(qMax(0,rate->findData(int(s.hz))));
 				}
 				if (!s.phase && (preview->property("token").isNull() || preview->property("token").toUInt()!=s.id)) {
@@ -4367,19 +4708,23 @@ private:
 
 		auto *statusLabel = new QLabel(QStringLiteral("Статус: проверка..."), page);
 		statusLabel->setWordWrap(true);
+		statusLabel->setTextFormat(Qt::PlainText);
 		layout->addWidget(statusLabel);
 
-		auto *devices = new QListWidget(page);
-		devices->setMinimumHeight(170);
-		layout->addWidget(devices);
-
 		auto *buttons = new QHBoxLayout();
+		auto *mode = new QComboBox(page);
+		mode->addItem(QStringLiteral("Все устройства"), QStringLiteral("discover"));
+		mode->addItem(QStringLiteral("Классический Bluetooth"), QStringLiteral("inquiry"));
+		mode->addItem(QStringLiteral("Bluetooth LE"), QStringLiteral("scan"));
 		auto *scanBtn = new QPushButton(QStringLiteral("Найти устройства"), page);
-		auto *scanLeBtn = new QPushButton(QStringLiteral("Найти устройства LE"), page);
+		buttons->addWidget(mode);
 		buttons->addWidget(scanBtn);
-		buttons->addWidget(scanLeBtn);
 		buttons->addStretch();
 		layout->addLayout(buttons);
+
+		auto *devices = new QListWidget(page);
+		devices->setMinimumHeight(140);
+		layout->addWidget(devices, 1);
 
 		auto *note = new QLabel(QStringLiteral(
 		    "В режиме колонки и гарнитуры компьютер принимает звук с телефона. "
@@ -4447,55 +4792,89 @@ private:
 			const bool present = !paths.isEmpty();
 			const bool scanning = scanProcess->state() != QProcess::NotRunning;
 			scanBtn->setEnabled(present && !scanning);
-			scanLeBtn->setEnabled(present && !scanning);
+			mode->setEnabled(!scanning);
+			adapter->setEnabled(!scanning);
 			if (!present) {
 				devices->clear();
 				statusLabel->setText(QStringLiteral("Bluetooth адаптер не найден"));
 			}
 		};
 
-		auto startScan = [=](const QStringList &args) {
-			if (scanProcess->state() != QProcess::NotRunning) {
+		auto scanBusy = [=](bool busy) {
+			scanBtn->setEnabled(!busy && adapter->count() > 0);
+			for (QWidget *widget : QList<QWidget *>{adapter, role, name, enabled, discoverable, mode}) {
+				widget->setEnabled(!busy);
+			}
+		};
+
+		// Список пополняется во время поиска. Имя иногда приходит только во втором пакете
+		auto receiveDevices = [=]() {
+			while (scanProcess->canReadLine()) {
+				const auto line = QString::fromUtf8(scanProcess->readLine()).trimmed();
+				if (line.size() < 18 || line[2] != ':' || line[5] != ':' || line[17] != ' ') {
+					continue;
+				}
+				const auto address = line.left(17);
+				QListWidgetItem *item = nullptr;
+				for (int i = 0; i < devices->count(); ++i) {
+					if (devices->item(i)->data(Qt::UserRole).toString() == address) {
+						item = devices->item(i);
+						break;
+					}
+				}
+				if (!item) {
+					item = new QListWidgetItem(devices);
+					item->setData(Qt::UserRole, address);
+				}
+				item->setText(line);
+				statusLabel->setText(QStringLiteral("Поиск продолжается. Найдено %1").arg(devices->count()));
+			}
+		};
+
+		connect(scanBtn, &QPushButton::clicked, page, [=]() {
+			if (scanProcess->state() != QProcess::NotRunning || adapter->currentIndex() < 0) {
 				return;
 			}
 			devices->clear();
-			scanBtn->setEnabled(false);
-			scanLeBtn->setEnabled(false);
-			statusLabel->setText(QStringLiteral("Поиск устройств..."));
-			QStringList full{QStringLiteral("--dev"),
-			                 QString::fromUtf8(adapter->currentData().toByteArray())};
-			full += args;
-			scanProcess->start(QStringLiteral("/bin/btctl"), full);
-		};
-
-		connect(scanProcess, &QProcess::finished, page,
-		        [=](int code, QProcess::ExitStatus exitStatus) {
-			const QString out = QString::fromUtf8(scanProcess->readAllStandardOutput());
-			for (const QString &line : out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
-				const QString trimmed = line.trimmed();
-				if (trimmed.size() < 17 || trimmed[2] != QLatin1Char(':') ||
-				    trimmed[5] != QLatin1Char(':')) {
-					continue;
-				}
-				auto *item = new QListWidgetItem(trimmed, devices);
-				item->setData(Qt::UserRole, trimmed.left(17));
+			scanBusy(true);
+			statusLabel->setText(QStringLiteral("Идёт поиск. Включите видимость на другом устройстве."));
+			const auto action = mode->currentData().toString();
+			QStringList args{QStringLiteral("--dev"), QString::fromUtf8(adapter->currentData().toByteArray()),
+			                 action, QStringLiteral("--live"), QStringLiteral("--time"), QStringLiteral("8")};
+			if (action != QStringLiteral("inquiry")) {
+				args.append(QStringLiteral("--active"));
 			}
-			scanBtn->setEnabled(adapter->count() > 0);
-			scanLeBtn->setEnabled(adapter->count() > 0);
+			std::fprintf(stderr, "bluetooth: begin %s\n", qPrintable(action));
+			scanProcess->start(QStringLiteral("/bin/btctl"), args);
+		});
+		connect(scanProcess, &QProcess::readyReadStandardOutput, page, receiveDevices);
+		connect(scanProcess, &QProcess::errorOccurred, page, [=](QProcess::ProcessError error) {
+			if (error == QProcess::FailedToStart) {
+				scanBusy(false);
+				statusLabel->setText(QStringLiteral("Не удалось запустить btctl. %1").arg(scanProcess->errorString()));
+				std::fprintf(stderr, "bluetooth: btctl failed to start\n");
+			}
+		});
+		connect(scanProcess, &QProcess::finished, page, [=](int code, QProcess::ExitStatus exitStatus) {
+			receiveDevices();
+			scanBusy(false);
+			const QString error = QString::fromUtf8(scanProcess->readAllStandardError()).trimmed();
+			// В журнале только этап, число ответов и статус. Имена и адреса остаются в окне
+			for (const auto &line : error.split(QLatin1Char('\n'))) {
+				if (line.startsWith(QStringLiteral("btctl: discovery "))) {
+					std::fprintf(stderr, "bluetooth: %s\n", qPrintable(line));
+				}
+			}
+			std::fprintf(stderr, "bluetooth: exit=%d normal=%d devices=%d\n",
+			             code, exitStatus == QProcess::NormalExit, devices->count());
 			if (exitStatus != QProcess::NormalExit || code != 0) {
-				const QString error =
-				    QString::fromUtf8(scanProcess->readAllStandardError()).trimmed();
-				statusLabel->setText(QStringLiteral("Поиск не выполнен: %1").arg(error));
+				const auto reason = error.isEmpty() ? scanProcess->errorString() : error.section('\n', -1);
+				statusLabel->setText(QStringLiteral("Поиск завершён с ошибкой. %1").arg(reason));
+			} else if (!devices->count()) {
+				statusLabel->setText(QStringLiteral("Устройства не найдены. Включите режим сопряжения и повторите поиск."));
 			} else {
 				statusLabel->setText(QStringLiteral("Найдено устройств: %1").arg(devices->count()));
 			}
-		});
-
-		connect(scanBtn, &QPushButton::clicked, page, [=]() {
-			startScan({QStringLiteral("inquiry"), QStringLiteral("--time"), QStringLiteral("10")});
-		});
-		connect(scanLeBtn, &QPushButton::clicked, page, [=]() {
-			startScan({QStringLiteral("scan"), QStringLiteral("--time"), QStringLiteral("10")});
 		});
 
 		connect(adapter, &QComboBox::currentIndexChanged, page, [=]() {
@@ -5245,17 +5624,37 @@ static int listenMenu(QByteArray &path, char command, bool &delivered) {
 }
 
 // Qt следит за готовностью соединений, не задерживая отрисовку окна
-static void watchMenu(int fd, QMainWindow *window) {
-	auto *listener = new QSocketNotifier(fd, QSocketNotifier::Read, window);
-	QObject::connect(listener, &QSocketNotifier::activated, window, [fd, window]() {
+static void watchMenu(int fd, QMainWindow *initial) {
+	auto menu = std::make_shared<QPointer<QMainWindow>>(initial);
+	auto *listener = new QSocketNotifier(fd, QSocketNotifier::Read, qApp);
+	// Сначала принимаем команды панели, отложенная подготовка уступает первому открытию
+	if (!initial) {
+		QTimer::singleShot(1500, listener, [menu, listener] {
+			QObject::connect(QAbstractEventDispatcher::instance(), &QAbstractEventDispatcher::aboutToBlock,
+			                 listener, [menu] {
+				if (!menu->isNull()) {
+					return;
+				}
+
+				QElapsedTimer elapsed;
+				elapsed.start();
+				auto *window = new MenuWindow();
+				*menu = window;
+				window->prepare();
+				std::fprintf(stderr, "menu: prepare_ms=%lld\n", static_cast<long long>(elapsed.elapsed()));
+			}, Qt::SingleShotConnection);
+		});
+	}
+
+	QObject::connect(listener, &QSocketNotifier::activated, qApp, [fd, menu]() {
 		int client = accept4(fd, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
 		if (client < 0) {
 			return;
 		}
 
-		auto *input = new QSocketNotifier(client, QSocketNotifier::Read, window);
+		auto *input = new QSocketNotifier(client, QSocketNotifier::Read, qApp);
 		QObject::connect(input, &QObject::destroyed, [client]() { close(client); });
-		QObject::connect(input, &QSocketNotifier::activated, input, [client, input, window]() {
+		QObject::connect(input, &QSocketNotifier::activated, input, [client, input, menu]() {
 			char command;
 			const ssize_t n = recv(client, &command, 1, 0);
 			if (n < 0 && (errno == EAGAIN || errno == EINTR)) {
@@ -5264,6 +5663,14 @@ static void watchMenu(int fd, QMainWindow *window) {
 			input->setEnabled(false);
 			input->deleteLater();
 			if (n == 1 && command == 'T') {
+				if (menu->isNull()) {
+					QElapsedTimer elapsed;
+					elapsed.start();
+					*menu = new MenuWindow();
+					if (elapsed.elapsed() >= 500)
+						std::fprintf(stderr, "menu: create_ms=%lld\n", static_cast<long long>(elapsed.elapsed()));
+				}
+				auto *window = menu->data();
 				if (window->isVisible()) {
 					window->hide();
 				} else {
@@ -5353,17 +5760,12 @@ int main(int argc, char **argv) {
 	}
 	application.setQuitOnLastWindowClosed(!persistent);
 	const auto paletteReady = startupMicros(timing);
-	QMainWindow *window = monitorMode ? static_cast<QMainWindow *>(new MonitorWindow()) :
+	QMainWindow *window = serviceMode ? nullptr : monitorMode ? static_cast<QMainWindow *>(new MonitorWindow()) :
 	    settingsMode ? static_cast<QMainWindow *>(new SettingsWindow(subsystem)) :
 	                   static_cast<QMainWindow *>(new MenuWindow());
 	const auto built = startupMicros(timing);
 	if (!serviceMode) {
 		window->show();
-	} else {
-		// Первый показ иначе тратит секунды на шрифты, значки и раскладку
-		// Скрытая отрисовка в память выполняет эту работу при запуске службы
-		window->ensurePolished();
-		window->grab();
 	}
 	const auto shown = startupMicros(timing);
 	if (persistent) {
@@ -5371,20 +5773,24 @@ int main(int argc, char **argv) {
 	}
 
 	if (selfTest) {
-		QTimer::singleShot(1500, &application, [&application, window, settingsMode, monitorMode]() {
-			bool ready = monitorMode ? static_cast<MonitorWindow *>(window)->ready() :
-			    settingsMode ? static_cast<SettingsWindow *>(window)->ready() :
-			                   static_cast<MenuWindow *>(window)->ready();
-
-			if (!ready) {
-				std::puts("SYNAPSE_DESKTOP_FAIL");
-				application.exit(1);
+		auto *menu = settingsMode || monitorMode ? nullptr : static_cast<MenuWindow *>(window);
+		if (menu) {
+			menu->startSearchTest();
+		}
+		auto *check = new QTimer(&application);
+		QElapsedTimer elapsed;
+		elapsed.start();
+		QObject::connect(check, &QTimer::timeout, &application, [=, &application] {
+			if (menu && !menu->ready() && elapsed.elapsed() < 10000) {
 				return;
 			}
-
-			std::puts("SYNAPSE_DESKTOP_PASS");
-			application.quit();
+			check->stop();
+			const bool ready = monitorMode ? static_cast<MonitorWindow *>(window)->ready() :
+			    settingsMode ? static_cast<SettingsWindow *>(window)->ready() : menu->finishSearchTest();
+			std::puts(ready ? "SYNAPSE_DESKTOP_PASS" : "SYNAPSE_DESKTOP_FAIL");
+			application.exit(ready ? 0 : 1);
 		});
+		check->start(menu ? 50 : 1500);
 	}
 
 	if (timing && (settingsMode || monitorMode)) {

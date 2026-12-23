@@ -10,7 +10,7 @@ static struct {
     unsigned token, phase, actual, maximum;
     uint64_t deadline;
     int error;
-    bool hardware, restoring;
+    bool hardware, restoring, status_pending;
     char path[384], config[512];
 } desk;
 
@@ -25,9 +25,14 @@ static bool desk_write(const char *file, const char *line) {
     snprintf(tmp, sizeof tmp, "%s.XXXXXX", file);
     int fd = mkstemp(tmp);
     if (fd < 0) return false;
-    bool ok = write(fd, line, strlen(line)) == (ssize_t)strlen(line);
-    if (close(fd) || !ok || rename(tmp, file)) {
+    size_t len = strlen(line);
+    ssize_t written = write(fd, line, len);
+    int error = written < 0 ? errno : (size_t)written != len ? EIO : 0;
+    if (close(fd) && !error) error = errno;
+    if (!error && rename(tmp, file)) error = errno;
+    if (error) {
         unlink(tmp);
+        errno = error;
         return false;
     }
     return true;
@@ -39,7 +44,16 @@ static void desk_status(void) {
     snprintf(line, sizeof line, "%u %u %d %u %u %u %u %u %u %u %u\n",
         desk.token, desk.phase, desk.error, synapse_fb_width, synapse_fb_height,
         desk.active.w, desk.active.h, desk.actual, desk.maximum, desk.active.hz, desk.active.fps);
-    if (!desk_write(file, line)) wlr_log(WLR_ERROR, "Cannot publish display status");
+    if (!desk_write(file, line)) {
+        if (!desk.status_pending)
+            wlr_log_errno(WLR_ERROR, "SYNAPSE_DISPLAY cannot publish status");
+        desk.status_pending = true;
+        return;
+    }
+    desk.status_pending = false;
+    wlr_log(WLR_INFO, "SYNAPSE_DISPLAY status id=%u phase=%u error=%d panel=%ux%u logical=%ux%u hz=%u max=%u fps=%u",
+        desk.token, desk.phase, desk.error, synapse_fb_width, synapse_fb_height,
+        desk.active.w, desk.active.h, desk.actual, desk.maximum, desk.active.fps);
 }
 
 static int desk_panel(unsigned action, unsigned hz, struct syn_panel_v1 *p) {
@@ -150,18 +164,31 @@ static void desk_poll(struct wlr_output *out) {
     if (!out->enabled) return;
     struct syn_panel_v1 p;
     unsigned old = desk.actual, max = desk.maximum;
-    bool queried = desk_panel(0, 0, &p) == 0;
+    int query = desk_panel(0, 0, &p);
+    bool queried = query == 0;
     if (!desk.path[0]) {
+        static bool warned;
         const char *dir = getenv("XDG_RUNTIME_DIR"), *home = getenv("HOME");
-        if (!dir || strlen(dir) > 350 || !*dir) return;
+        if (!dir || dir[0] != '/' || strlen(dir) > 350) {
+            if (!warned) wlr_log(WLR_ERROR, "SYNAPSE_DISPLAY invalid XDG_RUNTIME_DIR");
+            warned = true;
+            return;
+        }
         snprintf(desk.path, sizeof desk.path, "%s/syn-display", dir);
         struct stat st;
-        if ((mkdir(desk.path, 0700) && errno != EEXIST) ||
-            lstat(desk.path, &st) || !S_ISDIR(st.st_mode) ||
-            st.st_uid != geteuid() || (st.st_mode & 0777) != 0700) {
+        int error = 0;
+        if ((mkdir(desk.path, 0700) && errno != EEXIST) || lstat(desk.path, &st))
+            error = errno;
+        else if (!S_ISDIR(st.st_mode) || st.st_uid != geteuid() || (st.st_mode & 0777) != 0700)
+            error = EACCES;
+        if (error) {
+            if (!warned) wlr_log(WLR_ERROR, "SYNAPSE_DISPLAY runtime directory unavailable errno=%d", error);
+            warned = true;
             desk.path[0] = 0;
             return;
         }
+        warned = false;
+        wlr_log(WLR_INFO, "SYNAPSE_DISPLAY logical modes ready panel_query=%d", query);
         char stale[448];
         snprintf(stale, sizeof stale, "%s/request", desk.path);
         unlink(stale);
@@ -173,6 +200,8 @@ static void desk_poll(struct wlr_output *out) {
         desk_status();
         old = 0;
         max = 0;
+    } else if (desk.status_pending) {
+        desk_status();
     }
     if (desk.phase && fb_now_ns() >= desk.deadline) {
         desk_cancel(out, -ETIMEDOUT);
@@ -211,7 +240,11 @@ static void desk_poll(struct wlr_output *out) {
     struct desk_mode m;
     int n = fscanf(f, "%u %u %u %u %u %u", &id, &action, &m.w, &m.h, &m.hz, &m.fps);
     fclose(f);
-    if (n < 2 || id < 2) return;
+    if (n < 2 || id < 2) {
+        wlr_log(WLR_ERROR, "SYNAPSE_DISPLAY malformed request");
+        return;
+    }
+    wlr_log(WLR_INFO, "SYNAPSE_DISPLAY request id=%u action=%u current=%u phase=%u", id, action, desk.token, desk.phase);
     if (!desk.phase && action == 1 && n == 6) {
         desk.token = id;
         desk_begin(out, m);
@@ -223,6 +256,7 @@ static void desk_poll(struct wlr_output *out) {
 
 static int desk_timer(void *data) {
     desk_poll(data);
-    wl_event_source_timer_update(synapse_fb_mode_timer, 250);
+    if (wl_event_source_timer_update(synapse_fb_mode_timer, 250) < 0)
+        wlr_log_errno(WLR_ERROR, "SYNAPSE_DISPLAY cannot reschedule poll");
     return 0;
 }
