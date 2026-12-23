@@ -5,7 +5,7 @@
     Описание: Сброс, сведения, сканирование LE и BR/EDR, включение приёма
     Подсистема: пользовательские программы, Bluetooth
     Первое изменение: 23.11.2026
-    Последнее изменение: 17.12.2026
+    Последнее изменение: 22.12.2026
     Доступ: общедоступный
 */
 
@@ -20,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -29,6 +30,7 @@
 
 // Служба отличает неподдерживаемое выключение сканирования от временного сбоя транспорта
 #define BT_DOWN_UNSUPPORTED 3
+#define BT_NOT_READY 4
 #define HCI_RESET 0x0c03u
 #define HCI_INQUIRY 0x0401u
 #define HCI_INQUIRY_CANCEL 0x0402u
@@ -45,6 +47,8 @@
 #define HCI_LE_SET_EVENT_MASK 0x2001u
 #define HCI_LE_SET_SCAN_PARAMS 0x200bu
 #define HCI_LE_SET_SCAN_ENABLE 0x200cu
+#define HCI_LE_EXT_SCAN_PARAMS 0x2041u
+#define HCI_LE_EXT_SCAN_ENABLE 0x2042u
 
 struct event {
     uint8_t code, len, data[255];
@@ -61,6 +65,11 @@ struct bt_device {
 
 static struct bt_device found[64];
 static unsigned found_count;
+static bool live;
+static bool searching;
+static const uint8_t event_mask[8] = {0xff, 0xff, 0xfb, 0xff, 0x07, 0xf8, 0xbf, 0x3d};
+// Общая граница для всех команд одной инициализации в фоновой службе.
+static int64_t adapter_deadline;
 
 static int64_t milliseconds(void) {
     struct timespec ts;
@@ -73,6 +82,9 @@ static int64_t milliseconds(void) {
 
 // Кадр H4 может занимать несколько чтений, устройство открыто без блокировок
 static int transfer(int fd, uint8_t *p, size_t n, int tx, int64_t until) {
+    if (adapter_deadline && adapter_deadline < until) {
+        until = adapter_deadline;
+    }
     while (n) {
         int64_t left = until - milliseconds();
         if (left <= 0) {
@@ -160,6 +172,11 @@ static int event_read(int fd, struct event *ev, int64_t until) {
     return transfer(fd, ev->data, ev->len, 0, until);
 }
 
+// Оставить в журнале интерфейса только код команды и ответ контроллера
+static void hci_error(unsigned op, uint8_t status) {
+    fprintf(stderr, "%sHCI %04x status %02x\n", searching ? "btctl: discovery " : "", op, status);
+}
+
 // Дождаться завершения команды, пропуская асинхронные события контроллера
 static int command(int fd, unsigned op, const uint8_t *arg, unsigned len, struct event *ev) {
     ev->unsupported = false;
@@ -176,14 +193,14 @@ static int command(int fd, unsigned op, const uint8_t *arg, unsigned len, struct
             if (!ev->data[3]) {
                 return 0;
             }
-            fprintf(stderr, "HCI %04x status %02x\n", op, ev->data[3]);
+            hci_error(op, ev->data[3]);
             ev->unsupported = ev->data[3] == 0x01;
             errno = ev->unsupported ? EOPNOTSUPP : EIO;
             return -1;
         }
         if (ev->code == 0x0f && ev->len == 4 && ev->data[2] == packet[1] &&
             ev->data[3] == packet[2] && ev->data[0]) {
-            fprintf(stderr, "HCI %04x status %02x\n", op, ev->data[0]);
+            hci_error(op, ev->data[0]);
             ev->unsupported = ev->data[0] == 0x01;
             errno = ev->unsupported ? EOPNOTSUPP : EIO;
             return -1;
@@ -191,6 +208,8 @@ static int command(int fd, unsigned op, const uint8_t *arg, unsigned len, struct
     }
     return -1;
 }
+
+#include "intel.inc"
 
 // Команда с немедленным ответом Command Status, завершение приходит событием позже
 static int command_status(int fd, unsigned op, const uint8_t *arg, unsigned len,
@@ -211,7 +230,7 @@ static int command_status(int fd, unsigned op, const uint8_t *arg, unsigned len,
         if (!ev->data[0]) {
             return 0;
         }
-        fprintf(stderr, "HCI %04x status %02x\n", op, ev->data[0]);
+        hci_error(op, ev->data[0]);
         errno = ev->data[0] == 0x01 ? EOPNOTSUPP : EIO;
         return -1;
     }
@@ -233,7 +252,11 @@ static void adv_name(const uint8_t *data, unsigned len, char *out, size_t cap) {
             if (name >= cap) {
                 name = (unsigned)cap - 1;
             }
-            memcpy(out, data + pos + 2, name);
+            // Имя устройства не должно разбивать строку списка или управлять терминалом
+            for (unsigned i = 0; i < name; ++i) {
+                uint8_t c = data[pos + 2 + i];
+                out[i] = c < 32 || c == 127 ? ' ' : (char)c;
+            }
             out[name] = 0;
             return;
         }
@@ -241,35 +264,64 @@ static void adv_name(const uint8_t *data, unsigned len, char *out, size_t cap) {
     }
 }
 
-// Запомнить устройство или обновить имя у уже виденного
-static void found_add(const uint8_t *address, int rssi, uint32_t cod, const char *name) {
-    for (unsigned i = 0; i < found_count; ++i) {
-        if (!memcmp(found[i].address, address, 6)) {
-            if (name && *name && !*found[i].name) {
-                snprintf(found[i].name, sizeof(found[i].name), "%s", name);
-            }
-            found[i].rssi = (int8_t)rssi;
-            found[i].seen++;
-            return;
-        }
-    }
-    if (found_count >= sizeof(found) / sizeof(found[0])) {
-        return;
-    }
-    struct bt_device *d = &found[found_count++];
-    memcpy(d->address, address, 6);
-    d->rssi = (int8_t)rssi;
-    d->cod = cod;
-    d->seen = 1;
-    snprintf(d->name, sizeof(d->name), "%s", name ? name : "");
-}
-
+// Шесть байтов адреса в порядке, принятом в выводе Bluetooth
 static void print_address(const uint8_t *a) {
     printf("%02x:%02x:%02x:%02x:%02x:%02x", a[5], a[4], a[3], a[2], a[1], a[0]);
 }
 
+// Передать результат интерфейсу без ожидания конца всего поиска
+static void print_device(const struct bt_device *d) {
+    print_address(d->address);
+    if (d->cod) {
+        printf("  cod %06x", d->cod);
+    }
+    if (d->rssi != 127) {
+        printf("  %d dBm", d->rssi);
+    }
+    printf("  %s\n", d->name[0] ? d->name : "?");
+    if (live) {
+        fflush(stdout);
+    }
+}
+
+// Объединить рекламу, ответ на активный запрос и сведения классического опроса
+static void found_add(const uint8_t *address, int rssi, uint32_t cod, const char *name) {
+    unsigned i = 0;
+    while (i < found_count && memcmp(found[i].address, address, 6)) {
+        ++i;
+    }
+    if (i == sizeof(found) / sizeof(found[0])) {
+        return;
+    }
+    bool changed = i == found_count;
+    if (changed) {
+        ++found_count;
+        memcpy(found[i].address, address, 6);
+    }
+    struct bt_device *d = &found[i];
+    if (name && strlen(name) > strlen(d->name)) {
+        snprintf(d->name, sizeof(d->name), "%s", name);
+        changed = true;
+    }
+    if (cod && cod != d->cod) {
+        d->cod = cod;
+        changed = true;
+    }
+    if (!d->seen || rssi != 127) {
+        d->rssi = (int8_t)rssi;
+    }
+    ++d->seen;
+    if (live && changed) {
+        print_device(d);
+    }
+}
+
+struct scan_modes {
+    bool classic, le, extended, write_scan;
+};
+
 // Прочитать режимы контроллера и поддержку BR/EDR Write Scan Enable
-static int scan_capabilities(int fd, struct event *ev, bool *classic_scan) {
+static int scan_capabilities(int fd, struct event *ev, struct scan_modes *modes, bool verbose) {
     if (command(fd, 0x1003, NULL, 0, ev)) {
         return -1;
     }
@@ -287,8 +339,13 @@ static int scan_capabilities(int fd, struct event *ev, bool *classic_scan) {
         return -1;
     }
     bool write_scan = (ev->data[11] & 0x80) != 0;
-    printf("BR/EDR=%u LE=%u Write_Scan_Enable=%u\n", classic, le, write_scan);
-    *classic_scan = classic && write_scan;
+    if (verbose) {
+        printf("BR/EDR=%u LE=%u Write_Scan_Enable=%u\n", classic, le, write_scan);
+    }
+    modes->classic = classic;
+    modes->le = le;
+    modes->extended = le && (ev->data[4 + 37] & 0x60) == 0x60;
+    modes->write_scan = classic && write_scan;
     return 0;
 }
 
@@ -311,19 +368,18 @@ static int host_init(int fd, struct event *ev, const char *name, uint8_t cod[3])
     print_address(ev->data + 4);
     putchar('\n');
 
-    bool classic_scan;
-    if (scan_capabilities(fd, ev, &classic_scan)) {
+    struct scan_modes modes;
+    if (scan_capabilities(fd, ev, &modes, true)) {
         return -1;
     }
     if (!cod) {
         return 0;
     }
-    if (!classic_scan) {
+    if (!modes.write_scan) {
         errno = EOPNOTSUPP;
         return -1;
     }
 
-    static const uint8_t mask[8] = {0xff, 0xff, 0xfb, 0xff, 0x07, 0xf8, 0xbf, 0x3d};
     static const uint8_t le_mask[8] = {0x1f, 0, 0, 0, 0, 0, 0, 0};
     const uint8_t inquiry_mode[] = {2};
     const uint8_t pairing[] = {1};
@@ -338,7 +394,7 @@ static int host_init(int fd, struct event *ev, const char *name, uint8_t cod[3])
         memcpy(local_name, name, n);
     }
 
-    if (command(fd, HCI_SET_EVENT_MASK, mask, 8, ev) ||
+    if (command(fd, HCI_SET_EVENT_MASK, event_mask, sizeof(event_mask), ev) ||
         command(fd, HCI_WRITE_INQUIRY_MODE, inquiry_mode, 1, ev) ||
         command(fd, HCI_WRITE_PAIRING, pairing, 1, ev) ||
         command(fd, HCI_WRITE_LE_HOST, le_host, 2, ev) ||
@@ -409,121 +465,208 @@ static int cmd_reset(int fd) {
     return command(fd, HCI_RESET, NULL, 0, &ev);
 }
 
-// Пассивное прослушивание объявлений Bluetooth LE
-static int cmd_scan(int fd, unsigned seconds) {
+// Проверить число записей и выбрать разметку по ответу контроллера
+// Оба варианта Inquiry Result with RSSI встречаются у реальных контроллеров
+static int classic_report(const struct event *ev) {
+    if (ev->code != 0x02 && ev->code != 0x22 && ev->code != 0x2f) {
+        return 0;
+    }
+
+    if (!ev->len || !ev->data[0]) {
+        return EPROTO;
+    }
+
+    unsigned count = ev->data[0];
+    unsigned stride = ((unsigned)ev->len - 1) / count;
+    if (count * stride + 1 != ev->len ||
+        (ev->code == 0x02 && stride != 14) ||
+        (ev->code == 0x22 && stride != 14 && stride != 15) ||
+        (ev->code == 0x2f && (count != 1 || stride < 14))) {
+        return EPROTO;
+    }
+
+    for (unsigned i = 0; i < count; ++i) {
+        const uint8_t *p = ev->data + 1 + stride * i;
+        unsigned offset = (ev->code == 0x02 || (ev->code == 0x22 && stride == 15)) ? 9 : 8;
+        uint32_t cod = p[offset] | ((uint32_t)p[offset + 1] << 8) | ((uint32_t)p[offset + 2] << 16);
+        int rssi = ev->code == 0x02 ? 127 : (int)(int8_t)p[offset + 5];
+        char name[64] = {0};
+        if (ev->code == 0x2f) {
+            adv_name(p + 14, stride - 14, name, sizeof(name));
+        }
+        found_add(p, rssi, cod, name);
+    }
+    return 0;
+}
+
+// В обычной рекламе RSSI завершает запись, в расширенной он стоит перед данными
+static int le_report(const struct event *ev) {
+    if (ev->code != 0x3e || !ev->len || (ev->data[0] != 2 && ev->data[0] != 0x0d)) {
+        return 0;
+    }
+    if (ev->len < 2 || !ev->data[1]) {
+        return EPROTO;
+    }
+
+    bool ext = ev->data[0] == 0x0d;
+    unsigned header = ext ? 24 : 10;
+    unsigned pos = 2;
+    for (unsigned i = 0; i < ev->data[1]; ++i) {
+        if (pos + header > ev->len) {
+            return EPROTO;
+        }
+        const uint8_t *p = ev->data + pos;
+        unsigned size = p[ext ? 23 : 8];
+        if (pos + header + size > ev->len) {
+            return EPROTO;
+        }
+        pos += header + size;
+
+        // Анонимная реклама не задаёт адрес, фрагмент не задаёт полное имя
+        if (ext && p[2] == 0xff) {
+            continue;
+        }
+        char name[64] = {0};
+        if (!ext || !(p[0] & 0x60)) {
+            adv_name(p + (ext ? 24 : 9), size, name, sizeof(name));
+        }
+        found_add(p + (ext ? 3 : 2), (int)(int8_t)p[ext ? 13 : 9 + size], 0, name);
+    }
+    return pos == ev->len ? 0 : EPROTO;
+}
+
+// Выбрать форматы команд и маски событий по поддержке контроллера
+static int cmd_scan(int fd, unsigned seconds, bool active, bool extended) {
     struct event ev;
-    const uint8_t config[] = {0, 0x20, 0, 0x20, 0, 0, 0};
-    const uint8_t enable[] = {1, 1}, disable[] = {0, 0};
-    if (command(fd, HCI_LE_SET_SCAN_PARAMS, config, sizeof(config), &ev) ||
-        command(fd, HCI_LE_SET_SCAN_ENABLE, enable, 2, &ev)) {
+    const uint8_t config[] = {active, 0x20, 0, 0x20, 0, 0, 0};
+    const uint8_t ext_config[] = {0, 0, 1, active, 0x20, 0, 0x20, 0};
+    unsigned duration = seconds * 100;
+    const uint8_t enable[] = {1, 1, (uint8_t)duration, (uint8_t)(duration >> 8), 0, 0};
+    const uint8_t disable[6] = {0};
+    const uint8_t le_mask[] = {0x1f, extended ? 0x10 : 0, extended ? 1 : 0, 0, 0, 0, 0, 0};
+    unsigned opcode = extended ? HCI_LE_EXT_SCAN_ENABLE : HCI_LE_SET_SCAN_ENABLE;
+    unsigned length = extended ? 6 : 2;
+
+    if (command(fd, HCI_LE_SET_EVENT_MASK, le_mask, sizeof(le_mask), &ev) ||
+        command(fd, extended ? HCI_LE_EXT_SCAN_PARAMS : HCI_LE_SET_SCAN_PARAMS,
+                extended ? ext_config : config, extended ? sizeof(ext_config) : sizeof(config), &ev) ||
+        command(fd, opcode, enable, length, &ev)) {
         return -1;
     }
 
-    int64_t until = milliseconds() + (int64_t)seconds * 1000;
+    // Расширенный запрос сам выключается по таймеру контроллера
+    // Дадим USB доставить Scan Timeout, чтобы не послать встречную команду выключения
+    int64_t until = milliseconds() + (int64_t)seconds * 1000 + (extended ? 300 : 0);
     int failure = 0;
-
+    bool stopped = false;
     while (milliseconds() < until) {
         if (event_read(fd, &ev, until)) {
             failure = errno == ETIMEDOUT ? 0 : errno;
             break;
         }
-        if (ev.code != 0x3e || ev.len < 2 || ev.data[0] != 2) {
-            continue;
+        if (extended && ev.code == 0x3e && ev.len == 1 && ev.data[0] == 0x11) {
+            stopped = true;
+            break;
         }
-        unsigned pos = 2;
-        for (unsigned i = 0; i < ev.data[1] && pos + 10 <= ev.len; ++i) {
-            uint8_t *report = ev.data + pos;
-            unsigned adv_len = report[8];
-            if (pos + 10u + adv_len > ev.len) {
-                failure = EPROTO;
-                break;
-            }
-            char name[64];
-            adv_name(report + 9, adv_len, name, sizeof(name));
-            found_add(report + 2, (int)(int8_t)report[9 + adv_len], 0, name);
-            pos += 10u + adv_len;
-        }
+        failure = le_report(&ev);
         if (failure) {
             break;
         }
     }
 
-    command(fd, HCI_LE_SET_SCAN_ENABLE, disable, 2, &ev);
-
+    // Не оставлять сканирование включённым при ошибке разбора отчёта
+    if (!stopped && command(fd, opcode, disable, length, &ev) && !failure) {
+        return -1;
+    }
     if (failure) {
         errno = failure;
         return -1;
     }
-
-    for (unsigned i = 0; i < found_count; ++i) {
-        print_address(found[i].address);
-        printf("  %d dBm  %s\n", found[i].rssi, found[i].name[0] ? found[i].name : "?");
-    }
-    printf("LE devices: %u\n", found_count);
     return 0;
 }
 
 // Активный опрос классических устройств BR/EDR
 static int cmd_inquiry(int fd, unsigned seconds) {
     struct event ev;
-    unsigned units = seconds * 100 / 128;
-    if (!units) {
-        units = 1;
-    }
-    if (units > 0x30) {
-        units = 0x30;
-    }
+    unsigned units = (seconds * 100 + 127) / 128;
     const uint8_t inquiry[] = {0x33, 0x8b, 0x9e, (uint8_t)units, 0};
     if (command_status(fd, HCI_INQUIRY, inquiry, sizeof(inquiry), &ev)) {
         return -1;
     }
 
-    int64_t until = milliseconds() + ((int64_t)seconds + 5) * 1000;
-    int failure = 0;
-    bool complete = false;
-
-    while (!complete && milliseconds() < until) {
+    int64_t until = milliseconds() + units * 1280 + 3000;
+    int failure;
+    for (;;) {
         if (event_read(fd, &ev, until)) {
-            failure = errno == ETIMEDOUT ? 0 : errno;
+            failure = errno;
             break;
         }
-        if (ev.code == 0x01 && ev.len >= 1) {
-            complete = true;
-        } else if (ev.code == 0x02 && ev.len >= 1) {
-            unsigned count = ev.data[0];
-            const uint8_t *p = ev.data + 1;
-            for (unsigned i = 0; i < count && p + 14 <= ev.data + ev.len; ++i) {
-                found_add(p, -60,
-                          p[9] | ((uint32_t)p[10] << 8) | ((uint32_t)p[11] << 16), NULL);
-                p += 14;
+        if (ev.code == 0x01) {
+            if (ev.len != 1 || ev.data[0]) {
+                if (ev.len == 1) {
+                    fprintf(stderr, "btctl: discovery BR/EDR complete status=%02x\n", ev.data[0]);
+                }
+                errno = ev.len == 1 ? EIO : EPROTO;
+                return -1;
             }
-        } else if (ev.code == 0x2f && ev.len >= 15) {
-            const uint8_t *p = ev.data + 1;
-            char name[64];
-            unsigned eir = ev.len - 15;
-            if (eir > 240) {
-                eir = 240;
-            }
-            adv_name(p + 14, eir, name, sizeof(name));
-            found_add(p, (int)(int8_t)p[13],
-                      p[8] | ((uint32_t)p[9] << 8) | ((uint32_t)p[10] << 16), name);
+            return 0;
+        }
+        failure = classic_report(&ev);
+        if (failure) {
+            break;
         }
     }
 
+    (void)command(fd, HCI_INQUIRY_CANCEL, NULL, 0, &ev);
+    errno = failure;
+    return -1;
+}
+
+// Двухрежимный контроллер использует общее радио. По очереди запускаем
+// опрос LE и BR/EDR, сохраняя полученные данные при ошибке второй операции
+static int discover(int fd, unsigned seconds, bool classic, bool le, bool active) {
+    struct scan_modes modes;
+    struct event ev;
+    searching = true;
+    if (scan_capabilities(fd, &ev, &modes, false) ||
+        command(fd, HCI_SET_EVENT_MASK, event_mask, sizeof(event_mask), &ev)) {
+        return -1;
+    }
+
+    le = le && modes.le;
+    classic = classic && modes.classic;
+    if (!classic && !le) {
+        fprintf(stderr, "btctl: discovery unsupported BR/EDR=%d LE=%d\n", modes.classic, modes.le);
+        errno = EOPNOTSUPP;
+        return -1;
+    }
+
+    int failure = 0;
+    if (le) {
+        if (cmd_scan(fd, seconds, active, modes.extended)) {
+            failure = errno;
+        }
+        fprintf(stderr, "btctl: discovery LE active=%d extended=%d devices=%u errno=%d\n",
+                active, modes.extended, found_count, failure);
+    }
+    if (classic) {
+        unsigned before = found_count;
+        int err = cmd_inquiry(fd, seconds) ? errno : 0;
+        fprintf(stderr, "btctl: discovery BR/EDR added=%u errno=%d\n", found_count - before, err);
+        if (!failure) {
+            failure = err;
+        }
+    }
+    if (!live) {
+        for (unsigned i = 0; i < found_count; ++i) {
+            print_device(&found[i]);
+        }
+    }
+    printf("%s devices: %u\n", le && classic ? "Bluetooth" : (le ? "LE" : "BR/EDR"), found_count);
     if (failure) {
         errno = failure;
         return -1;
     }
-    if (!complete) {
-        command(fd, HCI_INQUIRY_CANCEL, NULL, 0, &ev);
-    }
-
-    for (unsigned i = 0; i < found_count; ++i) {
-        print_address(found[i].address);
-        printf("  cod %06x  %d dBm  %s\n", found[i].cod, found[i].rssi,
-               found[i].name[0] ? found[i].name : "?");
-    }
-    printf("BR/EDR devices: %u\n", found_count);
     return 0;
 }
 
@@ -542,12 +685,17 @@ int main(int argc, char **argv) {
     unsigned seconds = 8;
     int speaker = 0;
     bool discoverable = true;
+    bool active = false;
 
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--dev") && i + 1 < argc) {
             path = argv[++i];
         } else if (!strcmp(argv[i], "--name") && i + 1 < argc) {
             name = argv[++i];
+        } else if (!strcmp(argv[i], "--active")) {
+            active = true;
+        } else if (!strcmp(argv[i], "--live")) {
+            live = true;
         } else if (!strcmp(argv[i], "--speaker")) {
             speaker = 1;
         } else if (!strcmp(argv[i], "--headset")) {
@@ -567,13 +715,31 @@ int main(int argc, char **argv) {
     if (!cmd) {
         fputs("Usage: btctl [--dev PATH] info | "
               "up [--name NAME] [--speaker|--headset] [--connect-only] | "
-              "down | reset | scan [--time SEC] | inquiry [--time SEC]\n", stderr);
+              "down | reset | {discover,scan,inquiry} [--time SEC] [--active] [--live]\n", stderr);
         return 2;
     }
 
     int fd = device_open(path);
     if (fd < 0) {
         return 1;
+    }
+
+    struct syn_bthci_info info = {.version = SYN_BTHCI_ABI_VERSION};
+    if (ioctl(fd, SYN_BTHCI_IOCTL_INFO, &info) == 0 &&
+        info.vendor == 0x8087 && info.product == 0x0033) {
+        adapter_deadline = milliseconds() + 75000;
+        if (intel_prepare(fd, !strcmp(cmd, "up")) != 0) {
+            int err = errno;
+            perror("btctl: Intel");
+            close(fd);
+            if (err == EOPNOTSUPP || err == ENOENT || err == EPROTO || err == EBADMSG) {
+                return BT_NOT_READY;
+            }
+            return 1;
+        }
+        if (strcmp(cmd, "up")) {
+            adapter_deadline = 0;
+        }
     }
 
     int result;
@@ -585,10 +751,8 @@ int main(int argc, char **argv) {
         result = cmd_down(fd);
     } else if (!strcmp(cmd, "reset")) {
         result = cmd_reset(fd);
-    } else if (!strcmp(cmd, "scan")) {
-        result = cmd_scan(fd, seconds);
-    } else if (!strcmp(cmd, "inquiry")) {
-        result = cmd_inquiry(fd, seconds);
+    } else if (!strcmp(cmd, "scan") || !strcmp(cmd, "inquiry") || !strcmp(cmd, "discover")) {
+        result = discover(fd, seconds, strcmp(cmd, "scan") != 0, strcmp(cmd, "inquiry") != 0, active);
     } else {
         fprintf(stderr, "btctl: unknown command %s\n", cmd);
         result = -1;

@@ -31,6 +31,9 @@
 #define SYN_BTHCI_IOCTL_ISO_CLOSE 0x42544804U
 #define SYN_BTHCI_IOCTL_SET_ALT 0x42544805U
 #define SYN_BTHCI_IOCTL_CLEAR_HALT 0x42544806U
+// На время загрузки RAM-образа: vendor opcode через bulk OUT, события через bulk IN.
+// Аргумент 0 возвращает обычную передачу ACL.
+#define SYN_BTHCI_IOCTL_BULK_COMMAND 0x42544807U
 
 // Флаги поля syn_bthci_info.flags
 #define SYN_BTHCI_INFO_ISO_OPEN 0x01U
