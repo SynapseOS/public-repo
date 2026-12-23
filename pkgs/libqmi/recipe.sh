@@ -5,6 +5,7 @@
 # Первое изменение: 25.11.2026, последнее изменение: 25.11.2026
 # Статус доступа: общедоступный
 prepare
+meson_pkg_config
 source "$ROOT/build/qmi-meson.sh"
 qmi_cross_setup qrtr-glib
 rm -rf -- "$work/build" "$work/install"

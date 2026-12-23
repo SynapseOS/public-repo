@@ -23,7 +23,7 @@ qmi_cross_setup() {
 c = '$CC'
 ar = 'ar'
 strip = 'strip'
-pkg-config = 'pkg-config'
+pkg-config = '$PKG_CONFIG'
 [host_machine]
 system = 'linux'
 cpu_family = '$cpu'

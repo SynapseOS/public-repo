@@ -7,6 +7,7 @@
 # Статус доступа: общедоступный
 
 prepare
+meson_pkg_config
 export SYNAPSE_LINK_MODE=dynamic
 
 expat="$BUILD_ROOT/expat/payload/usr"
@@ -24,7 +25,7 @@ cat >"$work/cross.ini" <<CROSS
 c = '$CC'
 ar = 'ar'
 strip = '${STRIP:-strip}'
-pkg-config = '/usr/bin/pkg-config'
+pkg-config = '$PKG_CONFIG'
 
 [host_machine]
 system = 'linux'

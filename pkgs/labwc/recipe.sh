@@ -8,6 +8,7 @@
 # Доступ: общедоступный
 
 prepare
+meson_pkg_config
 
 xwayland_url=$(jq -er .xwayland_source "$spec")
 xwayland_archive=${xwayland_url##*/}
@@ -163,7 +164,7 @@ cat >"$work/cross.ini" <<CROSS
 c = ['env', 'SYNAPSE_LINK_MODE=dynamic', '$CC']
 ar = 'ar'
 strip = 'strip'
-pkg-config = 'pkg-config'
+pkg-config = '$PKG_CONFIG'
 [host_machine]
 system = 'linux'
 cpu_family = 'x86_64'
@@ -834,8 +835,8 @@ wayland-scanner client-header "$wlroots/protocol/wlr-foreign-toplevel-management
 wayland-scanner private-code "$wlroots/protocol/wlr-foreign-toplevel-management-unstable-v1.xml" \
 	"$work/foreign-toplevel.c"
 
-panel_cflags=$(pkg-config --cflags wayland-client cairo)
-panel_libs=$(pkg-config --libs wayland-client cairo)
+panel_cflags=$("$PKG_CONFIG" --cflags wayland-client cairo)
+panel_libs=$("$PKG_CONFIG" --libs wayland-client cairo)
 SYNAPSE_LINK_MODE=dynamic "$CC" -std=c11 -O2 -Wall -Wextra -Werror \
 	-I"$work" -I"$SDK/include" $panel_cflags "$port/panel.c" \
 	"$work/layer-shell.c" "$work/foreign-toplevel.c" "$work/xdg-shell.c" $panel_libs \
@@ -849,8 +850,8 @@ copy "$work/synapse-panel" usr/libexec/labwc/synapse-panel
 
 if [[ $TARGET_ARCH == aarch64 ]]; then
     SYNAPSE_LINK_MODE=dynamic "$CC" -std=c11 -O2 -Wall -Wextra -Werror -I"$work" \
-        $(pkg-config --cflags wayland-client) "$port/pi-window-timing.c" "$work/foreign-toplevel.c" \
-        $(pkg-config --libs wayland-client) -Wl,-rpath-link,"$alias_path/usr/lib" \
+        $("$PKG_CONFIG" --cflags wayland-client) "$port/pi-window-timing.c" "$work/foreign-toplevel.c" \
+        $("$PKG_CONFIG" --libs wayland-client) -Wl,-rpath-link,"$alias_path/usr/lib" \
         -Wl,-rpath,/usr/lib/labwc/runtime:/usr/lib/weston/runtime:/usr/lib -o "$work/pi-window-timing"
     copy "$work/pi-window-timing" usr/libexec/labwc/pi-window-timing
 fi

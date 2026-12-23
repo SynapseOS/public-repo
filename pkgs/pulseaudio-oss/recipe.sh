@@ -7,6 +7,7 @@
 # Статус доступа: общедоступный
 
 prepare
+meson_pkg_config
 export SYNAPSE_LINK_MODE=dynamic
 
 # pkg-config у Meson ожидает ASCII в путях зависимостей
@@ -57,7 +58,7 @@ cat >"$work/cross.ini" <<CROSS
 c = '$CC'
 ar = 'ar'
 strip = 'strip'
-pkg-config = '/usr/bin/pkg-config'
+pkg-config = '$PKG_CONFIG'
 
 [host_machine]
 system = 'linux'
@@ -74,6 +75,7 @@ c_link_args = ['-L$ascii_root/sysroot/usr/lib', '-Wl,-rpath,/usr/lib']
 CROSS
 
 export PKG_CONFIG_LIBDIR="$ascii_root/sysroot/usr/lib/pkgconfig"
+export PKG_CONFIG_SYSROOT_DIR="$ascii_root/sysroot"
 rm -rf -- "$work/pulse-build" "$work/stage"
 # USB Audio для Hollyland и Vault. Устройства принадлежат активному сеансу.
 patch -d "$source" -p1 <<'USBMIC'

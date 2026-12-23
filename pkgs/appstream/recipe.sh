@@ -7,6 +7,7 @@
 # Статус доступа: общедоступный
 
 prepare
+meson_pkg_config
 
 # Meson 1.7 возвращает void из i18n.gettext
 sed -i 's/^i18n_result = i18n.gettext(/i18n.gettext(/' "$source/po/meson.build"
@@ -36,7 +37,7 @@ cat >"$work/cross.ini" <<CROSS
 c = '$CC'
 ar = 'ar'
 strip = 'strip'
-pkg-config = '/usr/bin/pkg-config'
+pkg-config = '$PKG_CONFIG'
 
 [host_machine]
 system = 'linux'

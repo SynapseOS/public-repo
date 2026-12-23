@@ -8,6 +8,7 @@
 # Доступ: общедоступный
 
 export SYNAPSE_LINK_MODE=dynamic
+meson_pkg_config
 
 sysroot="$work/sysroot"
 mkdir -p "$sysroot/usr/include" "$sysroot/usr/lib/pkgconfig"
@@ -24,8 +25,8 @@ trap 'rm -f -- "$alias_dir/sdk"; rmdir -- "$alias_dir"' EXIT
 export PKG_CONFIG_LIBDIR="$sysroot/usr/lib/pkgconfig"
 export PKG_CONFIG_SYSROOT_DIR="$alias_dir/sdk"
 
-read -r -a cflags <<<"$(pkg-config --cflags gio-2.0)"
-read -r -a libraries <<<"$(pkg-config --static --libs gio-2.0)"
+read -r -a cflags <<<"$("$PKG_CONFIG" --cflags gio-2.0)"
+read -r -a libraries <<<"$("$PKG_CONFIG" --static --libs gio-2.0)"
 
 "$CC" -std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -Werror \
 	"${cflags[@]}" "$port/portal.c" "${libraries[@]}" \

@@ -7,6 +7,7 @@
 # Статус доступа: общедоступный
 
 prepare
+meson_pkg_config
 
 sysroot=$(mktemp -d "${TMPDIR:-/tmp}/synapse-gdk-pixbuf-sysroot.XXXXXX")
 trap 'rm -rf -- "$sysroot"' EXIT
@@ -39,7 +40,7 @@ cat >"$work/cross.ini" <<CROSS
 c = '$CC'
 ar = 'ar'
 strip = 'strip'
-pkg-config = '/usr/bin/pkg-config'
+pkg-config = '$PKG_CONFIG'
 
 [host_machine]
 system = 'linux'

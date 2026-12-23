@@ -7,6 +7,7 @@
 # Статус доступа: общедоступный
 
 prepare
+meson_pkg_config
 
 # Steam создаёт Discord RPC после смены /var/run на symlink, пустой каталог не нужен
 patch --batch --fuzz=0 -d "$source" -p1 <<'PATCH'
@@ -264,7 +265,7 @@ cat >"$work/cross.ini" <<CROSS
 c = '$CC'
 ar = 'ar'
 strip = 'strip'
-pkg-config = '/usr/bin/pkg-config'
+pkg-config = '$PKG_CONFIG'
 
 [host_machine]
 system = 'linux'
