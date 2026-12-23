@@ -3,7 +3,9 @@
 #include "studio.h"
 #include <sys/types.h>
 struct screen {
-    int fd, wayland, first;
+    int fd, wayland, pending, shared;
+    int64_t since;
+    size_t received;
     pid_t child;
     struct image im;
 };

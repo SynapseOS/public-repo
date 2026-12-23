@@ -19,6 +19,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QPushButton>
 #include <QScreen>
 #include <QWindow>
@@ -32,6 +33,7 @@
 #include <QVBoxLayout>
 #include <functional>
 #include <signal.h>
+#include <cstdio>
 
 class Preview : public QWidget {
 public:
@@ -117,8 +119,13 @@ public:
 };
 class Studio : public QWidget {
     QProcess worker, probe;
+    QTimer prepare;
+    bool stopOnStart=false;
+    unsigned eventsLeft=0;
+    int frames=0, elapsed=0;
+    const char *failure=nullptr;
     QTemporaryDir temp;
-    QByteArray pending;
+    QByteArray pending, diagnostics, errors;
     QComboBox *mode=new QComboBox, *audio=new QComboBox, *format=new QComboBox;
     QLineEdit *device=new QLineEdit("/dev/video0"), *title=new QLineEdit, *dest=new QLineEdit, *logo=new QLineEdit;
     QComboBox *rate=new QComboBox, *monitor=new QComboBox, *windowList=new QComboBox;
@@ -189,7 +196,16 @@ class Studio : public QWidget {
         if (confirmed && worker.state()==QProcess::Running && worker.processId()>0) kill(worker.processId(),sig);
     }
     void finish() {
-        if (worker.state()==QProcess::Running && worker.processId()>0) worker.terminate();
+        if (prepare.isActive()) {
+            prepare.stop();
+            if (!savingShot) std::fputs("recorder: cancelled before launch\n",stderr);
+            idle(false,QStringLiteral("Запуск отменён"));
+            state->setText("Отменено");
+        } else if (worker.state()==QProcess::Starting) {
+            stopOnStart=true;
+        } else if (worker.state()==QProcess::Running && worker.processId()>0) {
+            worker.terminate();
+        }
     }
     void controls(bool busy) {
         options->setEnabled(!busy); pause->setEnabled(busy && confirmed && !savingShot);
@@ -197,20 +213,79 @@ class Studio : public QWidget {
         record->setText(busy?"■   Завершить":"●   Начать запись");
     }
     void begin(bool photo) {
-        if (worker.state()!=QProcess::NotRunning) { if (photo) signalWorker(SIGUSR2); else finish(); return; }
+        if (prepare.isActive() || worker.state()!=QProcess::NotRunning) { if (photo) signalWorker(SIGUSR2); else finish(); return; }
         if (mode->currentIndex()==3 && windowList->currentData().toString().isEmpty()) { message->setText("Выберите открытое окно"); return; }
         if (mode->currentIndex()==1 && !preview->crop.isValid()) { refresh(true); return; }
         QDir dir(dest->text());
-        if (!dir.exists() && !dir.mkpath(".")) { message->setText("Не удалось создать каталог"); return; }
+        if (!dir.exists() && !dir.mkpath(".")) {
+            if (!photo) std::fputs("recorder: failed stage=directory\n",stderr);
+            message->setText("Не удалось создать каталог");
+            return;
+        }
         saved=dir.absoluteFilePath(QDateTime::currentDateTime().toString("yyyy-MM-dd_HH-mm-ss-zzz")+
             (photo?".png":"."+format->currentText().toLower()));
-        confirmed=paused=false; pending.clear(); savingShot=photo;
+        confirmed=paused=stopOnStart=false; pending.clear(); savingShot=photo;
+        frames=elapsed=0;
+        failure=nullptr;
+        eventsLeft=48;
+        if (!photo)
+            std::fprintf(stderr,"recorder: request fps=%d limit_s=%d delay_s=%d\n",
+                         rate->currentData().toInt(),duration->value(),delay->value());
+        diagnostics.clear();
+        errors.clear();
         pause->setText("Пауза"); hudPause->setText("Пауза");
         timer->setText("00:00:00"); hudTime->setText(timer->text());
         state->setText("Подготовка"); message->clear(); controls(true);
         if (photo || compact->isChecked()) hide();
         if (!photo && compact->isChecked()) { hud->show(); hud->raise(); }
-        QTimer::singleShot(180,this,[this,photo](){ worker.start("/bin/recorder",arguments(photo,saved)); });
+        prepare.start(180);
+    }
+    // В stderr графического сеанса выводим только известные события. Не копируем
+    // произвольные сообщения кодека, имена окон, устройства и пути к записям.
+    static const char *failureStage(const QByteArray &line) {
+        if (line=="recorder: Cannot claim recording controls") return "controls";
+        if (line=="recorder: Cannot capture display") return "capture";
+        if (line=="recorder: Display did not return a frame within 15 seconds") return "frame_timeout";
+        if (line=="recorder: Display capture disconnected") return "disconnected";
+        if (line=="recorder: Region outside image") return "region";
+        if (line=="recorder: Cannot create recording") return "create";
+        if (line=="recorder: Cannot finalize output") return "finalize";
+        if (line=="recorder: Recording stopped before the first frame") return "no_frame";
+        if (line=="recorder: Video encode or write failed") return "video_write";
+        if (line=="recorder: Audio encode or write failed") return "audio_write";
+        if (line=="recorder: Cannot open audio input" || line=="recorder: No audio from requested source" ||
+            line=="recorder: Audio source disconnected") return "audio";
+        if (line=="recorder: Cannot start UVC camera in requested mode" ||
+            line=="recorder: Camera frame unavailable") return "camera";
+        if (line=="recorder: Invalid title image" || line=="recorder: Invalid or unreadable logo image") return "overlay";
+        return nullptr;
+    }
+    void eventLog(const char *event) {
+        if (savingShot || !eventsLeft) return;
+        --eventsLeft;
+        std::fprintf(stderr,"%s\n",event);
+    }
+    void readDiagnostics() {
+        diagnostics += worker.readAllStandardError();
+        int n;
+        while ((n = diagnostics.indexOf('\n')) >= 0) {
+            QByteArray line = diagnostics.left(n);
+            diagnostics.remove(0,n+1);
+            static const QRegularExpression allowed(
+                R"(\Arecorder: (?:start [0-9]{1,6}x[0-9]{1,6} fps=[0-9]{1,2} transport=(?:shared|stream|camera|fb)|)"
+                R"(resize [0-9]{1,6}x[0-9]{1,6} to [0-9]{1,6}x[0-9]{1,6}|waiting frame=[0-9]{1,10})\z)");
+            if (line.startsWith("recorder: finish frames=")) {
+                bool valid=false;
+                const auto count=line.split(' ').value(2).mid(7).toInt(&valid);
+                if (valid && count>=0) frames=count;
+            } else if (line.size()<100 && allowed.match(QString::fromLatin1(line)).hasMatch()) {
+                eventLog(line.constData());
+            } else {
+                if (auto stage=failureStage(line)) failure=stage;
+                errors = (errors + line + '\n').right(1024);
+            }
+        }
+        diagnostics = diagnostics.right(1024);
     }
     void idle(bool ok, const QString &error) {
         confirmed=false;
@@ -318,6 +393,15 @@ public:
             for (auto *s:QGuiApplication::screens()) if (s->name()==monitor->currentData().toString()) picker->windowHandle()->setScreen(s);
             picker->showFullScreen();
         });
+        // Во время скрытия панели кнопку Стоп тоже можно нажать. Второе
+        // нажатие отменяет запуск, не добавляя ещё один отложенный процесс.
+        prepare.setSingleShot(true);
+        connect(&prepare,&QTimer::timeout,this,[this](){
+            worker.start("/bin/recorder",arguments(savingShot,saved));
+        });
+        connect(&worker,&QProcess::started,this,[this](){
+            if (stopOnStart) finish();
+        });
         connect(&worker,&QProcess::readyReadStandardOutput,this,[this](){
             pending+=worker.readAllStandardOutput();
             while (pending.contains('\n')) {
@@ -327,19 +411,36 @@ public:
                     if (compact->isChecked()) { hud->show(); hud->raise(); }
                 } else if (line=="PAUSED" || line=="RESUMED") {
                     paused=line=="PAUSED"; state->setText(paused?"Пауза":"Идёт запись");
+                    eventLog(paused?"recorder: pause":"recorder: resume");
                     pause->setText(paused?"Продолжить":"Пауза"); hudPause->setText(pause->text());
                 } else if (line.startsWith("TIME ")) {
-                    int t=line.split(' ').value(1).toInt();
+                    const auto parts = line.split(' ');
+                    int t = parts.value(1).toInt();
+                    elapsed=t;
+                    frames=qMax(frames,parts.value(2).toInt());
+                    if (t % 30 == 0)
+                        eventLog(qPrintable(QStringLiteral("recorder: elapsed=%1 frames=%2").arg(t).arg(frames)));
                     timer->setText(QString("%1:%2:%3").arg(t/3600,2,10,QChar('0'))
                         .arg(t/60%60,2,10,QChar('0')).arg(t%60,2,10,QChar('0'))); hudTime->setText(timer->text());
                 }
             }
         });
+        connect(&worker,&QProcess::readyReadStandardError,this,[this](){readDiagnostics();});
         connect(&worker,&QProcess::finished,this,[this](int rc,QProcess::ExitStatus status){
-            idle(!rc && status==QProcess::NormalExit,worker.readAllStandardError());
+            readDiagnostics();
+            const bool ok = !rc && status==QProcess::NormalExit;
+            if (!savingShot)
+                std::fprintf(stderr,"recorder: finish elapsed=%d frames=%d result=%s exit=%d normal=%d\n",
+                             elapsed,frames,ok?"ok":failure?failure:confirmed?"worker":"startup",rc,status==QProcess::NormalExit);
+            auto text = QString::fromUtf8(errors + diagnostics).trimmed();
+            if (text.isEmpty() && !ok) text = QStringLiteral("Запись прервана, код %1").arg(rc);
+            idle(ok,text.right(400));
         });
         connect(&worker,&QProcess::errorOccurred,this,[this](QProcess::ProcessError e){
-            if (e==QProcess::FailedToStart) idle(false,worker.errorString());
+            if (e==QProcess::FailedToStart) {
+                if (!savingShot) std::fputs("recorder: failed stage=exec\n",stderr);
+                idle(false,worker.errorString());
+            }
         });
         for (auto *target : {static_cast<QWidget *>(this),hud}) {
             auto *toggle=new QShortcut(QKeySequence("F9"),target);
@@ -356,6 +457,7 @@ public:
 };
 
 int main(int argc,char **argv) {
+    std::fputs("recorder: desktop launch\n",stderr);
     QApplication app(argc,argv);
     app.setApplicationName("synapse-recorder");
     app.setDesktopFileName("synapse-recorder");

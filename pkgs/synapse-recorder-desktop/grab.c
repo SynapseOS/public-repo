@@ -1,6 +1,8 @@
 // Synapse Recorder, кадры Wayland через wlr-screencopy, 21.11.2026
 #define _GNU_SOURCE
 #include <errno.h>
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,6 +22,52 @@ static uint8_t *pixels;
 static uint32_t width, height, pitch, format;
 static size_t bytes;
 static int done, flipped, first = 1;
+static uint8_t *transfer;
+static uint32_t target_w, target_h;
+
+// Помощник и кодировщик обмениваются только командами, кадр хранится в memfd
+// Старый кодировщик запрашивает F и по-прежнему получает пиксели через stdout
+static void open_transfer(void) {
+    struct stat st;
+    if (fstat(3,&st) || !S_ISREG(st.st_mode) || st.st_size || fcntl(3,F_GET_SEALS) < 0)
+        return;
+
+    size_t size = (size_t)width*height*4 + 64;
+    if (ftruncate(3,(off_t)size)) return;
+    void *base = mmap(NULL,size,PROT_READ | PROT_WRITE,MAP_SHARED,3,0);
+    if (base != MAP_FAILED) transfer = base;
+    close(3);
+}
+
+// Первоначальный размер видеодорожки сохраняется при смене разрешения
+static void publish_pixels(void) {
+    unsigned w = target_w, h = target_h;
+    if (w*height > h*width) w = h*width/height;
+    else h = w*height/width;
+    if (!w) w = 1;
+    if (!h) h = 1;
+    if (w != target_w || h != target_h)
+        memset(transfer,0,(size_t)target_w*target_h*4);
+
+    int swap = format == WL_SHM_FORMAT_XBGR8888 || format == WL_SHM_FORMAT_ABGR8888;
+    for (unsigned y = 0; y < h; y++) {
+        unsigned row = y*height/h;
+        const uint8_t *src = pixels + (flipped ? height-1-row : row)*pitch;
+        uint8_t *dst = transfer + ((y + (target_h-h)/2)*target_w + (target_w-w)/2)*4;
+        if (!swap && w == width) {
+            memcpy(dst,src,w*4);
+            continue;
+        }
+
+        for (unsigned x = 0; x < w; x++) {
+            const uint8_t *p = src + (w == width ? x : x*width/w)*4;
+            dst[4*x] = p[swap ? 2 : 0];
+            dst[4*x+1] = p[1];
+            dst[4*x+2] = p[swap ? 0 : 2];
+            dst[4*x+3] = p[3];
+        }
+    }
+}
 
 static void global(void *data, struct wl_registry *r, uint32_t id, const char *name, uint32_t version) {
     (void)data;
@@ -44,7 +92,14 @@ static void offered(void *data, struct zwlr_screencopy_frame_v1 *frame, uint32_t
     if (!w || !h || w > 8192 || h > 8192 || stride < w*4 || (uint64_t)stride*h > 128u*1024*1024 ||
         (fmt != WL_SHM_FORMAT_XRGB8888 && fmt != WL_SHM_FORMAT_ARGB8888 &&
          fmt != WL_SHM_FORMAT_XBGR8888 && fmt != WL_SHM_FORMAT_ABGR8888)) { done = -1; return; }
-    if (buffer && (width != w || height != h || pitch != stride || format != fmt)) { done = -1; return; }
+    if (buffer && (width != w || height != h || pitch != stride || format != fmt)) {
+        if (!transfer) { done = -1; return; }
+        wl_buffer_destroy(buffer);
+        munmap(pixels,bytes);
+        buffer = NULL;
+        pixels = NULL;
+        fprintf(stderr,"recorder: resize %ux%u to %ux%u\n",w,h,target_w,target_h);
+    }
     if (!buffer) {
         char path[] = "/tmp/synapse-recorder-XXXXXX";
         int fd = mkstemp(path);
@@ -71,7 +126,25 @@ static void flags(void *p, struct zwlr_screencopy_frame_v1 *f, uint32_t v) {
 static void ready(void *p, struct zwlr_screencopy_frame_v1 *f, uint32_t a, uint32_t b, uint32_t c) {
     (void)p; (void)f; (void)a; (void)b; (void)c; done = 1;
 }
-static void failed(void *p, struct zwlr_screencopy_frame_v1 *f) { (void)p; (void)f; done = -1; }
+static void failed(void *p, struct zwlr_screencopy_frame_v1 *f) { (void)p; (void)f; done = -2; }
+
+// Повторяем только явный временный отказ на живом выходе Wayland
+static int capture_output(int cursor, const struct zwlr_screencopy_frame_v1_listener *listener) {
+    for (unsigned attempt = 0; attempt < 4 && output; ++attempt) {
+        done = flipped = 0;
+        struct zwlr_screencopy_frame_v1 *f =
+            zwlr_screencopy_manager_v1_capture_output(manager,cursor,output);
+        if (!f) return -1;
+
+        zwlr_screencopy_frame_v1_add_listener(f,listener,NULL);
+        while (!done && wl_display_dispatch(display) >= 0) {}
+        zwlr_screencopy_frame_v1_destroy(f);
+        if (done == 1) return 0;
+        if (done != -2 || !output || wl_display_get_error(display)) return -1;
+        if (attempt < 3) usleep(25000u << attempt);
+    }
+    return -1;
+}
 
 int main(int argc,char **argv) {
     const char *window=NULL, *monitor=NULL;
@@ -115,20 +188,23 @@ int main(int argc,char **argv) {
             window_result=0;
             synapse_window_capture_v1_copy(windows,window,buffer,cursor);
             if (wl_display_roundtrip(display)<0 || window_result!=1) return 1;
-        } else {
-            if (!output) return 1;
-            struct zwlr_screencopy_frame_v1 *f=zwlr_screencopy_manager_v1_capture_output(manager,cursor,output);
-            if (!f) return 1;
-            zwlr_screencopy_frame_v1_add_listener(f,&listener,NULL);
-            while (!done && wl_display_dispatch(display)>=0) {}
-            zwlr_screencopy_frame_v1_destroy(f);
-            if (done!=1) return 1;
-        }
+        } else if (capture_output(cursor,&listener)) return 1;
+
         if (first) {
-            uint32_t geometry[] = {width,height};
-            if (fwrite(geometry,sizeof(geometry),1,stdout) != 1) return 1;
+            target_w = width;
+            target_h = height;
+            if (command == 'S') open_transfer();
+            uint32_t geometry[] = {width | (transfer ? 0x80000000u : 0),height};
+            if (fwrite(geometry,sizeof(geometry),1,stdout) != 1 || fflush(stdout)) return 1;
             first = 0;
         }
+
+        if (transfer) {
+            publish_pixels();
+            if (write(STDOUT_FILENO,"D",1) != 1) return 1;
+            continue;
+        }
+
         for (unsigned y = 0; y < height; y++) {
             uint8_t *line = pixels + (flipped ? height-1-y : y)*pitch;
             if (format == WL_SHM_FORMAT_XBGR8888 || format == WL_SHM_FORMAT_ABGR8888)
@@ -139,6 +215,7 @@ int main(int argc,char **argv) {
         }
         if (fflush(stdout)) return 1;
     }
+    if (transfer) munmap(transfer,(size_t)target_w*target_h*4 + 64);
     if (buffer) wl_buffer_destroy(buffer);
     if (pixels && pixels != MAP_FAILED) munmap(pixels,bytes);
     wl_display_disconnect(display);

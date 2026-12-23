@@ -93,6 +93,13 @@ int movie_open(struct movie *m, const char *path, int w, int h, int fps, int mbp
     m->fmt->pb = avio_alloc_context(buf, 32768, 1, &m->fd, NULL, output, seek_output);
     if (!m->fmt->pb) { av_free(buf); return -1; }
     m->fmt->flags |= AVFMT_FLAG_CUSTOM_IO;
+    // Фрагменты MP4 оставляют предыдущие кадры доступными при обрыве
+    // Держим индекс ограниченного фрагмента вместо индекса всей записи
+    if (!strcmp(format,"mp4")) {
+        int rc = av_opt_set(m->fmt->priv_data,"movflags","frag_keyframe+empty_moov+default_base_moof",0);
+        if (rc < 0 || av_opt_set_int(m->fmt->priv_data,"frag_duration",2000000,0) < 0)
+            return -1;
+    }
     if (avformat_write_header(m->fmt, NULL) < 0) return -1;
     m->header = 1;
     return 0;

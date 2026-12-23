@@ -135,6 +135,7 @@ static int run(int argc, char **argv) {
         }
     }
     int64_t start=monotime(), last=-1, pause_at=-1, announced=-1, shot_number=0;
+    int waiting=0, discard_pending=0;
     while (!stop) {
         int key=control_key(server);
         if (key=='p') paused=!paused;
@@ -143,6 +144,11 @@ static int run(int argc, char **argv) {
         int64_t now=monotime();
         if (paused) {
             if (pause_at<0) { pause_at=now; recording_state('P'); fputs("PAUSED\n",events); fflush(events); }
+            // Ожидание на паузе не входит в таймаут, старый кадр не попадёт в запись
+            if (screen.pending) {
+                screen.since = 0;
+                discard_pending = 1;
+            }
             if (audio_poll(&a)<0 || audio_poll(&b)<0) { err="Audio source disconnected"; break; }
             a.used=b.used=0;
             usleep(20000); continue;
@@ -152,7 +158,29 @@ static int run(int argc, char **argv) {
         if (seconds && elapsed>=seconds*1000000LL && last>=0) break;
         if (audio_poll(&a)<0 || audio_poll(&b)<0) { err="Audio source disconnected"; break; }
         if (pts<=last) { usleep(5000); continue; }
-        if (!cam && screen_next(&screen)<0) { err="Display stopped or changed mode"; break; }
+        if (!cam) {
+            int r = screen_next(&screen);
+            if (r > 0) {
+                if (!waiting && screen.since && monotime() - screen.since >= 1000000) {
+                    fprintf(stderr,"recorder: waiting frame=%d\n",movie.frames+1);
+                    waiting = 1;
+                }
+                continue;
+            }
+            if (r < 0) {
+                err = errno == ETIMEDOUT ? "Display did not return a frame within 15 seconds" :
+                                           "Display capture disconnected";
+                break;
+            }
+            waiting = 0;
+            if (discard_pending || paused || stop) {
+                discard_pending = 0;
+                continue;
+            }
+            // Медленный кадр получает время фактического получения
+            elapsed = monotime() - start;
+            pts = elapsed * fps / 1000000;
+        }
         if ((cam || pip) && camera_read(&camera,&inset)<0) { err="Camera frame unavailable"; break; }
         if (pip) composite(&view,&inset,1,1,FFMAX(1,view.w*pip_width/100),0);
         if (logo) composite(&view,&mark,0,1,FFMIN(mark.w,FFMAX(1,view.w/3)),1);
@@ -174,6 +202,8 @@ static int run(int argc, char **argv) {
         if (!movie.header) {
             if (movie_open(&movie,path,view.w,view.h,fps,mbps,audio!=NULL,h264)<0) { err="Cannot create recording"; break; }
             recording_state('R'); fputs("RECORDING\n",events); fflush(events);
+            fprintf(stderr,"recorder: start %dx%d fps=%d transport=%s\n",view.w,view.h,fps,
+                cam ? "camera" : !wayland ? "fb" : screen.shared ? "shared" : "stream");
         }
         if (live_preview && preview_recorded_frame(&view)<0) { err="Preview disconnected"; break; }
         if (movie_video(&movie,&view,pts)<0) { err="Video encode or write failed"; break; }
@@ -193,6 +223,8 @@ done:
     if (!err && !single && !movie.frames) err="Recording stopped before the first frame";
     if (movie_close(&movie)<0 && !err) err="Cannot finalize output";
     if (movie.owned && !movie.frames) unlink(path);
+    if (movie.header)
+        fprintf(stderr,"recorder: finish frames=%d result=%s\n",movie.frames,err ? err : "ok");
     recording_state(0);
     control_close(server);
     screen_close(&screen); camera_close(&camera);

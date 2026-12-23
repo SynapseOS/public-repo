@@ -9,8 +9,10 @@
 #include <string.h>
 #include <stdlib.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 #include <synapse/gpu.h>
@@ -28,21 +30,62 @@ static void reap(pid_t pid) {
     }
 }
 
-static int receive(int fd, void *dst, size_t len) {
-    int64_t end = monotime() + 5000000;
-    size_t pos = 0;
-    while (pos < len) {
-        int64_t ms = (end - monotime()) / 1000;
-        if (ms <= 0) return -1;
-        struct pollfd p = {fd,POLLIN,0};
-        int r = poll(&p,1,(int)ms);
-        if (r < 0 && errno == EINTR) continue;
-        if (r <= 0) return -1;
-        ssize_t n = read(fd, (uint8_t *)dst + pos, len-pos);
+// Один запрос остаётся активным, пока не получен весь кадр или ответ об ошибке
+// Во время ожидания отдаём управление циклу паузы и завершения каждые 50 мс
+static int receive(struct screen *s, void *dst, size_t len, int opening) {
+    if (!s->since) s->since = monotime();
+
+    while (s->received < len) {
+        if (monotime() - s->since >= 15000000) {
+            errno = ETIMEDOUT;
+            return -1;
+        }
+
+        struct pollfd p = {s->fd,POLLIN,0};
+        int r = poll(&p,1,50);
+        if (r < 0 && errno == EINTR) {
+            if (opening) continue;
+            return 1;
+        }
+        if (r < 0) return -1;
+        if (!r) {
+            if (opening) continue;
+            return 1;
+        }
+
+        ssize_t n = read(s->fd, (uint8_t *)dst + s->received, len - s->received);
         if (n < 0 && errno == EINTR) continue;
+        if (!n) errno = EPIPE;
         if (n <= 0) return -1;
-        pos += n;
+        s->received += (size_t)n;
     }
+
+    s->received = 0;
+    s->since = 0;
+    return 0;
+}
+
+// Новый помощник подтверждает общую память старшим битом ширины
+// Со старым помощником продолжаем читать полные кадры через сокет
+static int screen_handshake(struct screen *s, int transfer) {
+    uint32_t geo[2];
+    if (write(s->fd, transfer >= 0 ? "S" : "F", 1) != 1 || receive(s,geo,sizeof(geo),1) < 0)
+        return -1;
+
+    s->pending = 1;
+    if (!(geo[0] & 0x80000000u)) return allocate_image(&s->im,geo[0],geo[1]);
+
+    uint32_t w = geo[0] & 0x7fffffffu, h = geo[1];
+    if (transfer < 0 || !w || !h || w > 8192 || h > 8192 || (uint64_t)w*h > 33554432)
+        return -1;
+
+    size_t bytes = (size_t)w*h*4 + AV_INPUT_BUFFER_PADDING_SIZE;
+    struct stat st;
+    if (fstat(transfer,&st) < 0 || st.st_size < (off_t)bytes) return -1;
+    void *pixels = mmap(NULL,bytes,PROT_READ | PROT_WRITE,MAP_SHARED,transfer,0);
+    if (pixels == MAP_FAILED) return -1;
+    s->im = (struct image){w,h,w*4,pixels};
+    s->shared = 1;
     return 0;
 }
 
@@ -51,11 +94,17 @@ int screen_open(struct screen *s, int wayland, const char *monitor, const char *
     if (wayland) {
         int pair[2];
         if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair)) return -1;
+        // fd 3 передаётся дочернему процессу только для нового протокола
+        int transfer = getenv("WAYLAND_SOCKET") ? -1 : memfd_create("recorder",MFD_CLOEXEC);
         s->child = fork();
         if (!s->child) {
             close(pair[0]);
             if (dup2(pair[1],0) < 0 || dup2(pair[1],1) < 0) _exit(126);
             if (pair[1] > 1) close(pair[1]);
+            if (transfer >= 0) {
+                if (dup2(transfer,3) < 0 || fcntl(3,F_SETFD,0) < 0) _exit(126);
+                if (transfer != 3) close(transfer);
+            }
             char *args[7]={"recorder-grab"}; int n=1;
             if (monitor) { args[n++]="--monitor"; args[n++]=(char *)monitor; }
             if (window) { args[n++]="--window"; args[n++]=(char *)window; }
@@ -66,11 +115,9 @@ int screen_open(struct screen *s, int wayland, const char *monitor, const char *
         close(pair[1]);
         s->fd = pair[0];
         fcntl(s->fd,F_SETFD,FD_CLOEXEC);
-        uint32_t geo[2];
-        if (s->child < 0 || write(s->fd,"F",1) != 1 || receive(s->fd,geo,sizeof(geo)) < 0 ||
-            allocate_image(&s->im,geo[0],geo[1]) < 0) return -1;
-        s->first = 1;
-        return 0;
+        int result = s->child < 0 ? -1 : screen_handshake(s,transfer);
+        if (transfer >= 0) close(transfer);
+        return result;
     }
     s->fd = open("/dev/fb0", O_RDONLY | O_CLOEXEC);
     struct syn_fb_display_v1 fb = {.version = 1};
@@ -84,9 +131,21 @@ int screen_open(struct screen *s, int wayland, const char *monitor, const char *
 int screen_next(struct screen *s) {
     size_t bytes = (size_t)s->im.stride * s->im.h;
     if (s->wayland) {
-        if (!s->first && write(s->fd,"F",1) != 1) return -1;
-        s->first = 0;
-        return receive(s->fd,s->im.pixels,bytes);
+        if (!s->pending) {
+            if (write(s->fd,"F",1) != 1) return -1;
+            s->pending = 1;
+        }
+
+        // Готовность кадра публикуется после заполнения всей общей области
+        uint8_t ready = 0;
+        int r = s->shared ? receive(s,&ready,1,0) : receive(s,s->im.pixels,bytes,0);
+        if (r) return r;
+        if (s->shared && ready != 'D') {
+            errno = EPROTO;
+            return -1;
+        }
+        s->pending = 0;
+        return 0;
     }
     struct syn_fb_display_v1 fb = {.version=1};
     if (ioctl(s->fd,SYN_FB_DISPLAY_QUERY_V1,&fb) < 0 || fb.width != (unsigned)s->im.w ||
@@ -103,7 +162,12 @@ int screen_next(struct screen *s) {
 void screen_close(struct screen *s) {
     if (s->fd >= 0) close(s->fd);
     reap(s->child);
-    av_freep(&s->im.pixels);
+    if (s->shared) {
+        munmap(s->im.pixels,(size_t)s->im.stride*s->im.h + AV_INPUT_BUFFER_PADDING_SIZE);
+        s->im.pixels = NULL;
+    } else {
+        av_freep(&s->im.pixels);
+    }
 }
 
 int audio_open(struct audio_input *a, const char *source) {
