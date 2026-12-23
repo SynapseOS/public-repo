@@ -809,11 +809,11 @@ static void androidControls(QWidget *page, QFormLayout *form, int version) {
 	}
 	const bool phones = version >= 4;
 	const bool writable = readable && QFileInfo(path).isWritable();
-	struct Phone { const char *name; int height, width, dpi; };
+	struct Phone { const char *name, *id; int height, width, dpi; };
 	static const Phone models[] = {
-		{"Google Pixel 5", 2340, 1080, 440},
-		{"Google Pixel 6", 2400, 1080, 420},
-		{"Google Pixel 6 Pro", 3120, 1440, 560}
+		{"Google Pixel 5", "pixel5", 2340, 1080, 440},
+		{"Google Pixel 6", "pixel6", 2400, 1080, 420},
+		{"Google Pixel 6 Pro", "pixel6pro", 3120, 1440, 560}
 	};
 	const int storedLong = parts.value(1).toInt(), storedShort = parts.value(2).toInt();
 	const int storedDensity = parts.value(4).toInt();
@@ -928,7 +928,8 @@ static void androidControls(QWidget *page, QFormLayout *form, int version) {
 			data += QByteArray::number(objects->value()) + "\n";
 		}
 		if (phones) {
-			data += QByteArray::number(dpi) + (preset ? " 1\n" : " 0\n");
+			data += QByteArray::number(dpi) + (preset ? " 1 " : " 0 ") +
+			        (preset ? models[index - 1].id : custom ? "custom" : "desktop") + "\n";
 		}
 		if (!writeSubsystemFile(path, data, true)) {
 			QMessageBox::warning(page, "Android", QStringLiteral("Не удалось сохранить профиль окна."));
