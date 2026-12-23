@@ -1,6 +1,6 @@
 # recipe.sh: Собрать пакет панели 3x-ui и Xray-core
 # Автор: Елчинян Арен Артурович, 2026
-# Подсистема: серверные пакеты, первое изменение: 14.11.2026, последнее изменение: 15.12.2026
+# Подсистема: серверные пакеты, первое изменение: 14.11.2026, последнее изменение: 23.12.2026
 # Статус доступа: общедоступный
 
 fetch "$(jq -er .source "$spec")" "$(jq -er .sha256 "$spec")" "$work/x-ui-v3.12.0.tar.gz"
@@ -16,11 +16,34 @@ tar -xzf "$work/xray-v26.11.9.tar.gz" -C "$work"
 
 panel_source="$work/3x-ui-3.12.0"
 xray_source="$work/Xray-core-26.11.9"
+# Сборка фронтенда требует Node 26: gen:api импортирует .ts напрямую,
+# а vite.config.js использует node:sqlite
+node_version=26.15.0
+node_arch=x64
+if [[ $(uname -m) == aarch64 ]]; then
+    node_arch=arm64
+fi
+node_sum=8cca2e7a67e8e7d21ba7929638b18c5ad1c77a3229c1105b687dd1522b7c3fc6
+if [[ $node_arch == arm64 ]]; then
+    node_sum=9e5b85bcf94d014fa1790a3215f9d72974ad5832fa9f9b9459fa01d415fd30af
+fi
+fetch "https://nodejs.org/dist/v$node_version/node-v$node_version-linux-$node_arch.tar.xz" \
+    "$node_sum" "$work/node.tar.xz"
+
+if [[ ! -x $work/node/bin/node ]] || \
+   [[ $("$work/node/bin/node" --version) != "v$node_version" ]]; then
+    mkdir -p "$work/node-new"
+    bsdtar -xf "$work/node.tar.xz" -C "$work/node-new" --strip-components=1
+    rm -rf -- "$work/node"
+    mv "$work/node-new" "$work/node"
+fi
+
 frontend_root=$(mktemp -d "$TMPDIR/3x-ui-ui.XXXXXXXX")
 trap 'rm -rf -- "$frontend_root"' EXIT
 cp -a "$panel_source/." "$frontend_root/"
 (
     cd "$frontend_root/frontend"
+    export PATH="$work/node/bin:$PATH"
     npm ci --cache "$BUILD_ROOT/npm-cache" --no-audit --no-fund
     X_UI_VERSION=$(jq -er .upstream_version "$spec") npm run build
 )
