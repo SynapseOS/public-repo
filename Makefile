@@ -35,16 +35,23 @@ PACKAGE_FILES ?=
 REPOSITORY_CC ?= cc
 REPOSITORY_TOOL := $(BUILD_ROOT)/host-tools/repository
 export REPO_DIR REPO_ID GENERATION TTL SIGNING_PUBLIC_KEY REPOSITORY_TOOL
-export PATH := $(BUILD_ROOT)/host-tools/root/usr/bin:$(PATH)
+export PATH := /usr/lib/ccache:$(BUILD_ROOT)/host-tools/root/usr/bin:$(PATH)
+export CCACHE_DIR ?= $(abspath $(ROOT)/../.ccache)
+export CCACHE_BASEDIR ?= $(ROOT)
+export CCACHE_COMPILERCHECK ?= content
+export CCACHE_MAXSIZE ?= 30G
+export SYN_SOURCE_CACHE ?= $(ROOT)/pkgs/.work
 export BISON_PKGDATADIR := $(BUILD_ROOT)/host-tools/root/usr/share/bison
 export M4 := $(BUILD_ROOT)/host-tools/root/usr/bin/m4
 unexport CC CXX AR LD NASM NASMFLAGS COMMON_CFLAGS COMMON_CPPFLAGS COMMON_LDFLAGS
 export ROOT JOBS BUILD_ROOT OUT SDK
 PACKAGES := $(sort $(notdir $(patsubst %/,%,$(dir $(wildcard $(ROOT)/pkgs/*/manifest.json)))))
 SDK_INPUTS := $(shell find $(ROOT)/sdk -type f)
-BUILD_INPUTS := $(filter-out $(ROOT)/build/repository.sh $(ROOT)/build/repository-test.sh,$(wildcard $(ROOT)/build/*.sh)) $(ROOT)/build/TrustStore.java $(ROOT)/build/package-policy.jq
-.PHONY: all list check check-tools host-tools sdk clean repository publish check-signing signing-key $(PACKAGES)
+# Общие входы кэша хеширует build/package.sh --config
+.PHONY: all list check check-tools host-tools sdk clean repository publish check-signing signing-key
+.PHONY: build-config force-package $(PACKAGES)
 all: native $(PACKAGES)
+force-package:
 list:
 	@printf '%s\n' $(PACKAGES)
 check-tools: host-tools
@@ -61,6 +68,8 @@ check: check-tools
 	@bash build/check.sh
 host-tools:
 	@bash "$(ROOT)/build/host-tools.sh"
+build-config:
+	@bash "$(ROOT)/build/package.sh" --config
 sdk: $(SDK)/.ready
 $(SDK)/.ready: $(SDK_INPUTS) $(ROOT)/build/sdk.sh $(ROOT)/Makefile | check-tools host-tools
 	@bash "$(ROOT)/build/sdk.sh"
@@ -90,29 +99,12 @@ $(REPOSITORY_TOOL): $(ROOT)/build/repository.c
 
 define package_rule
 $(1): $(BUILD_ROOT)/$(1)/.built
-	@payload_dir="$(BUILD_ROOT)/$(1)/payload"; \
-	lock_dir="$(BUILD_ROOT)/$(1)"; \
-	if [ "$(1)" = wayland-client ]; then \
-		payload_dir="$(BUILD_ROOT)/weston/client-payload"; \
-		lock_dir="$(BUILD_ROOT)/weston"; \
-	elif [ "$(1)" = xkeyboard-config ]; then \
-		payload_dir="$(BUILD_ROOT)/weston/xkb-payload"; \
-		lock_dir="$(BUILD_ROOT)/weston"; \
-	fi; \
-	verify_payload() { \
-		( flock 9 && \
-			test -s "$(OUT)/$(1).manifest.json" && \
-			jq -er '.files[] | select(.type == "file") | "\(.sha256)  \(.path)"' \
-				"$(OUT)/$(1).manifest.json" | \
-				(cd "$$$$payload_dir" && sha256sum --check --status) \
-		) 9>"$$$$lock_dir/build.lock"; \
-	}; \
-	if ! verify_payload; then \
-		$(MAKE) --no-print-directory -W "$(ROOT)/pkgs/$(1)/port.json" \
+	@if ! bash "$(ROOT)/build/package.sh" --verify "$(1)"; then \
+		$(MAKE) --no-print-directory FORCE_PACKAGE_BUILD=1 \
 			"$(BUILD_ROOT)/$(1)/.built"; \
-		verify_payload; \
+		bash "$(ROOT)/build/package.sh" --verify "$(1)"; \
 	fi
-$(BUILD_ROOT)/$(1)/.built: $(shell find $(ROOT)/pkgs/$(1) -type f) $(BUILD_INPUTS) $(SDK)/.ready | host-tools
+$(BUILD_ROOT)/$(1)/.built: $(if $(FORCE_PACKAGE_BUILD),force-package,) | $(SDK)/.ready host-tools build-config
 	@mkdir -p "$(BUILD_ROOT)/$(1)"
 	@bash "$(ROOT)/build/package.sh" "$(1)"
 	@touch "$$@"
@@ -120,8 +112,18 @@ endef
 $(foreach package,$(filter-out dos-launcher,$(PACKAGES)),$(eval $(call package_rule,$(package))))
 
 # Лаунчер DOS использует готовый Qt и собственную проверку архитектуры
-dos-launcher: $(BUILD_ROOT)/qt6-base/.built $(BUILD_ROOT)/qt6-wayland/.built
+dos-launcher: $(BUILD_ROOT)/dos-launcher/.built
+	@if ! bash "$(ROOT)/build/package.sh" --verify dos-launcher; then \
+		$(MAKE) --no-print-directory FORCE_PACKAGE_BUILD=1 \
+			"$(BUILD_ROOT)/dos-launcher/.built"; \
+		bash "$(ROOT)/build/package.sh" --verify dos-launcher; \
+	fi
+$(BUILD_ROOT)/dos-launcher/.built: $(if $(FORCE_PACKAGE_BUILD),force-package,) | qt6-base qt6-wayland build-config
+	@bash "$(ROOT)/build/package.sh" --start dos-launcher
+	@rm -rf "$(BUILD_ROOT)/dos-launcher/payload"
 	python3 "$(ROOT)/pkgs/dos-launcher/build.py" --arch $(if $(filter aarch64,$(TARGET_ARCH)),arm64,amd64) --out "$(OUT)"
+	@bash "$(ROOT)/build/package.sh" --record dos-launcher
+	@touch "$@"
 include $(ROOT)/build/dependencies.mk
 
 # Нативные приложения используют тот же открытый SDK, что и пакетные рецепты

@@ -13,15 +13,19 @@ mkdir -p "$TMPDIR"
 export TMPDIR
 
 export SYNAPSE_LINK_MODE=static
+if [[ ${1:-} == --config ]]; then
+	mkdir -p "$BUILD_ROOT"
+	exec 8>"$BUILD_ROOT/.build-config.lock"
+	flock 8
+	package_cache config
+	exit 0
+fi
+cache_action=
+if [[ ${1:-} == --verify || ${1:-} == --start || ${1:-} == --record ]]; then
+	cache_action=${1#--}
+	shift
+fi
 name=${1:?Package name required}
-
-case "$name" in
-	nmap-nse-* | nmap-nselib | open-posix-testsuite-data-* | wayland-client | xkeyboard-config)
-		test -s "$OUT/$name.manifest.json"
-		exit 0
-		;;
-esac
-
 [[ $name =~ ^[a-z0-9_-]+$ ]]
 port="$ROOT/pkgs/$name"
 spec="$port/port.json"
@@ -35,6 +39,23 @@ fi
 mkdir -p "$work"
 exec 9>"$work/build.lock"
 flock 9
+if [[ -z $cache_action ]] && package_cache verify "$name"; then
+	exit 0
+fi
+if [[ -n $cache_action ]]; then
+	package_cache "$cache_action" "$name"
+	exit 0
+fi
+package_cache start "$name"
+
+case "$name" in
+	nmap-nse-* | nmap-nselib | open-posix-testsuite-data-* | wayland-client | xkeyboard-config)
+		test -s "$OUT/$name.manifest.json"
+		package_cache record "$name"
+		exit 0
+		;;
+esac
+
 rm -rf -- "$payload"
 mkdir -p "$payload/bin"
 CC="$SDK/apps/apps/common/musl-cc"
@@ -43,6 +64,7 @@ export CC
 if [[ -f $ROOT/pkgs/$name/recipe.sh ]]; then
 	source "$ROOT/pkgs/$name/recipe.sh"
 	pack
+	package_cache record "$name"
 	exit
 fi
 
@@ -185,3 +207,4 @@ while IFS= read -r -d '' binary; do
 done < <(find "$payload/bin" -type f -print0)
 
 pack
+package_cache record "$name"

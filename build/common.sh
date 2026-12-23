@@ -18,9 +18,9 @@ fetch() {
 			return 1
 		}
 	mkdir -p "$(dirname "$dest")"
+	cached=${SYN_SOURCE_CACHE:-}/${dest#"$BUILD_ROOT/"}
 
 	if [[ ! -f $dest ]]; then
-		cached=${SYN_SOURCE_CACHE:-}/${dest#"$BUILD_ROOT/"}
 		if [[ -n ${SYN_SOURCE_CACHE:-} && $dest == "$BUILD_ROOT/"* && -f $cached ]]; then
 			cp --reflink=auto "$cached" "$dest.download"
 		else
@@ -32,6 +32,12 @@ fetch() {
 	fi
 
 	printf '%s  %s\n' "$sum" "$dest" | sha256sum --check --status
+	if [[ -n ${SYN_SOURCE_CACHE:-} && $dest == "$BUILD_ROOT/"* && $cached != "$dest" && ! -f $cached ]]; then
+		mkdir -p "$(dirname "$cached")"
+		cp --reflink=auto "$dest" "$cached.download.$$"
+		printf '%s  %s\n' "$sum" "$cached.download.$$" | sha256sum --check --status
+		mv "$cached.download.$$" "$cached"
+	fi
 }
 
 # Скопировать обычный файл с разыменованием ссылки
@@ -44,6 +50,308 @@ copy() {
 package_uses_glibc() {
 	local manifest=$1
 	jq -e '.name=="glibc" or any(.depends[]; test("^glibc( |$)"))' "$manifest" >/dev/null
+}
+
+package_cache() {
+	python3 - "$1" "${2:-}" <<'PY'
+import glob
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+mode = sys.argv[1]
+name = sys.argv[2]
+root = Path(os.environ['ROOT'])
+build_root = Path(os.environ['BUILD_ROOT'])
+out = Path(os.environ['OUT'])
+sdk = Path(os.environ['SDK'])
+config_path = build_root / '.build-config.json'
+receipt = build_root / name / '.cache.json' if name else None
+started = build_root / name / '.cache-input' if name else None
+
+
+def digest(path):
+    result = hashlib.sha256()
+    with path.open('rb') as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b''):
+            result.update(block)
+    return result.hexdigest()
+
+
+def fingerprint(value):
+    return hashlib.sha256(
+        json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode()
+    ).hexdigest()
+
+
+def paths_digest(paths, source_only=False):
+    result = hashlib.sha256()
+    for path in sorted({Path(p) for p in paths}, key=str):
+        if source_only and 'apps-bin' in path.parts:
+            continue
+        if path.is_symlink():
+            body = {'link': os.readlink(path)}
+        elif path.is_dir():
+            body = {
+                str(item.relative_to(path)): (
+                    {'link': os.readlink(item)}
+                    if item.is_symlink()
+                    else {'sha256': digest(item), 'mode': item.stat().st_mode & 0o777}
+                )
+                for item in sorted(path.rglob('*'), key=str)
+                if (item.is_file() or item.is_symlink())
+                and (not source_only or (
+                    not {'obj', 'apps-bin', 'build-synapse', '__pycache__'}.intersection(item.relative_to(path).parts)
+                    and item.suffix not in ('.o', '.d')
+                ))
+            }
+        elif path.is_file():
+            body = {'sha256': digest(path), 'mode': path.stat().st_mode & 0o777}
+        else:
+            body = {'missing': True}
+        result.update(str(path).encode())
+        result.update(b'\0')
+        result.update(json.dumps(body, sort_keys=True).encode())
+        result.update(b'\0')
+    return result.hexdigest()
+
+
+def write_json(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    encoded = (json.dumps(value, sort_keys=True) + '\n').encode()
+    if path.is_file() and path.read_bytes() == encoded:
+        return
+    temporary = path.with_name(path.name + '.' + str(os.getpid()) + '.tmp')
+    temporary.write_bytes(encoded)
+    os.replace(temporary, path)
+
+
+def shared_paths():
+    paths = [root / 'Makefile', root / 'build/dependencies.mk']
+    paths.extend(
+        path for path in (root / 'build').glob('*.sh')
+        if path.name not in ('repository.sh', 'repository-test.sh')
+    )
+    paths.extend((root / 'build').glob('*.jq'))
+    paths.extend((root / 'build').glob('*.java'))
+    paths.extend(
+        sdk / relative
+        for relative in ('apps/musl', 'apps/apps/common', 'apps/synlibc', 'apps/libs', 'include')
+    )
+    paths.append(build_root / 'host-tools/root')
+    compiler_headers = subprocess.check_output(
+        ['gcc', '-print-file-name=include'], text=True
+    ).strip()
+    paths.append(Path(compiler_headers))
+    return paths
+
+
+if mode == 'config':
+    environment = {
+        key: os.environ.get(key, '')
+        for key in (
+            'TARGET_ARCH', 'ROOT', 'SDK', 'BUILD_ROOT', 'CC', 'CXX', 'AR', 'LD',
+            'CFLAGS', 'CPPFLAGS', 'LDFLAGS', 'M4', 'BISON_PKGDATADIR',
+        )
+    }
+    environment['PATH'] = ':'.join(
+        entry for entry in dict.fromkeys(os.environ.get('PATH', '').split(':'))
+        if entry not in ('/usr/lib/ccache', '/usr/sbin', '/sbin')
+    )
+    tools = {}
+    for tool in (
+        'gcc', 'g++', 'clang', 'ld', 'ar', 'make', 'cmake', 'ninja', 'meson',
+        'python3', 'perl', 'pkg-config', 'java', 'javac',
+    ):
+        resolved = shutil.which(tool)
+        if resolved:
+            tools[tool] = paths_digest([Path(resolved).resolve()])
+    value = {
+        'version': 1,
+        'environment': environment,
+        'inputs': paths_digest(shared_paths()),
+        'tools': tools,
+    }
+    value['key'] = fingerprint(value)
+    write_json(config_path, value)
+    print('package-cache: configuration ' + value['key'][:12], flush=True)
+    raise SystemExit(0)
+
+if not name or not config_path.is_file():
+    raise SystemExit(1)
+config = json.loads(config_path.read_text())
+port = root / 'pkgs' / name
+manifest_path = port / 'manifest.json'
+manifest = json.loads(manifest_path.read_text()) if manifest_path.is_file() else {}
+logical_rules = []
+pending = ''
+for line in (root / 'build/dependencies.mk').read_text().splitlines():
+    pending += line.rstrip('\\')
+    if line.endswith('\\'):
+        continue
+    logical_rules.append(pending)
+    pending = ''
+dependencies = {
+    item.split()[0]
+    for item in manifest.get('depends', [])
+}
+extra_paths = [sdk / 'docs/user' / (name + '.md')]
+for rule in logical_rules:
+    if ':' not in rule:
+        continue
+    targets, inputs = rule.split(':', 1)
+    if ('$(BUILD_ROOT)/' + name + '/.built') not in targets:
+        continue
+    dependencies.update(re.findall(r'\$\(BUILD_ROOT\)/([a-z0-9_.+-]+)/\.built', inputs))
+    dependencies.update(
+        token for token in inputs.split()
+        if re.fullmatch(r'[a-z0-9][a-z0-9_.+-]*', token) and (root / 'pkgs' / token).is_dir()
+    )
+    extra_paths.extend(root / item for item in re.findall(r'\$\(ROOT\)/([^\s]+)', inputs))
+package_text = '\n'.join(
+    path.read_text(errors='ignore')
+    for path in sorted(port.rglob('*'))
+    if path.is_file()
+)
+references = []
+for match in re.finditer(r'\$SDK/([A-Za-z0-9_./+*-]+)', package_text):
+    references.append(sdk / match.group(1))
+for match in re.finditer(r'\{root\}/apps/([A-Za-z0-9_./+*-]+)', package_text):
+    references.append(sdk / 'apps' / match.group(1))
+for match in re.finditer(r'\{root\}/\.sdk/([A-Za-z0-9_./+*-]+)', package_text):
+    references.append(sdk / match.group(1))
+for reference in references:
+    if '*' in str(reference):
+        extra_paths.extend(Path(item) for item in glob.glob(str(reference)))
+    elif reference == sdk / 'apps/apps':
+        extra_paths.extend(
+            sdk / 'apps/apps' / item
+            for item in ('Makefile', 'dropbear', 'apps-bin/dropbearmulti')
+        )
+    else:
+        extra_paths.append(reference)
+shared = shared_paths()
+extra_paths = [
+    path for path in extra_paths
+    if not any(path == parent or parent in path.parents for parent in shared)
+]
+dependency_outputs = {}
+for dependency in sorted(dependencies):
+    if not (root / 'pkgs' / dependency).is_dir():
+        continue
+    dependency_receipt = build_root / dependency / '.cache.json'
+    try:
+        record = json.loads(dependency_receipt.read_text())
+        dependency_outputs[dependency] = record['output']['tree']
+    except (OSError, ValueError, KeyError, TypeError):
+        dependency_outputs[dependency] = 'missing'
+key = fingerprint({
+    'version': 1,
+    'configuration': config['key'],
+    'package': paths_digest([port]),
+    'extra_inputs': paths_digest(extra_paths, source_only=True),
+    'dependencies': dependency_outputs,
+})
+
+if mode == 'start':
+    receipt.unlink(missing_ok=True)
+    write_json(started, {'key': key})
+    raise SystemExit(0)
+
+
+def output_state():
+    description = out / (name + '.manifest.json')
+    payload = build_root / name / 'payload'
+    owner = name
+    if name in ('wayland-client', 'xkeyboard-config'):
+        owner = 'weston'
+        payload = build_root / 'weston' / ('client-payload' if name == 'wayland-client' else 'xkb-payload')
+    elif name.startswith('nmap-'):
+        owner = 'nmap'
+    elif name.startswith('open-posix-testsuite-data-'):
+        owner = 'open-posix-testsuite'
+    manifest_data = json.loads(description.read_text())
+    if manifest_data.get('name') != name:
+        raise ValueError('manifest identity')
+    result = hashlib.sha256()
+    result.update(description.read_bytes())
+    for member in sorted(manifest_data['files'], key=lambda item: item['path']):
+        relative = Path(member['path'])
+        if relative.is_absolute() or '..' in relative.parts:
+            raise ValueError('unsafe payload path')
+        path = payload / relative
+        result.update(str(relative).encode())
+        if member['type'] in ('dir', 'directory'):
+            if not path.is_dir():
+                raise ValueError('missing payload directory')
+            result.update(b'directory')
+            continue
+        if not path.is_file() or path.is_symlink():
+            raise ValueError('missing payload file')
+        actual = digest(path)
+        if member.get('sha256') not in (None, actual):
+            raise ValueError('payload digest')
+        if member.get('size') not in (None, path.stat().st_size):
+            raise ValueError('payload size')
+        result.update(actual.encode())
+        result.update(str(path.stat().st_mode & 0o7777).encode())
+    marker = build_root / owner / ('.archive-' + name)
+    archive = Path(marker.read_text().strip())
+    if not archive.is_file():
+        raise ValueError('missing package archive')
+    return {
+        'tree': result.hexdigest(),
+        'archive': {'path': str(archive), 'sha256': digest(archive)},
+    }
+
+
+try:
+    output = output_state()
+    if mode == 'verify':
+        record = json.loads(receipt.read_text())
+        if record.get('key') != key or record.get('output') != output:
+            raise ValueError('inputs or outputs changed')
+    elif mode == 'record':
+        initial = json.loads(started.read_text())['key'] if started.is_file() else key
+        started.unlink(missing_ok=True)
+        if initial != key:
+            receipt.unlink(missing_ok=True)
+            print('package-cache: ' + name + ' inputs changed during build', file=sys.stderr)
+        else:
+            write_json(receipt, {'version': 1, 'key': key, 'output': output})
+            print('package-cache: ' + name + ' recorded', flush=True)
+    else:
+        raise ValueError('unknown cache mode')
+except (OSError, ValueError, KeyError, TypeError) as error:
+    if mode == 'verify':
+        print('package-cache: ' + name + ' miss: ' + str(error), file=sys.stderr)
+        raise SystemExit(1)
+    raise
+PY
+}
+
+meson_pkg_config() {
+	cat >"$work/pkg-config" <<'EOF'
+#!/usr/bin/python3
+import re
+import subprocess
+import sys
+
+process = subprocess.Popen(['/usr/bin/pkg-config', *sys.argv[1:]],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+output, error = process.communicate()
+sys.stdout.buffer.write(re.sub(rb'\\(?=[\x80-\xff])', b'', output))
+sys.stderr.buffer.write(error)
+raise SystemExit(process.returncode)
+EOF
+	chmod 755 "$work/pkg-config"
+	export PKG_CONFIG="$work/pkg-config"
+	export PKG_CONFIG_FOR_BUILD="$work/pkg-config"
 }
 
 # Подготовить закреплённые исходники в отдельном каталоге пакета
@@ -188,13 +496,14 @@ pack() {
 	[[ $(stat -c %s "$stage/package.tar") -le 268435456 ]]
 	digest=$(sha256sum "$stage/package.tar" | cut -d' ' -f1)
 
-	if [[ -e $OUT/$digest.spkg ]]; then
-		cmp "$stage/package.tar" "$OUT/$digest.spkg"
+	if [[ -e $OUT/$digest.spkg ]] && cmp -s "$stage/package.tar" "$OUT/$digest.spkg"; then
+		rm -f "$stage/package.tar"
 	else
-		mv "$stage/package.tar" "$OUT/$digest.spkg"
+		mv -f "$stage/package.tar" "$OUT/$digest.spkg"
 	fi
 
 	cp "$stage/manifest.json" "$OUT/$name.manifest.json"
+	printf '%s\n' "$OUT/$digest.spkg" >"$work/.archive-$name"
 	printf '%s\n' "$OUT/$digest.spkg"
 }
 
