@@ -31,7 +31,9 @@ public final class Compatibility {
 	    "mindustry/desktop/DesktopLauncher.class", "55cadaa9b3af96e3eeed918d10879aea1d51eda633424be7b598f1b5e13424a1",
 	    "arc/backend/sdl/jni/SDLGL.class", "cde002fcd9d4e7a9d312242e440baa0c5d53ee886c32c28539eed6f5b9e57bb3",
 	    "arc/backend/sdl/jni/SDL.class", "d082789db7c70fbb04c4dbde060925b54096614a9efe53de99e93a9e2bd65086");
-	private static final String NATIVES = "/usr/share/games/mindustry/synapse-natives.jar";
+	private static final String NATIVES = Boolean.getBoolean("synapse.mindustry.nvidia")
+	    ? Path.of(System.getProperty("java.home")).resolveSibling("synapse-natives.jar").toString()
+	    : "/usr/share/games/mindustry/synapse-natives.jar";
 
 	// Не создавать экземпляры служебного класса
 	private Compatibility( ) {}

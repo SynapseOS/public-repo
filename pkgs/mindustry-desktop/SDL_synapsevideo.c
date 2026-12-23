@@ -14,7 +14,12 @@
 #include "../../events/SDL_windowevents_c.h"
 #include "SDL_timer.h"
 #include <stdio.h>
+#ifdef SYNAPSE_EGL_ONLY
+#include <GL/gl.h>
+#include <libdrm/drm.h>
+#else
 #include <GL/osmesa.h>
+#endif
 #include <GL/glext.h>
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -65,7 +70,9 @@ typedef struct {
 } SynapseVideo;
 
 typedef struct SynapseGLContext {
+#ifndef SYNAPSE_EGL_ONLY
 	OSMesaContext osmesa;
+#endif
 	EGLDisplay display;
 	EGLContext context;
 	EGLSurface surface;
@@ -686,6 +693,22 @@ static SDL_bool syn_native_open(SynapseVideo *video, SynapseGLContext *gl) {
 	return gl->native != NULL;
 }
 
+// Буфер читается в wl_shm. Для EGLDevice не требуется поверхность GBM.
+static EGLSurface syn_readback_surface(SynapseGLContext *gl, int width, int height,
+                                       struct gbm_surface **buffer) {
+	*buffer = NULL;
+	if (!gl->gbm) {
+		EGLint attrs[] = { EGL_WIDTH, width, EGL_HEIGHT, height, EGL_NONE };
+		return eglCreatePbufferSurface(gl->display, gl->config, attrs);
+	}
+	*buffer = gbm_surface_create(gl->gbm, (uint32_t)width, (uint32_t)height,
+	                            GBM_FORMAT_ARGB8888, GBM_BO_USE_RENDERING);
+	if (!*buffer) {
+		return EGL_NO_SURFACE;
+	}
+	return eglCreateWindowSurface(gl->display, gl->config, (EGLNativeWindowType)*buffer, NULL);
+}
+
 // Создать буфер вывода EGL после изменения размера окна
 static int syn_egl_resize(SynapseVideo *video, int width, int height) {
 	SynapseGLContext *gl = video->gl_context;
@@ -701,17 +724,8 @@ static int syn_egl_resize(SynapseVideo *video, int width, int height) {
 		return SDL_OutOfMemory( );
 	}
 
-	struct gbm_surface *gbm_surface = gbm_surface_create(gl->gbm, (uint32_t)width,
-	                                                   (uint32_t)height, GBM_FORMAT_ARGB8888,
-	                                                   GBM_BO_USE_RENDERING);
-
-	if (gbm_surface == NULL) {
-		SDL_free(readback);
-		return SDL_SetError("GBM resize failed");
-	}
-
-	EGLSurface surface = eglCreateWindowSurface(gl->display, gl->config,
-	                                           (EGLNativeWindowType)gbm_surface, NULL);
+	struct gbm_surface *gbm_surface;
+	EGLSurface surface = syn_readback_surface(gl, width, height, &gbm_surface);
 
 	if (surface == EGL_NO_SURFACE ||
 	    eglMakeCurrent(gl->display, surface, surface, gl->context) != EGL_TRUE) {
@@ -719,7 +733,9 @@ static int syn_egl_resize(SynapseVideo *video, int width, int height) {
 			eglDestroySurface(gl->display, surface);
 		}
 
-		gbm_surface_destroy(gbm_surface);
+		if (gbm_surface) {
+			gbm_surface_destroy(gbm_surface);
+		}
 		SDL_free(readback);
 		return SDL_SetError("EGL resize failed: 0x%x", eglGetError( ));
 	}
@@ -727,12 +743,76 @@ static int syn_egl_resize(SynapseVideo *video, int width, int height) {
 	syn_pbo_reset(gl);
 	gl->pbo_failed = SDL_FALSE;
 	eglDestroySurface(gl->display, gl->surface);
-	gbm_surface_destroy(gl->gbm_surface);
+	if (gl->gbm_surface) {
+		gbm_surface_destroy(gl->gbm_surface);
+	}
 	SDL_free(gl->readback);
 	gl->surface = surface;
 	gl->gbm_surface = gbm_surface;
 	gl->readback = readback;
 	return 0;
+}
+
+#ifdef SYNAPSE_EGL_ONLY
+// NVIDIA без KMS может отклонить создание gbm_device. EGLDevice разрешает
+// рендер в pbuffer на том же DRM-узле без открытия устройства вывода.
+static EGLDisplay syn_device_display(const char *path) {
+	PFNEGLQUERYDEVICESEXTPROC query =
+	    (PFNEGLQUERYDEVICESEXTPROC)eglGetProcAddress("eglQueryDevicesEXT");
+	PFNEGLQUERYDEVICESTRINGEXTPROC describe =
+	    (PFNEGLQUERYDEVICESTRINGEXTPROC)eglGetProcAddress("eglQueryDeviceStringEXT");
+	EGLDeviceEXT devices[64];
+	EGLint count = 0;
+	if (!query || !describe || !query(SDL_arraysize(devices), devices, &count)) {
+		return EGL_NO_DISPLAY;
+	}
+	for (EGLint i = 0; i < count; ++i) {
+		const char *ext = describe(devices[i], EGL_EXTENSIONS);
+		if (!ext || !strstr(ext, "EGL_EXT_device_drm_render_node")) {
+			continue;
+		}
+		const char *node = describe(devices[i], EGL_DRM_RENDER_NODE_FILE_EXT);
+		fprintf(stderr, "SYNAPSE_EGL_CANDIDATE request=%s node=%s\n", path, node ? node : "?");
+		if (node && strcmp(path, node) == 0) {
+			return eglGetPlatformDisplay(EGL_PLATFORM_DEVICE_EXT, devices[i], NULL);
+		}
+	}
+	return EGL_NO_DISPLAY;
+}
+#endif
+
+// EGL Wayland сам выбирает карту. Если выбор не удаётся подтвердить,
+// используем GBM с явно открытым DRM-узлом. Отсекаем программный EGL
+// до создания поверхности и проверяем GL_RENDERER после eglMakeCurrent.
+static SDL_bool syn_egl_device(SynapseGLContext *gl, const char *path) {
+	PFNEGLQUERYDISPLAYATTRIBEXTPROC query_display =
+	    (PFNEGLQUERYDISPLAYATTRIBEXTPROC)eglGetProcAddress("eglQueryDisplayAttribEXT");
+	PFNEGLQUERYDEVICESTRINGEXTPROC query_device =
+	    (PFNEGLQUERYDEVICESTRINGEXTPROC)eglGetProcAddress("eglQueryDeviceStringEXT");
+	EGLAttrib device = 0;
+	const char *actual = NULL;
+	SDL_bool software = SDL_FALSE;
+
+	if (query_display && query_device &&
+	    query_display(gl->display, EGL_DEVICE_EXT, &device) == EGL_TRUE && device) {
+		const char *extensions = query_device((EGLDeviceEXT)device, EGL_EXTENSIONS);
+
+		if (extensions && strstr(extensions, "EGL_MESA_device_software")) {
+			software = SDL_TRUE;
+		} else if (extensions && strstr(extensions, "EGL_EXT_device_drm_render_node")) {
+			actual = query_device((EGLDeviceEXT)device, EGL_DRM_RENDER_NODE_FILE_EXT);
+		}
+	}
+
+	fprintf(stderr, "SYNAPSE_EGL_DEVICE platform=%s request=%s actual=%s egl=0x%x\n",
+	        gl->native ? "wayland" : gl->gbm ? "gbm" : "device", path ? path : "auto",
+	        software ? "software" : (actual ? actual : "unknown"), eglGetError( ));
+
+	if (software || (path && actual && strcmp(path, actual) != 0)) {
+		return SDL_FALSE;
+	}
+
+	return !path || gl->gbm != NULL || actual != NULL;
 }
 
 // Подготовить контекст OpenGL для окна Wayland или буфера GBM
@@ -741,6 +821,9 @@ static SynapseGLContext *syn_egl_create(_THIS, SDL_bool native) {
 	SynapseGLContext *gl = SDL_calloc(1, sizeof(*gl));
 	EGLint count = 0;
 	const char *stage = "render node";
+	const char *requested = SDL_getenv("SYNAPSE_RENDER_NODE");
+	const char *node = requested ? requested : "renderD128";
+	char path[32];
 	EGLint config_attrs[] = { EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RENDERABLE_TYPE,
 		                   EGL_OPENGL_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8,
 		                   EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_DEPTH_SIZE, 24,
@@ -763,6 +846,16 @@ static SynapseGLContext *syn_egl_create(_THIS, SDL_bool native) {
 	gl->display = EGL_NO_DISPLAY;
 	gl->context = EGL_NO_CONTEXT;
 	gl->surface = EGL_NO_SURFACE;
+
+	// В окружении допустимо только имя узла DRM, без произвольного пути.
+	if (strlen(node) != 10 || strncmp(node, "renderD", 7) ||
+	    strspn(node + 7, "0123456789") != 3 ||
+	    strcmp(node, "renderD128") < 0 || strcmp(node, "renderD191") > 0) {
+		errno = EINVAL;
+		goto fail;
+	}
+	snprintf(path, sizeof(path), "/dev/dri/%s", node);
+
 	if (native) {
 		stage = "Wayland EGL window";
 
@@ -772,20 +865,35 @@ static SynapseGLContext *syn_egl_create(_THIS, SDL_bool native) {
 
 		gl->display = eglGetPlatformDisplay(EGL_PLATFORM_WAYLAND_KHR, video->wayland->display, NULL);
 	} else {
-		gl->render_fd = open("/dev/dri/renderD128", O_RDWR | O_CLOEXEC);
+		gl->render_fd = open(path, O_RDWR | O_CLOEXEC | O_NOFOLLOW);
 
 		if (gl->render_fd < 0) {
 			goto fail;
 		}
 
-		stage = "GBM device";
-		gl->gbm = gbm_create_device(gl->render_fd);
-
-		if (gl->gbm == NULL) {
+#ifdef SYNAPSE_EGL_ONLY
+		// Номер minor мог измениться между выбором карты и запуском игры.
+		char driver[64] = { 0 };
+		struct drm_version drm = { .name_len = sizeof(driver) - 1, .name = driver };
+		stage = "nvidia-drm device";
+		if (ioctl(gl->render_fd, DRM_IOCTL_VERSION, &drm) || strcmp(driver, "nvidia-drm")) {
+			fprintf(stderr, "SYNAPSE_EGL_REJECT node=%s driver=%s expected=nvidia-drm\n",
+			        node, driver[0] ? driver : "?");
 			goto fail;
 		}
-
-		gl->display = eglGetPlatformDisplay(EGL_PLATFORM_GBM_KHR, gl->gbm, NULL);
+		gl->display = syn_device_display(path);
+		if (gl->display != EGL_NO_DISPLAY) {
+			config_attrs[1] = EGL_PBUFFER_BIT;
+		}
+#endif
+		if (gl->display == EGL_NO_DISPLAY) {
+			stage = "GBM device";
+			gl->gbm = gbm_create_device(gl->render_fd);
+			if (gl->gbm == NULL) {
+				goto fail;
+			}
+			gl->display = eglGetPlatformDisplay(EGL_PLATFORM_GBM_KHR, gl->gbm, NULL);
+		}
 	}
 
 	stage = "EGL display/config";
@@ -822,6 +930,11 @@ static SynapseGLContext *syn_egl_create(_THIS, SDL_bool native) {
 		goto fail;
 	}
 
+	stage = "EGL render device";
+	if (!syn_egl_device(gl, requested || !native ? path : NULL)) {
+		goto fail;
+	}
+
 	stage = "EGL context/surface";
 	gl->context = eglCreateContext(gl->display, gl->config, EGL_NO_CONTEXT, context_attrs);
 	EGLint context_error = eglGetError( );
@@ -854,19 +967,17 @@ static SynapseGLContext *syn_egl_create(_THIS, SDL_bool native) {
 		}
 	}
 
+	if (gl->context == EGL_NO_CONTEXT) {
+		fprintf(stderr, "SYNAPSE_EGL_CONTEXT_FAILED egl=0x%x\n", context_error);
+		goto fail;
+	}
+
 	EGLint visual = 0;
 	eglGetConfigAttrib(gl->display, gl->config, EGL_NATIVE_VISUAL_ID, &visual);
 	if (native) {
 		gl->surface = eglCreatePlatformWindowSurface(gl->display, gl->config, gl->native, NULL);
 	} else {
-		gl->gbm_surface = gbm_surface_create(gl->gbm, (uint32_t)video->w,
-		                                      (uint32_t)video->h, GBM_FORMAT_ARGB8888,
-		                                      GBM_BO_USE_RENDERING);
-
-		if (gl->gbm_surface != NULL) {
-			gl->surface = eglCreateWindowSurface(gl->display, gl->config,
-			                                     (EGLNativeWindowType)gl->gbm_surface, NULL);
-		}
+		gl->surface = syn_readback_surface(gl, video->w, video->h, &gl->gbm_surface);
 	}
 
 	fprintf(stderr,
@@ -874,11 +985,11 @@ static SynapseGLContext *syn_egl_create(_THIS, SDL_bool native) {
 	        "visual=0x%x requested=0x%x version=%d.%d profile=0x%x "
 	        "context_error=0x%x errno=%d egl=0x%x\n",
 	        gl->context, (void *)gl->gbm_surface, gl->surface, visual,
-	        GBM_FORMAT_ARGB8888, _this->gl_config.major_version,
+	        gl->gbm ? GBM_FORMAT_ARGB8888 : 0, _this->gl_config.major_version,
 	        _this->gl_config.minor_version, _this->gl_config.profile_mask,
 	        context_error, errno, eglGetError( ));
 
-	if (gl->context == EGL_NO_CONTEXT || gl->surface == EGL_NO_SURFACE ||
+	if (gl->surface == EGL_NO_SURFACE ||
 	    eglMakeCurrent(gl->display, gl->surface, gl->surface, gl->context) != EGL_TRUE) {
 		goto fail;
 	}
@@ -901,16 +1012,30 @@ static SynapseGLContext *syn_egl_create(_THIS, SDL_bool native) {
 	fprintf(stderr, "SYNAPSE_EGL_VERSION %s\n", version);
 
 	const char *renderer = (const char *)glGetString(GL_RENDERER);
+	const char *vendor = (const char *)glGetString(GL_VENDOR);
+	fprintf(stderr, "SYNAPSE_EGL_GL node=%s GL_VENDOR=%s GL_RENDERER=%s\n",
+	        node, vendor ? vendor : "?", renderer ? renderer : "?");
+	stage = "hardware renderer";
+#ifdef SYNAPSE_EGL_ONLY
+	// Приватная сборка glibc обслуживает только выбранный nvidia-drm.
+	if (!vendor || strcmp(vendor, "NVIDIA Corporation") ||
+	    !renderer || strncmp(renderer, "NVIDIA ", 7)) {
+		stage = "NVIDIA GL vendor/renderer";
+		goto fail;
+	}
+#endif
+	if (!renderer || strstr(renderer, "llvmpipe") || strstr(renderer, "softpipe") ||
+	    strstr(renderer, "swrast") || strstr(renderer, "Software Rasterizer") ||
+	    strstr(renderer, "lavapipe") || strstr(renderer, "SwiftShader")) {
+		fprintf(stderr, "SYNAPSE_EGL_REJECT renderer=%s\n", renderer ? renderer : "?");
+		goto fail;
+	}
+
 	fprintf(stderr, "SYNAPSE_PRESENT backend=%s renderer=%s size=%dx%d\n",
-	        native ? "wayland-egl" : "gbm-readback", renderer ? renderer : "?", video->w, video->h);
+	        native ? "wayland-egl" : gl->gbm ? "gbm-readback" : "device-pbuffer",
+	        renderer, video->w, video->h);
 
 	if (native) {
-		stage = "Wayland hardware renderer";
-
-		if (!renderer || strstr(renderer, "llvmpipe") || strstr(renderer, "softpipe")) {
-			goto fail;
-		}
-
 		gl->egl = SDL_TRUE;
 		fprintf(stderr, "SYNAPSE_PRESENT interval=0 accepted=%d\n", eglSwapInterval(gl->display, 0));
 		return gl;
@@ -924,7 +1049,8 @@ static SynapseGLContext *syn_egl_create(_THIS, SDL_bool native) {
 	}
 
 	gl->egl = SDL_TRUE;
-	fprintf(stderr, "SYNAPSE_EGL_ACTIVE renderD128 OpenGL GBM readback\n");
+	fprintf(stderr, "SYNAPSE_EGL_ACTIVE %s OpenGL %s readback renderer=%s\n",
+	        node, gl->gbm ? "GBM" : "EGLDevice", renderer);
 	return gl;
 
 fail:
@@ -971,7 +1097,11 @@ static void *get_proc(_THIS, const char *name) {
 		return (void *)eglGetProcAddress(name);
 	}
 
+#ifdef SYNAPSE_EGL_ONLY
+	return NULL;
+#else
 	return (void *)OSMesaGetProcAddress(name);
+#endif
 }
 
 static int make_current(_THIS, SDL_Window *w, SDL_GLContext c) {
@@ -985,7 +1115,9 @@ static int make_current(_THIS, SDL_Window *w, SDL_GLContext c) {
 			               EGL_NO_CONTEXT);
 		}
 
+#ifndef SYNAPSE_EGL_ONLY
 		OSMesaMakeCurrent(NULL, NULL, GL_UNSIGNED_BYTE, 0, 0);
+#endif
 		s->gl_context = NULL;
 		return 0;
 	}
@@ -994,12 +1126,14 @@ static int make_current(_THIS, SDL_Window *w, SDL_GLContext c) {
 		if (eglMakeCurrent(gl->display, gl->surface, gl->surface, gl->context) != EGL_TRUE) {
 			return SDL_SetError("eglMakeCurrent failed: 0x%x", eglGetError( ));
 		}
+#ifndef SYNAPSE_EGL_ONLY
 	} else {
 		if (!OSMesaMakeCurrent(gl->osmesa, s->pixels, GL_UNSIGNED_BYTE, s->w, s->h)) {
 			return SDL_SetError("OSMesaMakeCurrent failed");
 		}
 
 		OSMesaPixelStore(OSMESA_Y_UP, 0);
+#endif
 	}
 
 	s->gl_context = gl;
@@ -1007,6 +1141,7 @@ static int make_current(_THIS, SDL_Window *w, SDL_GLContext c) {
 }
 
 static SDL_GLContext create_context(_THIS, SDL_Window *w) {
+#ifndef SYNAPSE_EGL_ONLY
 	int profile = _this->gl_config.profile_mask == SDL_GL_CONTEXT_PROFILE_CORE
 	                  ? OSMESA_CORE_PROFILE
 	                  : OSMESA_COMPAT_PROFILE;
@@ -1023,24 +1158,28 @@ static SDL_GLContext create_context(_THIS, SDL_Window *w) {
 		            OSMESA_CONTEXT_MINOR_VERSION,
 		            _this->gl_config.minor_version,
 		            0 };
+#endif
 	SynapseVideo *video = _this->driverdata;
 	SynapseGLContext *gl = NULL;
+	const char *node = SDL_getenv("SYNAPSE_RENDER_NODE");
 	const char *egl_enabled = SDL_getenv("SYNAPSE_GL_EGL");
 	const char *egl_auto = SDL_getenv("SYNAPSE_GL_EGL_AUTO");
 	SDL_bool egl_disabled = egl_enabled != NULL && SDL_strcmp(egl_enabled, "0") == 0;
 	SDL_bool egl_requested = egl_enabled != NULL && SDL_strcmp(egl_enabled, "1") == 0;
 	SDL_bool auto_requested = egl_auto != NULL && SDL_strcmp(egl_auto, "1") == 0;
 
-	if (video->wayland != NULL && !egl_disabled && (egl_requested || auto_requested)) {
+	if (video->wayland != NULL && !egl_disabled && (node || egl_requested || auto_requested)) {
 		struct SynapseWayland *state = video->wayland;
 		const char *mode = SDL_getenv("SYNAPSE_GL_DMABUF");
 		fprintf(stderr, "SYNAPSE_PRESENT dmabuf_v=%u sub=%d mode=%s\n",
 		        state->dmabuf_version, state->sub != NULL, mode ? mode : "auto");
 
+#ifndef SYNAPSE_EGL_ONLY
 		if (state->dmabuf_version >= 3 && state->sub && state->surface &&
 		    (!mode || SDL_strcmp(mode, "0") != 0)) {
 			gl = syn_egl_create(_this, SDL_TRUE);
 		}
+#endif
 
 		if (!gl) {
 			gl = syn_egl_create(_this, SDL_FALSE);
@@ -1052,6 +1191,17 @@ static SDL_GLContext create_context(_THIS, SDL_Window *w) {
 		return gl;
 	}
 
+	// Только автоматический выбор карты разрешает переход на процессор.
+	if (node) {
+		fprintf(stderr, "SYNAPSE_EGL_FAILED request=%.10s software_fallback=disabled\n", node);
+		SDL_SetError("Hardware OpenGL unavailable on %.10s, software fallback disabled", node);
+		return NULL;
+	}
+
+#ifdef SYNAPSE_EGL_ONLY
+	SDL_SetError("NVIDIA requires an active EGL context");
+	return NULL;
+#else
 	gl = SDL_calloc(1, sizeof(*gl));
 
 	if (gl == NULL) {
@@ -1073,7 +1223,11 @@ static SDL_GLContext create_context(_THIS, SDL_Window *w) {
 		return NULL;
 	}
 
+	const char *renderer = (const char *)glGetString(GL_RENDERER);
+	fprintf(stderr, "SYNAPSE_PRESENT backend=osmesa renderer=%s size=%dx%d\n",
+	        renderer ? renderer : "software", video->w, video->h);
 	return gl;
+#endif
 }
 
 static void delete_context(_THIS, SDL_GLContext c) {
@@ -1104,12 +1258,16 @@ static void delete_context(_THIS, SDL_GLContext c) {
 
 		if (gl->gbm) {
 			gbm_device_destroy(gl->gbm);
+		}
+		if (gl->render_fd >= 0) {
 			close(gl->render_fd);
 		}
 
 		SDL_free(gl->readback);
+#ifndef SYNAPSE_EGL_ONLY
 	} else {
 		OSMesaDestroyContext(gl->osmesa);
+#endif
 	}
 
 	SDL_free(gl);
@@ -1800,6 +1958,6 @@ static SDL_VideoDevice *create_device(void) {
 	return d;
 }
 
-VideoBootStrap OFFSCREEN_bootstrap = { "synapse", "Synapse framebuffer / Mesa OSMesa",
+VideoBootStrap OFFSCREEN_bootstrap = { "synapse", "Synapse Wayland / framebuffer",
 	                                   create_device, NULL };
 #endif

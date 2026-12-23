@@ -405,19 +405,31 @@ end
 
 local function launch(kind, jar, data, game)
     local line = "cd " .. quote(data) .. " && /bin/env XDG_DATA_HOME=" .. quote(data)
+    local binary, agent, natives = "/bin/java", AGENT, NATIVES
     if kind == "client" then
-        line = line .. " LD_LIBRARY_PATH='/usr/lib:/lib' SDL_VIDEODRIVER=synapse" ..
+        local node = os.getenv("SYNAPSE_RENDER_NODE")
+        local nv = SYSTEM .. "/nvidia"
+        if node and node:match("^renderD%d%d%d$") and
+                os.getenv("__GLX_VENDOR_LIBRARY_NAME") == "nvidia" and
+                exists(nv .. "/java") then
+            binary, agent, natives = nv .. "/java", nv .. "/synapse-compat.jar", nv .. "/synapse-natives.jar"
+        else
+            line = line .. " LD_LIBRARY_PATH='/usr/lib:/lib'"
+        end
+        line = line .. " SDL_VIDEODRIVER=synapse" ..
             " LP_NUM_THREADS=" .. quote(os.getenv("LP_NUM_THREADS") or "2") ..
             " SYNAPSE_HUD=" .. quote(os.getenv("SYNAPSE_HUD") or "0")
     end
-    local java = {"/bin/java", "-Djava.nio.channels.spi.SelectorProvider=sun.nio.ch.PollSelectorProvider"}
+    local java = {binary, "-Djava.nio.channels.spi.SelectorProvider=sun.nio.ch.PollSelectorProvider"}
     if kind == "server" then java[#java + 1] = "-Djava.awt.headless=true" end
     java[#java + 1], java[#java + 2] = "-Xms32m", "-Xmx512m"
     if kind == "client" then
-        if not os.getenv("JAVA_TOOL_OPTIONS") then java[#java + 1] = "-XX:+UseSerialGC" end
-        for _, value in ipairs({"-javaagent:" .. AGENT .. "=" .. jar,
+        if binary == "/bin/java" and not os.getenv("JAVA_TOOL_OPTIONS") then
+            java[#java + 1] = "-XX:+UseSerialGC"
+        end
+        for _, value in ipairs({"-javaagent:" .. agent .. "=" .. jar,
             "-Dos.name=Linux", "-Dnodiscord=true", "-DSDL2_STATIC=true",
-            "-cp", NATIVES .. ":" .. jar, "mindustry.desktop.DesktopLauncher",
+            "-cp", natives .. ":" .. jar, "mindustry.desktop.DesktopLauncher",
             "-width", "900", "-height", "700"}) do java[#java + 1] = value end
     else
         java[#java + 1], java[#java + 2] = "-jar", jar
