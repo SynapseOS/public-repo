@@ -1,6 +1,6 @@
 {
   "name": "openjdk",
-  "version": "21.0.13-r1",
+  "version": "21.0.13-r2",
   "upstream_version": "21.0.13.1",
   "assets": [
     {

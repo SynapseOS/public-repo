@@ -1,0 +1,41 @@
+{
+  "format": 1,
+  "name": "openjdk25",
+  "version": "25.0.5-r1",
+  "description": "OpenJDK 25 LTS development kit with X11 graphics (Amazon Corretto) for x86_64 musl",
+  "kind": "application",
+  "arch": "x86_64",
+  "abi": "synapse-x86_64-v1",
+  "depends": [
+    "musl-runtime",
+    "kernel >= 0.1.645-r1",
+    "setup >= 0.1.512-r7"
+  ],
+  "conflicts": [],
+  "files": [
+    {
+      "path": "bin/java25",
+      "type": "file",
+      "mode": 493,
+      "config": false
+    },
+    {
+      "path": "bin/javac25",
+      "type": "file",
+      "mode": 493,
+      "config": false
+    },
+    {
+      "path": "bin/jar25",
+      "type": "file",
+      "mode": 493,
+      "config": false
+    },
+    {
+      "path": "bin/jlink25",
+      "type": "file",
+      "mode": 493,
+      "config": false
+    }
+  ]
+}

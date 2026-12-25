@@ -35,6 +35,10 @@ done < <(jq -r '.desktop_assets | keys[] | select(. != 0)' "$graphics_spec")
 # Проверяем зависимости всех инструментов и библиотек JDK и добавляем нужные из закреплённого APK
 runtime_deps "$java_home/lib" "$work/zlib/usr/lib" "$work/graphics/usr/lib"
 
+# Заменить набор CA из образа Corretto актуальным списком Mozilla без приватных ключей
+java "$ROOT/build/TrustStore.java" "$SDK/apps/apps/common/tls/ca-certificates.crt" \
+    "$jdk/lib/security/cacerts"
+
 # Включаем zlib в java.base, чтобы образы jlink запускались с системной musl
 # JMOD состоит из четырёх байт заголовка и архива ZIP
 (

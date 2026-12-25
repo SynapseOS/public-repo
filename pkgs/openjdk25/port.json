@@ -1,0 +1,13 @@
+{
+  "name": "openjdk25",
+  "version": "25.0.5-r1",
+  "source": "https://corretto.aws/downloads/resources/25.0.5.1.2/amazon-corretto-25.0.5.1.2-alpine-linux-x64.tar.gz",
+  "sha256": "2ce3a0fab37f9c6a2232f8b8a672ddb9a0130170144c6b6c49cda779e987f155",
+  "zlib": {
+    "name": "zlib",
+    "version": "1.4-r0",
+    "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/zlib-1.4-r0.apk",
+    "sha256": "22ff5ae6b704ac1786d6565dcb3f5dde489e44a5038297a565382b76f656ee08"
+  },
+  "build_system": "recipe"
+}
