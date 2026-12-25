@@ -1,0 +1,46 @@
+{
+  "format": 1,
+  "name": "nodejs26",
+  "version": "26.15.1-r0",
+  "description": "Node.js 26 LTS for musl (command node26)",
+  "kind": "application",
+  "arch": "x86_64",
+  "abi": "synapse-x86_64-v1",
+  "depends": [
+    "kernel >= 0.1.949-r2",
+    "musl-runtime >= 0.0.0-r948"
+  ],
+  "conflicts": [],
+  "files": [
+    {
+      "path": "bin/node26",
+      "type": "file",
+      "mode": 493,
+      "config": false
+    },
+    {
+      "path": "usr/lib/nodejs26/libstdc++.so.6",
+      "type": "file",
+      "mode": 420,
+      "config": false
+    },
+    {
+      "path": "usr/lib/nodejs26/libatomic.so.1",
+      "type": "file",
+      "mode": 420,
+      "config": false
+    },
+    {
+      "path": "usr/lib/nodejs26/libgcc_s.so.1",
+      "type": "file",
+      "mode": 420,
+      "config": false
+    },
+    {
+      "path": "usr/share/licenses/nodejs26/LICENSE",
+      "type": "file",
+      "mode": 420,
+      "config": false
+    }
+  ]
+}
