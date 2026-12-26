@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "name": "ca-certificates",
+  "version": "2026.12.03-r1",
+  "description": "Mozilla CA root certificate bundle for OpenSSL, curl and Python TLS",
+  "kind": "application",
+  "arch": "x86_64",
+  "abi": "synapse-x86_64-v1",
+  "depends": [],
+  "conflicts": [],
+  "files": [
+    {
+      "path": "etc/ssl/certs/ca-certificates.crt",
+      "type": "file",
+      "mode": 420,
+      "config": false
+    },
+    {
+      "path": "usr/share/licenses/ca-certificates/MPL-2.0.txt",
+      "type": "file",
+      "mode": 420,
+      "config": false
+    }
+  ]
+}
