@@ -867,6 +867,15 @@ static int getcmd(char *buf, size_t nbuf) {
     return result;
 }
 
+// Передать неинтерактивный скрипт POSIX-совместимой оболочке
+static void exec_posix_shell(char **argv) {
+    if (access("/bin/bash", X_OK) != 0) {
+        return;
+    }
+
+    execv("/bin/bash", argv);
+}
+
 int main(int argc, char **argv) {
     int login = argv[0] && argv[0][0] == '-';
     int arg = 1;
@@ -878,6 +887,7 @@ int main(int argc, char **argv) {
         unsetenv("SHELL_TTY");
     }
     if (arg + 1 < argc && strcmp(argv[arg], "-c") == 0) {
+        exec_posix_shell(argv);
         char *command = strdup(argv[arg + 1]);
         if (!command) panic("out of memory");
         runcmd(parsecmd(command));
@@ -886,6 +896,7 @@ int main(int argc, char **argv) {
         arg++;
     }
     if (arg < argc) {
+        exec_posix_shell(argv);
         int script = open(argv[arg], O_RDONLY);
         if (script < 0) {
             fprintf(stderr, "sh: %s: %s\n", argv[arg], strerror(errno));
