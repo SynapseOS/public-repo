@@ -16,18 +16,28 @@
 #include <strings.h>
 #include <sys/utsname.h>
 #include <sys/vfs.h>
-// Для полного набора Debian нужно более 4096 операций за одну транзакцию.
-#define MAXOPS 5120
+// Атомарная транзакция серверного набора может включать несколько пакетов по 4096 файлов
+#define MAXOPS 65536
+enum stage_kind {
+    STAGE_NONE,
+    STAGE_PACKAGE,
+    STAGE_MIGRATE,
+    STAGE_SYNGITF,
+    STAGE_LIMINE
+};
 struct operation {
-    char relative[512], stage[4096], backup[4096];
-    unsigned old_mode, mode;
-    int had_old, remove, directory;
+    char relative[512];
     // Прежний путь конфигурации, содержимое которого переносится в это место
     char migrate[160];
+    unsigned old_mode, mode;
+    unsigned stage_package, stage_file;
+    int had_old, remove, directory, final_stage_user;
+    unsigned char stage_kind;
 };
 int transaction_started;
 static struct operation *ops;
 static int nops;
+static int ops_capacity;
 static char txn[2304];
 static char *boot_config;
 static size_t boot_config_len;
@@ -40,6 +50,63 @@ static int kernel_build_file = -1;
 static char *boot_marker;
 static size_t boot_marker_len;
 static const char *boot_config_path = "boot/boot/limine/limine.conf";
+
+// Собрать путь staged-содержимого только в момент использования
+static void operation_stage(const struct operation *o, char *out, size_t capacity) {
+    int written = 0;
+    if (o->stage_kind == STAGE_PACKAGE) {
+        written = snprintf(out, capacity, "%s/pkg%u/f%u", txn, o->stage_package, o->stage_file);
+    } else if (o->stage_kind == STAGE_MIGRATE) {
+        written = snprintf(out, capacity, "%s/migrate%u", txn, o->stage_file);
+    } else if (o->stage_kind == STAGE_SYNGITF) {
+        written = snprintf(out, capacity, "%s/syngitf.next", txn);
+    } else if (o->stage_kind == STAGE_LIMINE) {
+        written = snprintf(out, capacity, "%s/limine.next", txn);
+    } else {
+        fail("missing staged payload");
+    }
+    if (written < 0 || (size_t)written >= capacity) {
+        fail("staged path too long");
+    }
+}
+
+static void operation_backup(int index, char *out, size_t capacity) {
+    int written = snprintf(out, capacity, "%s/backup%d", txn, index);
+    if (written < 0 || (size_t)written >= capacity) {
+        fail("backup path too long");
+    }
+}
+
+// Один staged-файл может устанавливаться в boot и в архивную копию пакета
+static void mark_final_stage_users(void) {
+    size_t capacity = 16;
+    while (capacity < (size_t)nops * 2) {
+        capacity *= 2;
+    }
+    uint64_t *seen = calloc(capacity, sizeof *seen);
+    if (!seen) {
+        fail("out of memory");
+    }
+
+    for (int i = nops - 1; i >= 0; i--) {
+        struct operation *o = ops + i;
+        o->final_stage_user = 0;
+        if (o->stage_kind == STAGE_NONE) {
+            continue;
+        }
+        uint64_t key = 1 + ((uint64_t)o->stage_kind << 48) +
+                       ((uint64_t)o->stage_package << 24) + o->stage_file;
+        size_t slot = (size_t)(key & (capacity - 1));
+        while (seen[slot] && seen[slot] != key) {
+            slot = (slot + 1) & (capacity - 1);
+        }
+        if (!seen[slot]) {
+            seen[slot] = key;
+            o->final_stage_user = 1;
+        }
+    }
+    free(seen);
+}
 static void remove_tree(const char *p) {
     struct stat st;
     if (lstat(p, &st)) {
@@ -174,8 +241,21 @@ static void check_parent(const char *full) {
     }
 }
 static struct operation *add(const char *relative) {
-    if (nops == MAXOPS) {
-        fail("too many file operations");
+    if (nops == ops_capacity) {
+        if (ops_capacity == MAXOPS) {
+            fail("too many file operations");
+        }
+        int next_capacity = ops_capacity * 2;
+        if (next_capacity > MAXOPS) {
+            next_capacity = MAXOPS;
+        }
+        struct operation *next = realloc(ops, (size_t)next_capacity * sizeof *next);
+        if (!next) {
+            fail("out of memory");
+        }
+        memset(next + ops_capacity, 0, (size_t)(next_capacity - ops_capacity) * sizeof *next);
+        ops = next;
+        ops_capacity = next_capacity;
     }
 
     for (int i = 0; i < nops; i++) {
@@ -186,7 +266,6 @@ static struct operation *add(const char *relative) {
 
     struct operation *o = ops + nops;
     strcpy(o->relative, relative);
-    snprintf(o->backup, sizeof o->backup, "%s/backup%d", txn, nops);
     nops++;
     char full[4096];
     path(full, relative);
@@ -278,7 +357,7 @@ static void check_snapshot(const char *file, size_t limit) {
 void serialize_db(const char *dest) {
     db(dest, chosen, nchosen);
 }
-static void replace(const char *src, const char *relative, unsigned mode) {
+static void replace(const char *src, const char *relative, unsigned mode, int move_source) {
     char dest[4096], tmp[4096], parent[4096];
     path(dest, relative);
     check_parent(dest);
@@ -301,9 +380,25 @@ static void replace(const char *src, const char *relative, unsigned mode) {
     int privileged = mode == 04755;
     if (privileged && strcmp(relative, "bin/sudo") && strcmp(relative, "bin/synapse-temperatures"))
         fail("invalid setuid destination");
-    copy_file(src, tmp, privileged ? 0600 : mode, 1);
-    if (rename(tmp, dest)) {
-        fail("rename %s: %s", dest, strerror(errno));
+    int moved = 0;
+    if (move_source) {
+        moved = !rename(src, dest);
+        if (!moved && errno != EXDEV) {
+            fail("stage %s: %s", dest, strerror(errno));
+        }
+    }
+    if (!moved) {
+        copy_file(src, tmp, privileged ? 0600 : mode, 1);
+        if (rename(tmp, dest)) {
+            fail("rename %s: %s", dest, strerror(errno));
+        }
+    }
+    struct stat installed;
+    if (lstat(dest, &installed) || !S_ISREG(installed.st_mode)) {
+        fail("inspect installed file %s", dest);
+    }
+    if ((installed.st_mode & 07777) != (mode & 07777) && chmod(dest, mode)) {
+        fail("set permissions on %s", dest);
     }
     if (sudo_path(relative)) {
         int fd = open(dest, O_RDONLY | O_NOFOLLOW);
@@ -313,8 +408,33 @@ static void replace(const char *src, const char *relative, unsigned mode) {
             fail("set final permissions on %s", relative);
         close(fd);
     }
-    sync_parent(dest);
+    if (!strcmp(relative, "var/lib/setup/installed.json")) {
+        sync_parent(dest);
+    }
 }
+static void sync_filesystem(const char *directory) {
+    int fd = open(directory, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+    if (fd < 0 || syncfs(fd)) {
+        fail("filesystem sync %s: %s", directory, strerror(errno));
+    }
+    if (close(fd)) {
+        fail("close synced filesystem %s", directory);
+    }
+}
+
+// Синхронизировать корень и загрузочный раздел без остановки на каждом файле
+static void sync_transaction_filesystems(void) {
+    char state[4096], boot[4096];
+    path(state, "var/lib/setup");
+    path(boot, "boot");
+    sync_filesystem(state);
+    struct stat state_info, boot_info;
+    if (!stat(state, &state_info) && !stat(boot, &boot_info) &&
+        state_info.st_dev != boot_info.st_dev) {
+        sync_filesystem(boot);
+    }
+}
+
 static void journal(const char *dest) {
     FILE *f = private_output(dest);
     if (!f) {
@@ -428,7 +548,7 @@ void recover(void) {
             }
             if (had) {
                 snprintf(backup, sizeof backup, "%s/backup%d", txn, id);
-                replace(backup, relative, mode);
+                replace(backup, relative, mode, 1);
             } else {
                 if (unlink(dest)) {
                     if (errno == ENOENT) {
@@ -441,7 +561,8 @@ void recover(void) {
         }
         free(j);
         free(data);
-        replace(old, "var/lib/setup/installed.json", 0600);
+        sync_transaction_filesystems();
+        replace(old, "var/lib/setup/installed.json", 0600, 1);
         fprintf(stderr, "Interrupted transaction rolled back\n");
     } else {
         fprintf(stderr, "Committed transaction recovered\n");
@@ -1379,7 +1500,9 @@ static void plan_kernel(struct package *p, int index) {
     if (!kernel_exists) {
         struct operation *o = add(relative);
         o->mode = 0644;
-        snprintf(o->stage, sizeof o->stage, "%s/pkg%d/f0", txn, index);
+        o->stage_kind = STAGE_PACKAGE;
+        o->stage_package = (unsigned)index;
+        o->stage_file = 0;
     }
     for (int i = 0; i < MODULE_COUNT; ++i) {
         int kernel_module_file = kernel_files[i];
@@ -1399,7 +1522,9 @@ static void plan_kernel(struct package *p, int index) {
         if (!module_exists) {
             struct operation *o = add(relative);
             o->mode = 0644;
-            snprintf(o->stage, sizeof o->stage, "%s/pkg%d/f%d", txn, index, kernel_module_file);
+            o->stage_kind = STAGE_PACKAGE;
+            o->stage_package = (unsigned)index;
+            o->stage_file = (unsigned)kernel_module_file;
         }
     }
     kernel_pending = 1;
@@ -1507,7 +1632,8 @@ static void plan_session_menu(void) {
 
 void transact(void) {
     path(txn, "var/lib/setup/txn");
-    ops = calloc(MAXOPS, sizeof *ops);
+    ops_capacity = 1024;
+    ops = calloc((size_t)ops_capacity, sizeof *ops);
     if (!ops) {
         fail("out of memory");
     }
@@ -1582,7 +1708,8 @@ void transact(void) {
                     struct operation *moved = add(relative);
                     moved->mode = old_st.st_mode & 0777;
                     snprintf(moved->migrate, sizeof moved->migrate, "%s", f->migrate);
-                    snprintf(moved->stage, sizeof moved->stage, "%s/migrate%d", txn, nops);
+                    moved->stage_kind = STAGE_MIGRATE;
+                    moved->stage_file = (unsigned)nops;
                     struct operation *removed = add(f->migrate);
                     removed->remove = 1;
                     required += 2 * (uint64_t)old_st.st_size;
@@ -1656,7 +1783,9 @@ void transact(void) {
             struct operation *o = add(relative);
             o->mode = f->mode;
             o->directory = f->type;
-            snprintf(o->stage, sizeof o->stage, "%s/pkg%d/f%d", txn, i, k);
+            o->stage_kind = STAGE_PACKAGE;
+            o->stage_package = (unsigned)i;
+            o->stage_file = (unsigned)k;
             if (o->had_old && !o->directory) {
                 path(full, relative);
                 if (lstat(full, &st) || !S_ISREG(st.st_mode)) {
@@ -1723,13 +1852,14 @@ void transact(void) {
     if (kernel_pending) {
         struct operation *marker = add("boot/syngitf.txt");
         marker->mode = 0644;
-        snprintf(marker->stage, sizeof marker->stage, "%s/syngitf.next", txn);
+        marker->stage_kind = STAGE_SYNGITF;
     }
     if (boot_config) {
         struct operation *o = add(boot_config_path);
         o->mode = 0644;
-        snprintf(o->stage, sizeof o->stage, "%s/limine.next", txn);
+        o->stage_kind = STAGE_LIMINE;
     }
+    mark_final_stage_users();
     fprintf(stderr,
             "Plan: %d package changes, %d file operations, %llu download bytes\n",
             changes, nops, (unsigned long long)downloads);
@@ -1786,9 +1916,10 @@ void transact(void) {
     // Содержимое переносимых конфигураций копируется в транзакцию до изменения системы
     for (int i = 0; i < nops; i++) {
         if (ops[i].migrate[0]) {
-            char source[4096];
+            char source[4096], stage_path[4096];
             path(source, ops[i].migrate);
-            copy_file(source, ops[i].stage, 0600, 1);
+            operation_stage(ops + i, stage_path, sizeof stage_path);
+            copy_file_unsynced(source, stage_path, 0600, 1);
         }
     }
 
@@ -1800,9 +1931,7 @@ void transact(void) {
 
         int has = 0;
         for (int k = 0; k < nops; k++) {
-            char prefix[4096];
-            snprintf(prefix, sizeof prefix, "%s/pkg%d/", txn, i);
-            if (!strncmp(ops[k].stage, prefix, strlen(prefix))) {
+            if (ops[k].stage_kind == STAGE_PACKAGE && ops[k].stage_package == (unsigned)i) {
                 has = 1;
             }
         }
@@ -1874,12 +2003,16 @@ void transact(void) {
         if (ops[i].had_old && !ops[i].directory) {
             char full[4096];
             path(full, ops[i].relative);
-            copy_file(full, ops[i].backup, 0600, 1);
+            char backup[4096];
+            operation_backup(i, backup, sizeof backup);
+            copy_file_unsynced(full, backup, 0600, 1);
         }
     }
     snprintf(journalpath, sizeof journalpath, "%s/journal.json", txn);
     journal(journalpath);
     check_snapshot(journalpath, META_LIMIT);
+    // Все payload, резервные копии и журнал должны быть на диске до маркера active
+    sync_transaction_filesystems();
     snprintf(active, sizeof active, "%s/active", txn);
     write_bytes(active, "1", 1, 0600);
     sync_parent(active); // Имитация отказа разрешена только в тесте с отдельным
@@ -1894,23 +2027,29 @@ void transact(void) {
         struct operation *o = ops + i;
         char full[4096];
         path(full, o->relative);
+        char expected[65];
+        int check_boot = !o->remove && !o->directory && !strncmp(o->relative, "boot/", 5);
+        char stage_path[4096];
+        if (!o->remove && !o->directory) {
+            operation_stage(o, stage_path, sizeof stage_path);
+        }
+        if (check_boot) {
+            sha_file(stage_path, expected);
+        }
         if (o->directory) {
             mkdirs(full);
             if (!o->had_old && chmod(full, o->mode)) {
                 fail("directory permissions %s", full);
             }
-            sync_parent(full);
         } else if (o->remove) {
             if (unlink(full) && errno != ENOENT) {
                 fail("remove %s", full);
             }
-            sync_parent(full);
         } else {
-            replace(o->stage, o->relative, o->mode);
+            replace(stage_path, o->relative, o->mode, o->final_stage_user);
         }
-        if (!o->remove && !o->directory && !strncmp(o->relative, "boot/", 5)) {
-            char expected[65], actual[65];
-            sha_file(o->stage, expected);
+        if (check_boot) {
+            char actual[65];
             sha_file(full, actual);
             if (strcmp(expected, actual)) {
                 fail("boot file readback mismatch: %s", o->relative);
@@ -1921,7 +2060,9 @@ void transact(void) {
             _exit(99);
         }
     }
-    replace(next, "var/lib/setup/installed.json", 0600);
+    // Одна синхронизация фиксирует все rename, chmod и unlink перед записью состояния
+    sync_transaction_filesystems();
+    replace(next, "var/lib/setup/installed.json", 0600, 1);
     remove_tree(txn);
     sync_parent(txn);
     transaction_started = 0;

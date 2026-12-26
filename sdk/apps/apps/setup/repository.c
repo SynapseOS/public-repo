@@ -206,7 +206,7 @@ static void http(const char *url, const char *dest, size_t limit) {
             total += r;
             progress_update(&progress, total, 0);
         } else if (r == 0 ||
-                   ((errno != EINTR && errno != EAGAIN) || waitfd(fd, POLLIN, end))) {
+                   ((errno != EINTR && errno != EAGAIN) || waitfd(fd, POLLIN, millis() + 15000))) {
             fail("HTTP body truncated or timed out");
         }
     }

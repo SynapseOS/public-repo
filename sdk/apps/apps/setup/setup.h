@@ -97,6 +97,7 @@ void sync_parent(const char *p);
 void write_bytes(const char *p, const void *data, size_t len, unsigned mode);
 char *read_bytes(const char *p, size_t limit, size_t *len);
 void copy_file(const char *src, const char *dest, unsigned mode, int exclusive);
+void copy_file_unsynced(const char *src, const char *dest, unsigned mode, int exclusive);
 void sha_file(const char *p, char out[65]);
 void sha_bytes(const void *p, size_t n, char out[65]);
 int unhex(const char *s, unsigned char *out, size_t len);

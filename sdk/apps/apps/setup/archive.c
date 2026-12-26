@@ -93,7 +93,7 @@ static const char *archive_payload(int fd, uint64_t offset, const struct file *f
     }
 
     if (target != NULL) {
-        output = open(target, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
+        output = open(target, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, file->mode);
         if (output < 0) {
             error = "cannot create staged payload";
             goto done;
@@ -131,10 +131,6 @@ static const char *archive_payload(int fd, uint64_t offset, const struct file *f
         error = "payload SHA256 mismatch";
         goto done;
     }
-    if (output >= 0 && fsync(output) != 0) {
-        error = "cannot sync staged payload";
-    }
-
 done:
     mbedtls_sha256_free(&context);
     if (output >= 0 && close(output) != 0 && error == NULL) {

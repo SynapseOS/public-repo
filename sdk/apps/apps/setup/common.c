@@ -215,7 +215,8 @@ char *read_bytes(const char *p, size_t limit, size_t *len) {
     }
     return b;
 }
-void copy_file(const char *src, const char *dest, unsigned mode, int exclusive) {
+static void copy_file_impl(const char *src, const char *dest, unsigned mode, int exclusive,
+                           int sync_file) {
     int in = open(src, O_RDONLY | O_NOFOLLOW);
     if (in < 0) {
         fail("open %s", src);
@@ -243,13 +244,21 @@ void copy_file(const char *src, const char *dest, unsigned mode, int exclusive) 
             pos += m;
         }
     }
-    if (n < 0 || fchmod(out, mode) || fsync(out)) {
+    if (n < 0 || fchmod(out, mode) || (sync_file && fsync(out))) {
         fail("copy/sync %s: %s", dest, strerror(errno));
     }
     close(in);
     if (close(out)) {
         fail("close %s", dest);
     }
+}
+
+void copy_file(const char *src, const char *dest, unsigned mode, int exclusive) {
+    copy_file_impl(src, dest, mode, exclusive, 1);
+}
+
+void copy_file_unsynced(const char *src, const char *dest, unsigned mode, int exclusive) {
+    copy_file_impl(src, dest, mode, exclusive, 0);
 }
 static void hex(const unsigned char *p, size_t n, char *s) {
     static const char h[] = "0123456789abcdef";
