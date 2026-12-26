@@ -24,6 +24,9 @@
 #ifndef COMPAT_JAR
 #define COMPAT_JAR "/usr/share/java/synapse-compat.jar"
 #endif
+#ifndef JAVA_TOOL
+#define JAVA_TOOL JAVA_HOME "/bin/java"
+#endif
 #define TARGET_PREFIX "META-INF/synapse/targets/"
 #define MAX_ZIP_DIRECTORY (16u * 1024u * 1024u)
 
@@ -169,6 +172,22 @@ static int needs_compat(const char *jar) {
 	return matched;
 }
 
+#ifdef JAVA_INJECT_IPV4
+// Проверить явный выбор семейства сокетов, пользовательский параметр имеет приоритет
+static int prefer_ipv4_configured(int argc, char **argv) {
+	const char *prefix = "-Djava.net.preferIPv4Stack=";
+	size_t length = strlen(prefix);
+
+	for (int i = 1; i < argc; i++) {
+		if (strncmp(argv[i], prefix, length) == 0) {
+			return 1;
+		}
+	}
+
+	return 0;
+}
+#endif
+
 // Найти настоящий аргумент -jar, не принимая параметры пользовательского main за параметры JVM
 static const char *jar_argument(int argc, char **argv) {
 	static const char *with_value[] = { "-cp",
@@ -228,7 +247,7 @@ int main(int argc, char **argv) {
 
 	free(path);
 
-	char **args = calloc((size_t)argc + 2, sizeof(*args));
+	char **args = calloc((size_t)argc + 3, sizeof(*args));
 
 	if (args == NULL) {
 		perror("calloc");
@@ -238,7 +257,13 @@ int main(int argc, char **argv) {
 	const char *jar = jar_argument(argc, argv);
 	char *agent = NULL;
 	size_t n = 0;
-	args[n++] = JAVA_HOME "/bin/java";
+	args[n++] = JAVA_TOOL;
+
+#ifdef JAVA_INJECT_IPV4
+	if (!prefer_ipv4_configured(argc, argv)) {
+		args[n++] = "-Djava.net.preferIPv4Stack=true";
+	}
+#endif
 
 	if (jar != NULL && needs_compat(jar)) {
 		length = strlen("-javaagent:" COMPAT_JAR "=") + strlen(jar) + 1;
@@ -259,7 +284,7 @@ int main(int argc, char **argv) {
 	}
 
 	execv(args[0], args);
-	perror("java");
+	perror(JAVA_TOOL);
 	free(agent);
 	free(args);
 	return 1;

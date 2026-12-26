@@ -1,6 +1,6 @@
 {
   "name": "openjdk",
-  "version": "21.0.13-r2",
+  "version": "21.0.13-r3",
   "upstream_version": "21.0.13.1",
   "assets": [
     {
@@ -8,6 +8,12 @@
       "version": "21.0.13.1_p2-r0",
       "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/openjdk21-jre-headless-21.0.13.1_p2-r0.apk",
       "sha256": "c44f8db3e1b1b094a2b7522a91f0df4408cd5ba1a987defd7f417dc9ec48181e"
+    },
+    {
+      "name": "openjdk21-jdk",
+      "version": "21.0.13.1_p2-r0",
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/openjdk21-jdk-21.0.13.1_p2-r0.apk",
+      "sha256": "8571030cf3a0bb13701fe381f767c62482e39f3a86152ccae11bc658db0416b7"
     },
     {
       "name": "libstdc++",

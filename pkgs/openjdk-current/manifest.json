@@ -7,7 +7,7 @@
   "arch": "x86_64",
   "abi": "synapse-x86_64-v1",
   "depends": [
-    "openjdk = 21.0.13-r2"
+    "openjdk = 21.0.13-r3"
   ],
   "conflicts": [],
   "files": [
