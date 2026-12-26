@@ -1,10 +1,8 @@
 # OpenJDK 25
 
-Сетевой стек SynapseOS пока не реализует IPv4-mapped dual-stack внутри IPv6 TCP/UDP сокетов.
-Поэтому `/usr/lib/jvm/java-25-openjdk/bin/java` по умолчанию добавляет
-`-Djava.net.preferIPv4Stack=true`. Явно переданное пользователем свойство
-`java.net.preferIPv4Stack` сохраняет приоритет, но значение `false` требует
-полного dual-stack и пока не поддерживается.
+Если ядро предоставляет IPv6 dual-stack для TCP и UDP, Java использует стандартные
+настройки сети JVM. На других ядрах запуск добавляет `-Djava.net.preferIPv4Stack=true`
+для совместимости. Явное свойство `java.net.preferIPv4Stack` всегда имеет приоритет.
 
 Пакет `openjdk25` содержит JDK Amazon Corretto 25.0.5.1+2 LTS для x86_64 и musl.
 После установки командой `setup install openjdk25` доступны `java25`, `javac25`, `jar25` и `jlink25`.

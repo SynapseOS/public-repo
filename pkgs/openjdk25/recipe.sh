@@ -62,8 +62,7 @@ java "$ROOT/build/TrustStore.java" "$SDK/apps/apps/common/tls/ca-certificates.cr
     mv image/lib/modules "$jdk/lib/modules"
 )
 
-# JDK ожидает dual-stack Linux, а сетевой стек SynapseOS пока не принимает mapped IPv4 в IPv6 сокете
-# Сохраняем выбор пользователя: явный -Djava.net.preferIPv4Stack не переопределяется
+# Запуск проверяет dual-stack TCP и UDP и сохраняет явный выбор пользователя
 mv "$jdk/bin/java" "$jdk/bin/java.real"
 "$CC" -O2 -Wall -Wextra -Werror "-DJAVA_REAL=\"/$java_home/bin/java.real\"" \
     "$port/launch.c" -o "$jdk/bin/java"

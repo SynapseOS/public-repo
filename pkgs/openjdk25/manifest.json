@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "openjdk25",
-  "version": "25.0.5-r2",
+  "version": "25.0.5-r3",
   "description": "OpenJDK 25 LTS development kit with X11 graphics (Amazon Corretto) for x86_64 musl",
   "kind": "application",
   "arch": "x86_64",

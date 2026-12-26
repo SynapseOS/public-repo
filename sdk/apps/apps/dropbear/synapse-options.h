@@ -6,6 +6,8 @@
 #define DROPBEAR_SVR_X11FWD 0
 #define DROPBEAR_CLI_X11FWD 0
 #define DROPBEAR_SVR_LOCALSTREAMFWD 0
+/* Cloud does not need server-side Unix socket forwarding. */
+#define DROPBEAR_SVR_REMOTESTREAMFWD 0
 #define DROPBEAR_CLI_LOCALSTREAMFWD 0
 #define DROPBEAR_USE_PRNGD 0
 
