@@ -28,7 +28,7 @@
 #define SYS_SYN_WIFI_CONTROL 105023UL
 // Один снимок имён и счётчиков. Нулевая вместимость запрашивает число записей.
 #define SYS_SYN_NETDEV_LIST 105024UL
-#define SYN_NETDEV_LIST_MAX 12u
+#define SYN_NETDEV_LIST_MAX 13u
 #define SYN_NET_WIFI (1U << 8)
 #define SYN_NET_WIFI_USB (1U << 9)
 
