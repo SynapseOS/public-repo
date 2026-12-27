@@ -286,6 +286,7 @@ int main(void) {
 #include <sys/wait.h>
 #include <errno.h>
 #include <setjmp.h>
+#include <stddef.h>
 #include <glob.h>
 #include <limits.h>
 #include <sys/stat.h>
@@ -357,9 +358,18 @@ static int         gettoken(char **ps, char *es, char **q, char **eq);
 static int         peek(char **ps, char *es, const char *toks);
 
 static int shell_fd = STDIN_FILENO;
+static int shell_interactive;
 static jmp_buf builtin_syntax;
 static int builtin_parsing;
-static int builtin_cd(char *line);
+static pid_t shell_pid;
+static int shell_status;
+
+struct syntax_block {
+    struct syntax_block *next;
+    max_align_t data[];
+};
+
+static struct syntax_block *syntax_blocks;
 static void unquote(char *word, char *end);
 static int exec_builtin(struct execcmd *cmd);
 static void expand_exec(struct execcmd *cmd);
@@ -378,29 +388,56 @@ static int wait_command(pid_t child) {
     return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
 }
 
-// Выполнить левую часть условного списка и получить её статус без потери изменений cd
+// Выполнить список в оболочке и передать терминал внешней команде
 static int run_wait(struct cmd *cmd) {
-    if (cmd->type == AND || cmd->type == OR) {
+    if (cmd->type == LIST || cmd->type == AND || cmd->type == OR) {
         struct listcmd *list = (struct listcmd *)cmd;
-        int status = run_wait(list->left);
-        if ((cmd->type == AND && status == 0) || (cmd->type == OR && status != 0)) {
+        shell_status = run_wait(list->left);
+        if (cmd->type == LIST || (cmd->type == AND && shell_status == 0) ||
+            (cmd->type == OR && shell_status != 0)) {
             return run_wait(list->right);
         }
-        return status;
-    }
-    if (cmd->type == EXEC) {
-        expand_exec((struct execcmd *)cmd);
-        int status = exec_builtin((struct execcmd *)cmd);
-        if (status >= 0) {
-            return status;
-        }
+        return shell_status;
     }
 
+    struct execcmd expanded;
+    if (cmd->type == EXEC) {
+        expanded = *(struct execcmd *)cmd;
+        expand_exec(&expanded);
+        int status = exec_builtin(&expanded);
+        if (status >= 0) {
+            for (size_t i = 0; expanded.argv[i] != NULL; ++i) {
+                free(expanded.argv[i]);
+            }
+            return status;
+        }
+        cmd = (struct cmd *)&expanded;
+    }
+
+    int foreground = shell_interactive && getpid() == shell_pid;
     pid_t child = fork1();
     if (child == 0) {
+        if (foreground) {
+            setpgid(0, 0);
+            tcsetpgrp(shell_fd, getpgrp());
+            signal(SIGINT, SIG_DFL);
+        }
         runcmd(cmd);
     }
-    return wait_command(child);
+    if (foreground) {
+        setpgid(child, child);
+        tcsetpgrp(shell_fd, child);
+    }
+    int status = wait_command(child);
+    if (foreground) {
+        tcsetpgrp(shell_fd, getpgrp());
+    }
+    if (cmd == (struct cmd *)&expanded) {
+        for (size_t i = 0; expanded.argv[i] != NULL; ++i) {
+            free(expanded.argv[i]);
+        }
+    }
+    return status;
 }
 
 // Запустить разобранное дерево команд в текущем дочернем процессе
@@ -478,7 +515,7 @@ static _Noreturn void runcmd(struct cmd *cmd) {
 
         case LIST: {
             struct listcmd *list = (struct listcmd *)cmd;
-            run_wait(list->left);
+            shell_status = run_wait(list->left);
             cmd = list->right;
             break;
         }
@@ -541,7 +578,6 @@ static _Noreturn void runcmd(struct cmd *cmd) {
 static char history[HISTORY_MAX][HISTORY_LINE];
 static size_t history_count;
 static char history_path[4096];
-static int shell_interactive;
 
 static void history_add(const char *line) {
     if (!*line || (history_count && !strcmp(history[history_count-1], line))) return;
@@ -876,6 +912,18 @@ static void exec_posix_shell(char **argv) {
     execv("/bin/bash", argv);
 }
 
+// Разобрать одну строку и сохранить оболочку после ошибки синтаксиса
+static int execute_line(char *line) {
+    if (setjmp(builtin_syntax) != 0) {
+        builtin_parsing = 0;
+        return 2;
+    }
+    builtin_parsing = 1;
+    struct cmd *cmd = parsecmd(line);
+    builtin_parsing = 0;
+    return run_wait(cmd);
+}
+
 int main(int argc, char **argv) {
     int login = argv[0] && argv[0][0] == '-';
     int arg = 1;
@@ -937,6 +985,7 @@ int main(int argc, char **argv) {
 
     int interactive = isatty(shell_fd);
     shell_interactive = interactive;
+    shell_pid = getpid();
     if (interactive) history_load();
     if (interactive) {
         setpgid(0, 0);
@@ -951,30 +1000,15 @@ int main(int argc, char **argv) {
             for (size_t i=0; i<history_count; i++) printf("%zu  %s\n", i+1, history[i]);
             continue;
         }
-        if (builtin_cd(buf)) continue;
-
-        if (strcmp(buf, "exit") == 0)
-            break;
-
-        pid_t child = fork1();
-        if (child == 0) {
-            if (interactive) {
-                setpgid(0, 0);
-                tcsetpgrp(shell_fd, getpgrp());
-                signal(SIGINT, SIG_DFL);
-            }
-            struct cmd *parsed = parsecmd(buf);
-            runcmd(parsed);
+        shell_status = execute_line(buf);
+        while (syntax_blocks != NULL) {
+            struct syntax_block *block = syntax_blocks;
+            syntax_blocks = block->next;
+            free(block);
         }
-        if (interactive) {
-            setpgid(child, child);
-            tcsetpgrp(shell_fd, child);
-        }
-        while (waitpid(child, NULL, 0) < 0 && errno == EINTR) { }
-        if (interactive) tcsetpgrp(shell_fd, getpgrp());
     }
 
-    return 0;
+    return shell_status;
 }
 
 static void panic(const char *msg) {
@@ -990,16 +1024,32 @@ static int fork1(void) {
     return (int)pid;
 }
 
+// Выделить память дерева команд до конца текущей строки
+static void *syntax_alloc(size_t size) {
+    struct syntax_block *block = calloc(1, sizeof(*block) + size);
+    if (block == NULL) {
+        panic("out of memory");
+    }
+    block->next = syntax_blocks;
+    syntax_blocks = block;
+    return block->data;
+}
+
+// Скопировать слово дерева команд вместе с завершающим нулём
+static char *syntax_word(const char *word, size_t length) {
+    char *result = syntax_alloc(length + 1);
+    memcpy(result, word, length);
+    return result;
+}
+
 static struct cmd *execcmd(void) {
-    struct execcmd *cmd = calloc(1, sizeof(*cmd));
-    if (cmd == NULL) panic("out of memory");
+    struct execcmd *cmd = syntax_alloc(sizeof(*cmd));
     cmd->type = EXEC;
     return (struct cmd *)cmd;
 }
 
 static struct cmd *redircmd(struct cmd *sub, char *file, char *efile, int mode, int fd, int duplicate) {
-    struct redircmd *cmd = calloc(1, sizeof(*cmd));
-    if (cmd == NULL) panic("out of memory");
+    struct redircmd *cmd = syntax_alloc(sizeof(*cmd));
     cmd->type = REDIR;
     cmd->cmd  = sub;
     cmd->file = file;
@@ -1011,8 +1061,7 @@ static struct cmd *redircmd(struct cmd *sub, char *file, char *efile, int mode, 
 }
 
 static struct cmd *pipecmd(struct cmd *left, struct cmd *right) {
-    struct pipecmd *cmd = calloc(1, sizeof(*cmd));
-    if (cmd == NULL) panic("out of memory");
+    struct pipecmd *cmd = syntax_alloc(sizeof(*cmd));
     cmd->type  = PIPE;
     cmd->left  = left;
     cmd->right = right;
@@ -1020,8 +1069,7 @@ static struct cmd *pipecmd(struct cmd *left, struct cmd *right) {
 }
 
 static struct cmd *listcmd(struct cmd *left, struct cmd *right) {
-    struct listcmd *cmd = calloc(1, sizeof(*cmd));
-    if (cmd == NULL) panic("out of memory");
+    struct listcmd *cmd = syntax_alloc(sizeof(*cmd));
     cmd->type  = LIST;
     cmd->left  = left;
     cmd->right = right;
@@ -1029,8 +1077,7 @@ static struct cmd *listcmd(struct cmd *left, struct cmd *right) {
 }
 
 static struct cmd *backcmd(struct cmd *sub) {
-    struct backcmd *cmd = calloc(1, sizeof(*cmd));
-    if (cmd == NULL) panic("out of memory");
+    struct backcmd *cmd = syntax_alloc(sizeof(*cmd));
     cmd->type = BACK;
     cmd->cmd  = sub;
     return (struct cmd *)cmd;
@@ -1379,36 +1426,44 @@ static void expand_exec(struct execcmd *cmd) {
     cmd->expanded = 1;
 }
 
+// Выполнить команду, которая меняет состояние текущей оболочки
 static int exec_builtin(struct execcmd *cmd) {
-    if (!cmd->argv[0] || strcmp(cmd->argv[0], "cd")) return -1;
-    if (cmd->argv[1] && cmd->argv[2]) { fprintf(stderr, "sh: cd: too many arguments\n"); return 1; }
-    const char *dir = cmd->argv[1] ? cmd->argv[1] : getenv("HOME");
-    if (!dir) dir = "/";
-    if (chdir(dir) < 0) { fprintf(stderr, "cannot cd to %s: %s\n", dir, strerror(errno)); return 1; }
-    return 0;
-}
-
-/* cd runs in the parent, but uses the same token/quote rules as exec argv.
- * A malformed builtin must report a syntax error without killing the shell. */
-static int builtin_cd(char *line) {
-    char *start = line + strspn(line, WHITESPACE);
-    if (strncmp(start, "cd", 2) || (start[2] && !strchr(WHITESPACE, start[2]))) return 0;
-    builtin_parsing = 1;
-    if (setjmp(builtin_syntax)) { builtin_parsing = 0; return 1; }
-    char *end = line + strlen(line), *cursor = start + 2, *word = NULL, *word_end = NULL;
-    int token = gettoken(&cursor, end, &word, &word_end);
-    if (token && token != 'a') panic("syntax: invalid cd argument");
-    if (gettoken(&cursor, end, NULL, NULL)) panic("cd: too many arguments");
-    char *expanded = NULL;
-    if (token) {
-        expand_word(word, word_end, &expanded, 1);
+    if (cmd->argv[0] == NULL) {
+        return 0;
     }
-    const char *dir = token ? expanded : getenv("HOME");
-    if (!dir) dir = "/";
-    if (chdir(dir) < 0) fprintf(stderr, "cannot cd to %s: %s\n", dir, strerror(errno));
-    free(expanded);
-    builtin_parsing = 0;
-    return 1;
+    if (strcmp(cmd->argv[0], "exit") == 0) {
+        if (cmd->argv[1] == NULL) {
+            exit(shell_status);
+        }
+        char *end;
+        errno = 0;
+        long status = strtol(cmd->argv[1], &end, 10);
+        if (errno == ERANGE || end == cmd->argv[1] || *end != '\0') {
+            fprintf(stderr, "sh: exit: numeric argument required\n");
+            exit(2);
+        }
+        if (cmd->argv[2] != NULL) {
+            fprintf(stderr, "sh: exit: too many arguments\n");
+            return 1;
+        }
+        exit((unsigned char)status);
+    }
+    if (strcmp(cmd->argv[0], "cd") != 0) {
+        return -1;
+    }
+    if (cmd->argv[1] && cmd->argv[2]) {
+        fprintf(stderr, "sh: cd: too many arguments\n");
+        return 1;
+    }
+    const char *dir = cmd->argv[1] ? cmd->argv[1] : getenv("HOME");
+    if (dir == NULL) {
+        dir = "/";
+    }
+    if (chdir(dir) < 0) {
+        fprintf(stderr, "cannot cd to %s: %s\n", dir, strerror(errno));
+        return 1;
+    }
+    return 0;
 }
 
 static struct cmd *nulterminate(struct cmd *cmd) {
@@ -1420,10 +1475,7 @@ static struct cmd *nulterminate(struct cmd *cmd) {
         struct execcmd *ecmd = (struct execcmd *)cmd;
         for (int i = 0; ecmd->argv[i] != NULL; i++) {
             size_t length = (size_t)(ecmd->eargv[i] - ecmd->argv[i]);
-            ecmd->argv[i] = strndup(ecmd->argv[i], length);
-            if (ecmd->argv[i] == NULL) {
-                panic("out of memory");
-            }
+            ecmd->argv[i] = syntax_word(ecmd->argv[i], length);
             ecmd->eargv[i] = ecmd->argv[i] + length;
         }
         break;
@@ -1432,10 +1484,7 @@ static struct cmd *nulterminate(struct cmd *cmd) {
         struct redircmd *rcmd = (struct redircmd *)cmd;
         nulterminate(rcmd->cmd);
         size_t length = (size_t)(rcmd->efile - rcmd->file);
-        rcmd->file = strndup(rcmd->file, length);
-        if (rcmd->file == NULL) {
-            panic("out of memory");
-        }
+        rcmd->file = syntax_word(rcmd->file, length);
         rcmd->efile = rcmd->file + length;
         break;
     }

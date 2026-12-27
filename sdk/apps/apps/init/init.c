@@ -1494,20 +1494,40 @@ static int ssh_service_state(pid_t supervisor, time_t now) {
     return 0;
 }
 
-// Подтвердить ответ SSH, чтобы открытый или ошибочно готовый сокет не считался службой
-static int ssh_direct_ready(pid_t process, int port) {
+// Соединение принадлежит init и действует до следующей плановой проверки
+struct ssh_probe {
+    int fd;
+    size_t received;
+    char banner[8];
+};
+
+// Закрыть пробу при получении результата или смене супервизора
+static void ssh_probe_close(struct ssh_probe *probe) {
+    if (probe->fd >= 0) {
+        close(probe->fd);
+    }
+    probe->fd = -1;
+    probe->received = 0;
+}
+
+// Проверить локальный TCP connect с прежним пределом 100 мс
+static int ssh_connect_probe(pid_t process, int port) {
     if (process <= 0 || port <= 0 || port > 65535) {
-        return 0;
+        return -1;
     }
 
-    int connection = socket(AF_INET, SOCK_STREAM, 0);
+    int connection = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (connection < 0) {
-        return 0;
+        return -1;
+    }
+    if (connection >= FD_SETSIZE) {
+        close(connection);
+        return -1;
     }
     int flags = fcntl(connection, F_GETFL, 0);
     if (flags < 0 || fcntl(connection, F_SETFL, flags | O_NONBLOCK) < 0) {
         close(connection);
-        return 0;
+        return -1;
     }
 
     struct sockaddr_in address = {
@@ -1528,28 +1548,56 @@ static int ssh_direct_ready(pid_t process, int port) {
                 error_size == sizeof(error) && error == 0;
         }
     }
-    if (ready) {
-        char banner[8];
-        size_t received = 0;
-        while (received < sizeof(banner)) {
-            fd_set readable;
-            FD_ZERO(&readable);
-            FD_SET(connection, &readable);
-            struct timeval timeout = {.tv_sec = 0, .tv_usec = 200000};
-            if (select(connection + 1, &readable, NULL, NULL, &timeout) <= 0) {
-                break;
-            }
-
-            ssize_t count = recv(connection, banner + received, sizeof(banner) - received, 0);
-            if (count <= 0) {
-                break;
-            }
-            received += (size_t)count;
-        }
-        ready = received == sizeof(banner) && memcmp(banner, "SSH-2.0-", sizeof(banner)) == 0;
+    if (!ready) {
+        close(connection);
+        return -1;
     }
-    close(connection);
-    return ready;
+    return connection;
+}
+
+// Вернуть -1 для незавершённой пробы, 0 при ошибке, 1 после проверки полного префикса
+static int ssh_probe_read(struct ssh_probe *probe) {
+    while (probe->received < sizeof(probe->banner)) {
+        ssize_t count = recv(probe->fd, probe->banner + probe->received,
+                             sizeof(probe->banner) - probe->received, 0);
+        if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
+            return -1;
+        }
+        if (count <= 0) {
+            ssh_probe_close(probe);
+            return 0;
+        }
+        probe->received += (size_t)count;
+        if (memcmp(probe->banner, "SSH-2.0-", probe->received) != 0) {
+            ssh_probe_close(probe);
+            return 0;
+        }
+    }
+    ssh_probe_close(probe);
+    return 1;
+}
+
+// Дочитывать баннер между проверками без блокировки цикла init
+static void ssh_probe_update(struct ssh_probe *probe, pid_t owner, int port, time_t now,
+                             time_t *next, int *accepting) {
+    if (now >= *next) {
+        if (probe->fd >= 0) {
+            ssh_probe_close(probe);
+            *accepting = 0;
+        }
+        *next = now + 5;
+        probe->fd = ssh_connect_probe(owner, port);
+        if (probe->fd < 0) {
+            *accepting = 0;
+            return;
+        }
+    }
+    if (probe->fd >= 0) {
+        int result = ssh_probe_read(probe);
+        if (result >= 0) {
+            *accepting = result;
+        }
+    }
 }
 
 // Ограничить ожидание команды перезапуска, чтобы init продолжал проверять службы
@@ -2994,6 +3042,7 @@ int main(int argc, char **argv, char **envp) {
     int ssh_direct = access("/bin/service", X_OK) != 0;
     int ssh_force_direct = 0;
     unsigned ssh_manager_failures = 0;
+    struct ssh_probe probe = {.fd = -1};
     int ssh_direct_accepting = 0;
     time_t ssh_direct_probe_at = 0;
     time_t ssh_unhealthy_since = 0;
@@ -3103,6 +3152,11 @@ int main(int argc, char **argv, char **envp) {
             if (!tracked) track_console(consoles, &console_count, "/dev/tty0", shell, shell_argv);
             desktop_ready = 0;
         }
+        if (ssh_exited) {
+            ssh_probe_close(&probe);
+            ssh_direct_accepting = 0;
+            ssh_direct_probe_at = 0;
+        }
         if (cloud_required && ssh_exited && !ssh_direct) {
             if (ssh_manager_failures < 3) {
                 ssh_manager_failures++;
@@ -3138,10 +3192,8 @@ int main(int argc, char **argv, char **envp) {
 
         int ssh_state = 0;
         if (cloud_required && config.ssh_enabled && ssh_ready && ssh_supervisor > 0) {
-            if (recovery_now >= ssh_direct_probe_at) {
-                ssh_direct_accepting = ssh_direct_ready(ssh_supervisor, config.ssh_port);
-                ssh_direct_probe_at = recovery_now + 5;
-            }
+            ssh_probe_update(&probe, ssh_supervisor, config.ssh_port, recovery_now,
+                             &ssh_direct_probe_at, &ssh_direct_accepting);
             ssh_state = ssh_direct ?
                 (ssh_direct_accepting ? 2 : 0) :
                 ssh_service_state(ssh_supervisor, recovery_now);
