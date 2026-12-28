@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "restic",
-  "version": "0.19.1-r1",
+  "version": "0.20.0-r0",
   "description": "Encrypted backups with restic from the upstream static release",
   "kind": "application",
   "arch": "x86_64",

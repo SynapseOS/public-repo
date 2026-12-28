@@ -1,9 +1,9 @@
 {
   "name": "less",
-  "upstream_version": "685",
-  "source": "https://ftp.gnu.org/gnu/less/less-685.tar.gz",
-  "sha256": "2701041e767e697ee420ce0825641cedc8f20b51576abe99d92c1666d332e9dc",
-  "source_directory": "less-685",
+  "upstream_version": "710",
+  "source": "https://www.greenwoodsoftware.com/less/less-710.tar.gz",
+  "sha256": "d1008fb78dcae1323ddab664bcb352a61f022b1b131bd8018548e021d975ec7a",
+  "source_directory": "less-710",
   "patches": [],
   "build_system": "configure",
   "configure_args": [
@@ -26,7 +26,6 @@
   ],
   "binaries": {
     "bin/less": "less",
-    "bin/lesskey": "lesskey",
     "bin/lessecho": "lessecho"
   },
   "license": "GPL-3.0-or-later OR BSD-2-Clause",

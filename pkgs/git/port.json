@@ -1,6 +1,6 @@
 {
   "name": "git",
-  "version": "2.56.1-r0",
+  "version": "2.56.1-r1",
   "source": "https://www.kernel.org/pub/software/scm/git/git-2.56.1.tar.xz",
   "sha256": "f0b0bf89264b9bd2e1c640363e7529643989da76281600473c50745cd34a607f",
   "source_directory": "git-2.56.1",

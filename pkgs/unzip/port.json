@@ -38,7 +38,9 @@
     "patches/fix-zipgrep.patch",
     "patches/can-2026-2034440.patch",
     "patches/can-2026-2034443.patch",
-    "patches/can-2026-2034442.patch"
+    "patches/can-2026-2034442.patch",
+    "patches/print-newline-on-interrupt.patch",
+    "patches/harden-parsing-of-up-extra-field.patch"
   ],
   "build_system": "make",
   "cflags": [
@@ -67,7 +69,7 @@
   ],
   "additional_files": {},
   "patch_source": {
-    "url": "https://deb.debian.org/debian/pool/main/u/unzip/unzip_6.0-31.debian.tar.xz",
-    "sha256": "d7dc23f5254c6711dc05f467e70236cfd50a7931001c6152904474b19f295c38"
+    "url": "https://deb.debian.org/debian/pool/main/u/unzip/unzip_6.0-32.debian.tar.xz",
+    "sha256": "b84bd393d0ff68740a013b9f82d4538cefaa6f293ae2741c143d0feff2a136f4"
   }
 }

@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "htop",
-  "version": "3.5.3-r3",
+  "version": "3.5.3-r4",
   "description": "Interactive process viewer",
   "kind": "application",
   "arch": "x86_64",
