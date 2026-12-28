@@ -1630,6 +1630,18 @@ static void plan_session_menu(void) {
     boot_config_len = length;
 }
 
+// Cloud 0.1.961 поставлял этот файл вне базы setup. Любое отличие
+// оставляет локальную копию на месте и использует обычный .setup-new.
+static int cloud961_stock_ca(const struct package *p, const char *relative,
+                             const struct stat *st, const char *hash) {
+    return p->repo >= 0 && p->repo < nrepo && repos[p->repo].official &&
+           !strcmp(p->name, "ca-certificates") &&
+           !strcmp(relative, "etc/ssl/certs/ca-certificates.crt") &&
+           S_ISREG(st->st_mode) && (st->st_mode & 07777) == 0664 &&
+           st->st_uid == 0 && st->st_gid == 0 && st->st_nlink == 1 &&
+           !strcmp(hash, "a41b5d356aea97a529fe27e0f7316d2f9d946d75927476cf9cf1b90637d00505");
+}
+
 void transact(void) {
     path(txn, "var/lib/setup/txn");
     ops_capacity = 1024;
@@ -1740,7 +1752,8 @@ void transact(void) {
                 struct file *oldfile = file_previous ? find_file(file_previous, f->path) : NULL;
                 char h[65];
                 sha_file(full, h);
-                if (!oldfile || strcmp(h, oldfile->hash)) {
+                if ((!oldfile || strcmp(h, oldfile->hash)) &&
+                    !(owner < 0 && !file_previous && cloud961_stock_ca(p, relative, &st, h))) {
                     if (!strcmp(f->hash, h)) {
                         continue;
                     }
