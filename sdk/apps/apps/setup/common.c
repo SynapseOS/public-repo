@@ -219,7 +219,7 @@ static void copy_file_impl(const char *src, const char *dest, unsigned mode, int
                            int sync_file) {
     int in = open(src, O_RDONLY | O_NOFOLLOW);
     if (in < 0) {
-        fail("open %s", src);
+        fail("open %s: %s", src, strerror(errno));
     }
 
     int out = open(
