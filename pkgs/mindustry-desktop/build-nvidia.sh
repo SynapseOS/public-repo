@@ -64,7 +64,15 @@ build_jni() {
 glew=$work/glew/glew-2.2.0
 flags=(-DGLEW_EGL -DGLEW_STATIC -DGLEW_NO_GLU -I"$work/sdl-jni" -I"$glew/include"
        -I"$out/sdl/include/SDL2" -I"$out/sdl/include-config-release/SDL2")
-sources=("$glew/src/glew.c" "$work/sdl-jni/"*.cpp)
+# Отдельная копия JNI только для сборки EGL NVIDIA.
+glsrc="$work/sdl-jni/arc_backend_sdl_jni_SDLGL.cpp"
+test "$(grep -Fc 'return glCheckFramebufferStatus(target);' "$glsrc")" -eq 1
+test "$(grep -Fc '#include "GL/glew.h"' "$glsrc")" -eq 1
+sed -e '/#include "GL\/glew.h"/a #include "nvidia-fbo.h"' \
+    -e 's/return glCheckFramebufferStatus(target);/return synapse_check_framebuffer(target);/' \
+    "$glsrc" >"$out/arc_backend_sdl_jni_SDLGL.cpp"
+flags+=(-I"$port")
+sources=("$glew/src/glew.c" "$work/sdl-jni/arc_backend_sdl_jni_SDL.cpp" "$out/arc_backend_sdl_jni_SDLGL.cpp")
 build_jni libsdl-arc64.so "$dest/libSDL2-2.0.so.0" -lGL -lEGL
 
 soloud=$work/soloud-eb83070e62e9edd3acc46cebbe345803c842620b
