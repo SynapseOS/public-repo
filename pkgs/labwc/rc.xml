@@ -16,7 +16,7 @@
         <policy>center</policy>
     </placement>
     <theme>
-        <name>synapse-classic</name>
+        <name>SynapseOS-Dark</name>
         <titlebar>
             <layout>menu:iconify,max,close</layout>
             <showTitle>yes</showTitle>

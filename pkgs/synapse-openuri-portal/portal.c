@@ -53,7 +53,10 @@ static guint read_color_scheme(void) {
         return 1;
     }
 
-    guint scheme = strstr(config, "<name>Arc-Clone</name>") != NULL ? 2 : 1;
+    const gboolean light = strstr(config, "<name>Arc-Clone</name>") != NULL ||
+                           strstr(config, "<name>Synapse-Light</name>") != NULL ||
+                           strstr(config, "<name>synapse-classic</name>") != NULL;
+    guint scheme = light ? 2 : 1;
     g_free(config);
     g_free(user_path);
     return scheme;
