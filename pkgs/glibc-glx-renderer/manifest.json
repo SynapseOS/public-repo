@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "name": "glibc-glx-renderer",
+  "version": "0.1.0-r1",
+  "description": "GLX single-context renderer query for SynapseOS labwc",
+  "kind": "tool",
+  "arch": "x86_64",
+  "abi": "synapse-x86_64-v1",
+  "depends": [
+    "glibc",
+    "glibc-graphics >= 25.0.7-r5"
+  ],
+  "conflicts": [],
+  "files": []
+}

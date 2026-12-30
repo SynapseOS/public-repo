@@ -82,7 +82,7 @@ static bool capture_glx(int fd, char *out, size_t capacity) {
 }
 
 // Проверить GLX в отдельном процессе с ограничением времени
-static bool probe_glx(struct render_status *result) {
+static bool probe_glx(struct render_status *result, const char *tool) {
     int channel[2];
     if (pipe(channel) != 0) {
         perror("GLX pipe");
@@ -97,7 +97,7 @@ static bool probe_glx(struct render_status *result) {
         close(channel[1]);
         setenv("LIBGL_DEBUG", "verbose", 1);
         signal(SIGALRM, SIG_DFL);
-        // Панель обновляется каждые 30 с. Долгий запуск игр имеет отдельный бюджет.
+        // Ограничение относится только к дочерней проверке. Долгий запуск игр имеет отдельный бюджет.
         sigset_t unblock;
         sigemptyset(&unblock);
         sigaddset(&unblock, SIGALRM);
@@ -105,7 +105,7 @@ static bool probe_glx(struct render_status *result) {
             _exit(126);
         }
         alarm(3);
-        execl("/bin/glibc-graphics", "glibc-graphics", "/bin/glibc-glxinfo", "-B", (char *)NULL);
+        execl("/bin/glibc-graphics", "glibc-graphics", tool, "-B", (char *)NULL);
         _exit(127);
     }
     close(channel[1]);
@@ -130,9 +130,12 @@ static bool probe_glx(struct render_status *result) {
             }
         }
 
-        fprintf(stderr, "GLX failed read=%d wait=%d exit=%d signal=%d\n",
+        struct timespec ended = {0};
+        clock_gettime(CLOCK_MONOTONIC, &ended);
+        fprintf(stderr, "GLX failed read=%d wait=%d exit=%d signal=%d pid=%ld end_ms=%lld bytes=%zu\n",
             read_ok, finished == pid, WIFEXITED(status) ? WEXITSTATUS(status) : -1,
-            WIFSIGNALED(status) ? WTERMSIG(status) : 0);
+            WIFSIGNALED(status) ? WTERMSIG(status) : 0, (long)pid,
+            (long long)ended.tv_sec * 1000 + ended.tv_nsec / 1000000, strlen(data));
         if (read_ok) {
             fprintf(stderr, "GLX output: %.512s\n", data);
         }
@@ -148,14 +151,16 @@ static bool probe_glx(struct render_status *result) {
 int main(void) {
     struct render_status result = {.mode = RENDER_UNAVAILABLE};
     const char *display = getenv("DISPLAY");
+    const char *tool = "/usr/libexec/labwc/glx-renderer";
+    if (access(tool, X_OK) != 0 && errno == ENOENT) tool = "/bin/glibc-glxinfo";
     struct timespec start = {0}, end = {0};
     clock_gettime(CLOCK_MONOTONIC, &start);
 
-    if (!display || !*display || access("/bin/glibc-graphics", X_OK) || access("/bin/glibc-glxinfo", X_OK)) {
+    if (!display || !*display || access("/bin/glibc-graphics", X_OK) || access(tool, X_OK)) {
         fprintf(stderr, "GLX missing DISPLAY or executable\n");
     } else {
         for (int attempt = 1; attempt <= 2; attempt++) {
-            bool ok = probe_glx(&result);
+            bool ok = probe_glx(&result, tool);
             clock_gettime(CLOCK_MONOTONIC, &end);
             long ms = (end.tv_sec - start.tv_sec) * 1000 + (end.tv_nsec - start.tv_nsec) / 1000000;
             fprintf(stderr, "GLX attempt=%d elapsed_ms=%ld mode=%d driver=%s renderer=%s\n",

@@ -40,6 +40,7 @@
 #include "foreign-toplevel.h"
 #include "layer-shell.h"
 #include "render-icon.h"
+#include "probe-policy.h"
 extern char **environ;
 
 struct panel_window {
@@ -1674,13 +1675,15 @@ static bool panel_toggle_menu(void) {
     return sent;
 }
 
-static void panel_launch(const char *path, const char *argument) {
+static pid_t panel_launch(const char *path, const char *argument) {
     char *const args[] = {(char *)path, (char *)argument, NULL};
     pid_t child;
     int error = posix_spawn(&child, path, NULL, NULL, args, environ);
     if (error != 0) {
         fprintf(stderr, "synapse-panel: %s: %s\n", path, strerror(error));
+        return 0;
     }
+    return child;
 }
 
 // Открыть или закрыть клавиатуру текущего сеанса
@@ -2374,6 +2377,7 @@ int main(void) {
         return 1;
     }
 
+    struct probe_policy probe = {0};
     time_t last_inspection = (time_t)-1;
     while (wl_display_dispatch_pending(panel.display) >= 0) {
         if (panel.dirty && panel.frame == NULL) {
@@ -2395,6 +2399,9 @@ int main(void) {
 
         pid_t finished;
         while ((finished = waitpid(-1, NULL, WNOHANG)) > 0) {
+            if (finished == probe.pid) {
+                probe.pid = 0;
+            }
             if (finished == panel.keyboard_pid) {
                 panel.keyboard_pid = 0;
             }
@@ -2416,11 +2423,13 @@ int main(void) {
             continue;
         }
         last_inspection = now;
+        enum render_mode previous_renderer = panel.desktop_render.mode;
         refresh_render_status();
-        static time_t last_render_probe;
-        if (!last_render_probe || now < last_render_probe || now - last_render_probe >= 30) {
-            panel_launch("/usr/libexec/labwc/render-probe", NULL);
-            last_render_probe = now;
+        struct timespec stamp;
+        if (clock_gettime(CLOCK_MONOTONIC, &stamp) == 0 &&
+            probe_due(&probe, stamp.tv_sec, pointer_over_render(),
+                previous_renderer != panel.desktop_render.mode)) {
+            probe.pid = panel_launch("/usr/libexec/labwc/render-probe", NULL);
         }
         bool link = network_has_link();
 
