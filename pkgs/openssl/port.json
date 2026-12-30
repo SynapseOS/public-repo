@@ -1,6 +1,6 @@
 {
   "name": "openssl",
-  "version": "3.5.10-r2",
+  "version": "3.5.10-r3",
   "description": "OpenSSL LTS static TLS libraries and CLI; single-thread build",
   "source": "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz",
   "sha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03",
@@ -32,5 +32,11 @@
     "usr/include/openssl": "include/openssl",
     "usr/share/licenses/openssl/LICENSE.txt": "LICENSE.txt"
   },
-  "patches": []
+  "patches": [
+    "patches/7b8b76968ed09e0d9b9e4a920f269c4b639953f9.patch",
+    "patches/dtls-3.5.10.patch",
+    "patches/9174ab1d126ac2b10b38c9ca825fa7330f4250f1.patch",
+    "patches/f89bf3e87a0927178b054f1de40df9b84c83b2f2.patch",
+    "patches/1de0360563458bbcef1f0411bef00824f04601e1.patch"
+  ]
 }
