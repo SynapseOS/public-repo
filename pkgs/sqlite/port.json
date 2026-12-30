@@ -5,7 +5,9 @@
   "sha256": "134ec0802dda5795816e25d25872d20b312cb3973438c49b30bc40b7705ea9ed",
   "source_directory": "sqlite-autoconf-3540000",
   "patches": [
-    "0001-synapse-dotfile-locking.patch"
+    "0001-synapse-dotfile-locking.patch",
+    "0002-fts5-775866a.patch",
+    "0003-fts5-106755d.patch"
   ],
   "build_system": "recipe",
   "license": "Public Domain",
@@ -13,5 +15,5 @@
     "kernel >= 0.1.554-r1",
     "setup >= 0.1.512-r4"
   ],
-  "revision": 2
+  "revision": 6
 }

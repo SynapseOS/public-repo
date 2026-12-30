@@ -1,0 +1,64 @@
+--- a/sqlite3.c
++++ b/sqlite3.c
+@@ -243697,6 +243697,8 @@
+   int bLock;                      /* True when table is preparing statement */
+ 
+ 
++  int bInFlush;                   /* True while writing pending data to disk */
++
+   /* Values loaded from the %_config table */
+   int iVersion;                   /* fts5 file format 'version' */
+   int iCookie;                    /* Incremented when %_config is modified */
+@@ -258028,6 +258030,8 @@
+ ** Flush any data stored in the in-memory hash tables to the database.
+ */
+ static void fts5IndexFlush(Fts5Index *p){
++  if( p->pConfig->bInFlush ) return;
++
+   /* Unless it is empty, flush the hash table to disk */
+   if( p->flushRc ){
+     p->rc = p->flushRc;
+@@ -258035,7 +258039,9 @@
+   }
+   if( p->nPendingData || p->nContentlessDelete ){
+     assert( p->pHash );
++    p->pConfig->bInFlush = 1;
+     fts5FlushOneHash(p);
++    p->pConfig->bInFlush = 0;
+     if( p->rc==SQLITE_OK ){
+       sqlite3Fts5HashClear(p->pHash);
+       p->nPendingData = 0;
+@@ -259032,6 +259038,7 @@
+ */
+ static int sqlite3Fts5IndexSync(Fts5Index *p){
+   assert( p->rc==SQLITE_OK );
++  assert( p->pConfig->bInFlush==0 );
+   fts5IndexFlush(p);
+   fts5IndexCloseReader(p);
+   return fts5IndexReturn(p);
+@@ -267189,10 +267196,15 @@
+ ** Flush any data currently held in-memory to disk.
+ */
+ static int sqlite3Fts5StorageSync(Fts5Storage *p){
++  Fts5Config *pConfig = p->pConfig;
+   int rc = SQLITE_OK;
+-  i64 iLastRowid = sqlite3_last_insert_rowid(p->pConfig->db);
++  i64 iLastRowid = sqlite3_last_insert_rowid(pConfig->db);
++
++  if( pConfig->bInFlush ) return SQLITE_OK;
+   if( p->bTotalsValid ){
++    pConfig->bInFlush = 1;
+     rc = fts5StorageSaveTotals(p);
++    pConfig->bInFlush = 0;
+     if( rc==SQLITE_OK ){
+       p->bTotalsValid = 0;
+     }
+@@ -267200,7 +267212,7 @@
+   if( rc==SQLITE_OK ){
+     rc = sqlite3Fts5IndexSync(p->pIndex);
+   }
+-  sqlite3_set_last_insert_rowid(p->pConfig->db, iLastRowid);
++  sqlite3_set_last_insert_rowid(pConfig->db, iLastRowid);
+   return rc;
+ }
+ 

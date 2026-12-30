@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "sqlite",
-  "version": "3.54.0-r5",
+  "version": "3.54.0-r6",
   "description": "SQLite CLI, static library and headers; atomic dotfile locking",
   "kind": "application",
   "arch": "x86_64",
