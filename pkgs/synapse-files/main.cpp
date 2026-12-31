@@ -52,6 +52,7 @@
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QStorageInfo>
+#include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QTextEdit>
 #include <QTimer>
@@ -352,12 +353,22 @@ public:
 		filesStartupMark("places");
 		filesStartupMark("mounts-begin");
 		for (const QStorageInfo &volume : QStorageInfo::mountedVolumes()) {
+			if (volume.fileSystemType() == "virtiofs" &&
+			    volume.rootPath().startsWith(QStringLiteral("/var/run/virtiofs-"))) {
+				continue;
+			}
 			if (volume.isReady() && volume.rootPath() != QStringLiteral("/") &&
 			    !volume.rootPath().startsWith(QStringLiteral("/proc")) &&
 			    !volume.rootPath().startsWith(QStringLiteral("/synapse"))) {
 				addPlace(QStringLiteral("Том: %1").arg(volume.rootPath()), volume.rootPath());
 			}
 		}
+		refreshVirtioVolumes();
+		auto *volumeTimer = new QTimer(this);
+		connect(volumeTimer, &QTimer::timeout, this, [this]() {
+			if (isVisible()) refreshVirtioVolumes();
+		});
+		volumeTimer->start(3000);
 		filesStartupMark("mounts");
 		auto *splitter = new QSplitter(this);
 		splitter->addWidget(places);
@@ -399,6 +410,28 @@ public:
 
 	bool ready() const {
 		return details->rootIndex().isValid() && QFileInfo(current).isDir();
+	}
+
+	// Штатная самопроверка читает уже показанные тома, не обращаясь к экспорту
+	bool checkVolumes(const QStringList &arguments) const {
+		const QString prefix = QStringLiteral("--expect-volume=");
+		QStringList expected;
+		for (const auto &arg : arguments) {
+			if (arg.startsWith(prefix)) {
+				expected.append(QStringLiteral("/var/run/virtiofs-") + arg.mid(prefix.size()));
+			}
+		}
+		if (expected.isEmpty()) {
+			return true;
+		}
+		for (int i = 0; i < places->count(); ++i) {
+			const auto *item = places->item(i);
+			if (item->data(Qt::UserRole + 1).toBool() &&
+			    !expected.removeOne(item->data(Qt::UserRole).toString())) {
+				return false;
+			}
+		}
+		return expected.isEmpty();
 	}
 
 private:
@@ -572,7 +605,48 @@ private:
 		initialNavigation = false;
 	}
 
+	QByteArray lastMountTable;
+
+	// Не открываем каталоги экспорта при обновлении боковой панели.
+	void refreshVirtioVolumes() {
+		QFile mounts(QStringLiteral("/proc/mounts"));
+		if (!mounts.open(QIODevice::ReadOnly)) return;
+		constexpr int limit = 256 * 1024;
+		const QByteArray snapshot = mounts.read(limit + 1);
+		if (mounts.error() != QFileDevice::NoError || snapshot.size() > limit ||
+		    (!snapshot.isEmpty() && !snapshot.endsWith('\n')) || snapshot == lastMountTable) return;
+		lastMountTable = snapshot;
+		const auto *selected = places->currentItem();
+		const QString restore = selected && selected->data(Qt::UserRole + 1).toBool()
+		    ? selected->data(Qt::UserRole).toString() : QString();
+		static const QRegularExpression safeTag(QStringLiteral("\\A[A-Za-z0-9_-][A-Za-z0-9_.-]{0,35}\\z"));
+		for (int i = places->count() - 1; i >= 0; --i) {
+			if (places->item(i)->data(Qt::UserRole + 1).toBool()) {
+				delete places->takeItem(i);
+			}
+		}
+
+		QStringList added;
+		for (const auto &line : snapshot.split('\n')) {
+			const auto fields = line.simplified().split(' ');
+			if (fields.size() < 4 || fields.at(2) != "virtiofs") continue;
+			const QString tag = QString::fromLatin1(fields.at(0));
+			if (!safeTag.match(tag).hasMatch()) continue;
+			const QString path = QStringLiteral("/var/run/virtiofs-") + tag;
+			if (fields.at(1) != path.toLatin1() || added.contains(path)) continue;
+			const auto flags = fields.at(3).split(',');
+			const bool ro = flags.contains("ro");
+			if (ro == flags.contains("rw")) continue;
+			addPlace((ro ? QStringLiteral("Том: %1 (только чтение)") : QStringLiteral("Том: %1")).arg(tag), path);
+			auto *item = places->item(places->count() - 1);
+			item->setData(Qt::UserRole + 1, true);
+			if (restore == path) places->setCurrentItem(item);
+			added.append(path);
+		}
+	}
+
 	void refresh() {
+		refreshVirtioVolumes();
 		model->setRootPath(QString());
 		navigate(current, false);
 	}
@@ -934,7 +1008,7 @@ int main(int argc, char **argv) {
 	filesStartupMark("show");
 	if (arguments.contains(QStringLiteral("--self-test"))) {
 		QTimer::singleShot(1500, &application, [&application, &window]() {
-			if (!window.ready() || !testFileOperations()) {
+			if (!window.ready() || !window.checkVolumes(application.arguments()) || !testFileOperations()) {
 				std::puts("SYNAPSE_FILES_FAIL");
 				application.exit(1);
 				return;
