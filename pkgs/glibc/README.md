@@ -66,3 +66,10 @@ make glibc-dev JOBS=2
 
 Проверка не подтверждает работу произвольных приложений glibc, всех локалей,
 `nscd` и полного набора upstream glibc.
+
+## 2.44.0-r8
+
+К исходникам выше применяется [официальное исправление для ветки 2.44](https://gitlab.com/gnutools/glibc/-/commit/dbfe61f146a2360cae7c1a02f1b2df7cdb053269)
+из [GLIBC-SA-2026-0033](https://gitlab.com/gnutools/glibc/-/raw/master/advisories/GLIBC-SA-2026-0033)
+для CVE-2026-136270. SHA-256 файла GLIBC-SA-2026-0033.patch равна
+`705f85e21a310b61c5783eecf062ba5ce29a49125ddc47723d4e3087e8f5563d`.
