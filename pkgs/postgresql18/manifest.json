@@ -1,0 +1,52 @@
+{
+  "format": 1,
+  "name": "postgresql18",
+  "version": "18.7.0-r1",
+  "description": "PostgreSQL 18.7 fresh cluster only, no automatic upgrade of PostgreSQL 16",
+  "kind": "application",
+  "arch": "x86_64",
+  "abi": "synapse-x86_64-v1",
+  "depends": [
+    "kernel >= 0.1.949-r1",
+    "musl-runtime >= 0.0.0-r948"
+  ],
+  "conflicts": [],
+  "files": [
+    {
+      "path": "etc/services/postgres18",
+      "type": "file",
+      "mode": 436,
+      "config": true
+    },
+    {
+      "path": "usr/lib/postgresql/18/bin/initdb",
+      "type": "file",
+      "mode": 493,
+      "config": false
+    },
+    {
+      "path": "usr/lib/postgresql/18/bin/pg_ctl",
+      "type": "file",
+      "mode": 493,
+      "config": false
+    },
+    {
+      "path": "usr/lib/postgresql/18/bin/postgres",
+      "type": "file",
+      "mode": 493,
+      "config": false
+    },
+    {
+      "path": "usr/lib/postgresql/18/bin/psql",
+      "type": "file",
+      "mode": 493,
+      "config": false
+    },
+    {
+      "path": "usr/libexec/postgres18-start",
+      "type": "file",
+      "mode": 493,
+      "config": false
+    }
+  ]
+}

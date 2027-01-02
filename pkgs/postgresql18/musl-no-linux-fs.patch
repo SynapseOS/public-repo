@@ -1,0 +1,24 @@
+--- a/src/bin/pg_upgrade/file.c
++++ b/src/bin/pg_upgrade/file.c
+@@ -19,3 +19,5 @@
+ #include <sys/ioctl.h>
++#if __has_include(<linux/fs.h>)
+ #include <linux/fs.h>
++#endif
+ #endif
+--- a/src/bin/pg_combinebackup/copy_file.c
++++ b/src/bin/pg_combinebackup/copy_file.c
+@@ -17,3 +17,5 @@
+ #include <sys/ioctl.h>
++#if __has_include(<linux/fs.h>)
+ #include <linux/fs.h>
++#endif
+ #endif
+--- a/src/bin/pg_combinebackup/pg_combinebackup.c
++++ b/src/bin/pg_combinebackup/pg_combinebackup.c
+@@ -23,3 +23,5 @@
+ #include <sys/ioctl.h>
++#if __has_include(<linux/fs.h>)
+ #include <linux/fs.h>
++#endif
+ #endif
