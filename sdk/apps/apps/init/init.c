@@ -943,6 +943,11 @@ static int cloud_ssh_health_ready(int enabled, int credentials_pending, int acco
     return account_ready && stable_since != 0 && now >= stable_since && now - stable_since >= 5;
 }
 
+// Ответ службы прерывает непрерывный отказ ещё до подтверждения стабильной работы
+static int cloud_ssh_responding(int enabled, int credentials_pending, int account_ready, int state) {
+    return !enabled || credentials_pending || (account_ready && state == 2);
+}
+
 static void generate_etc_files(const syn_cfg_t *cfg) {
     char buf[2048];
     const char *hostname = cfg->hostname[0] ? cfg->hostname : "synapse";
@@ -1491,7 +1496,7 @@ static void restore_cloud_programs(void) {
 }
 
 // Прочитать состояние обязательной службы SSH у её супервизора
-static int ssh_service_state(pid_t supervisor, time_t now) {
+static int ssh_service_state(pid_t supervisor) {
     FILE *status = fopen("/var/run/services/ssh/status", "r");
     if (status == NULL) {
         return 0;
@@ -1506,6 +1511,13 @@ static int ssh_service_state(pid_t supervisor, time_t now) {
     int parsed = fscanf(status, "%ld %ld %ld %31s %d %d", &stamp, &owner,
                         &child, state, &wanted, &delay);
     fclose(status);
+
+    // Свежесть сравниваем после чтения, состояние могло обновиться во время пробы SSH
+    struct timespec measured_at;
+    if (clock_gettime(CLOCK_MONOTONIC, &measured_at) != 0) {
+        return 0;
+    }
+    time_t now = measured_at.tv_sec;
 
     if (parsed != 6 || owner != (long)supervisor || stamp < 0 ||
         stamp > (long)now || (long)now - stamp > 20) {
@@ -3226,7 +3238,7 @@ int main(int argc, char **argv, char **envp) {
                              &ssh_direct_probe_at, &ssh_direct_accepting);
             ssh_state = ssh_direct ?
                 (ssh_direct_accepting ? 2 : 0) :
-                ssh_service_state(ssh_supervisor, recovery_now);
+                ssh_service_state(ssh_supervisor);
             if (!ssh_direct_accepting && ssh_state == 2) {
                 ssh_state = 0;
             }
@@ -3245,11 +3257,12 @@ int main(int argc, char **argv, char **envp) {
                 ssh_unhealthy_since = recovery_now;
             }
         }
-        int cloud_service_ready = cloud_required && cloud_ready &&
-            cloud_ssh_health_ready(config.ssh_enabled, ssh_credentials_pending, ssh_ready,
-                                   ssh_stable_since, recovery_now) &&
+        int cloud_binaries_ready = cloud_required && cloud_ready &&
             cloud_binary_ready("/bin/sh") && cloud_binary_ready("/bin/cloud-init") &&
             cloud_binary_ready("/bin/dropbear");
+        int cloud_service_ready = cloud_binaries_ready &&
+            cloud_ssh_health_ready(config.ssh_enabled, ssh_credentials_pending, ssh_ready,
+                                   ssh_stable_since, recovery_now);
         if (cloud_required && !cloud_service_ready && !init_health_reported &&
             ++cloud_health_ticks == 10) {
             char report[128];
@@ -3274,7 +3287,10 @@ int main(int argc, char **argv, char **envp) {
             init_health_reported = report_necromant(health);
         }
         if (cloud_required) {
-            if (cloud_service_ready) {
+            // Отсчитывать непрерывный отказ, прерывая его каждым подтверждённым ответом SSH
+            int ssh_responding = cloud_ssh_responding(config.ssh_enabled, ssh_credentials_pending,
+                                                      ssh_ready, ssh_state);
+            if (cloud_binaries_ready && ssh_responding) {
                 cloud_unavailable_since = 0;
             } else if (cloud_unavailable_since == 0) {
                 cloud_unavailable_since = recovery_now;
