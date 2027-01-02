@@ -1256,6 +1256,28 @@ static pid_t stop_cloud_init_without_clock(pid_t child, int *status) {
     return -2;
 }
 
+// Только подтверждённый этап runcmd получает дополнительное время
+// Наличие старого файла состояния само по себе не продлевает ожидание метаданных
+static int cloud_commands_running(pid_t child) {
+    FILE *f = fopen("/etc/cloud/instance.state", "r");
+    if (!f) {
+        return 0;
+    }
+    char line[320], owner[48];
+    snprintf(owner, sizeof(owner), "pid=%ld\n", (long)child);
+    int running = 0, owned = 0;
+    while (fgets(line, sizeof(line), f)) {
+        if (!strcmp(line, "actions=running\n")) {
+            running = 1;
+        }
+        if (!strcmp(line, owner)) {
+            owned = 1;
+        }
+    }
+    fclose(f);
+    return running && owned;
+}
+
 // Ждать cloud-init ограниченное время и не оставлять второй писатель настроек
 static pid_t wait_cloud_init(pid_t child, int *status, int *timed_out) {
     if (child <= 0 || status == NULL || timed_out == NULL) {
@@ -1283,6 +1305,10 @@ static pid_t wait_cloud_init(pid_t child, int *status, int *timed_out) {
                 return stop_cloud_init_without_clock(child, status);
             }
             if (now.tv_sec >= deadline) {
+                if (stage == 0 && deadline == started.tv_sec + 30 && cloud_commands_running(child)) {
+                    deadline = started.tv_sec + 600;
+                    continue;
+                }
                 break;
             }
             usleep(100000);
@@ -2902,8 +2928,8 @@ int main(int argc, char **argv, char **envp) {
         if (cloud_result == 0) {
             report_necromant("F cloud-init failed on first attempt");
             if (cloud_required && waited != -2 &&
-                (cloud_timed_out || (waited == cloud && WIFEXITED(cloud_status) &&
-                                     WEXITSTATUS(cloud_status) == 127))) {
+                !cloud_timed_out && waited == cloud && WIFEXITED(cloud_status) &&
+                WEXITSTATUS(cloud_status) == 127) {
                 if (restore_cloud_binary("cloud-init", 1)) {
                     cloud_restored = 1;
                     report_necromant("R cloud cloud-init restored after launch failure");
@@ -2911,8 +2937,11 @@ int main(int argc, char **argv, char **envp) {
                     report_necromant("F cloud cloud-init restore after launch failure failed");
                 }
             }
-            if (waited == -2) {
-                fprintf(stderr, "[init] cloud-init is still running; skipping retry\n");
+            // Нельзя запускать второй экземпляр при неподтверждённом завершении
+            // или после гибели исполнителя, успевшего начать runcmd.
+            int retry = !cloud_timed_out && waited == cloud && !cloud_commands_running(cloud);
+            if (!retry) {
+                fprintf(stderr, "[init] cloud-init interrupted or timed out; skipping retry\n");
             } else {
                 fprintf(stderr, "[init] cloud-init failed; retrying once\n");
                 cloud = fork();
@@ -2922,7 +2951,7 @@ int main(int argc, char **argv, char **envp) {
                 }
             }
 
-            if (waited != -2 && cloud > 0) {
+            if (retry && cloud > 0) {
                 cloud_timed_out = 0;
                 waited = wait_cloud_init(cloud, &cloud_status, &cloud_timed_out);
                 cloud_result = cloud_init_result(waited, cloud, cloud_status, cloud_required);
@@ -2936,7 +2965,8 @@ int main(int argc, char **argv, char **envp) {
                 } else {
                     report_necromant("F cloud-init retry failed");
                     fprintf(stderr, "[init] cloud-init retry failed; checking boot recovery\n");
-                    if (cloud_required && waited != -2 && !cloud_restored &&
+                    if (cloud_required && !cloud_timed_out && waited == cloud && !cloud_restored &&
+                        !cloud_commands_running(cloud) &&
                         restore_cloud_binary("cloud-init", 1)) {
                         cloud_restored = 1;
                         report_necromant("R cloud cloud-init restored after retry failure");
@@ -2967,7 +2997,7 @@ int main(int argc, char **argv, char **envp) {
                         fprintf(stderr, "[init] cloud-init unavailable; using local configuration\n");
                     }
                 }
-            } else if (waited != -2) {
+            } else if (retry) {
                 report_necromant("F cloud-init retry fork failed");
             }
         }

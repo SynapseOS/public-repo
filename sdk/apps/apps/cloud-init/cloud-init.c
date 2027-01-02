@@ -34,6 +34,7 @@ static int isspace(unsigned char c) {
 #include <arpa/inet.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/file.h>
 #include <sys/mount.h>
 #include <sys/random.h>
 #include <sys/wait.h>
@@ -979,12 +980,61 @@ static int run_one_command(const char *command) {
     return 128 + WTERMSIG(status);
 }
 
+enum action_result {
+    ACTIONS_DONE,
+    ACTIONS_SKIPPED,
+    ACTIONS_INTERRUPTED,
+    FILES_FAILED,
+    COMMAND_FAILED,
+    STATE_CLEAR_FAILED,
+    STATE_SAVE_FAILED
+};
+
+// Сначала сохранить полную запись, затем заменить старую и закрепить имя на диске
+// При сбое до публикации done прежняя отметка running запрещает повторный запуск
+static int save_action_state(const char *output, const char *path, const char *fingerprint,
+                             const char *status) {
+    char body[640], temporary[544];
+    int length = snprintf(body, sizeof(body), "instance=%s\nfingerprint=%s\nactions=%s\npid=%ld\n",
+                          instance, fingerprint, status, (long)getpid());
+    if (length <= 0 || (size_t)length >= sizeof(body)) {
+        return -1;
+    }
+    snprintf(temporary, sizeof(temporary), "%s.XXXXXX", path);
+    int dir = open(output, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (dir < 0) {
+        return -1;
+    }
+    int fd = mkstemp(temporary);
+    if (fd < 0) {
+        close(dir);
+        return -1;
+    }
+    int failed = write(fd, body, (size_t)length) != length || fsync(fd);
+    if (close(fd)) {
+        failed = 1;
+    }
+    if (!failed && rename(temporary, path) == 0) {
+        failed = fsync(dir);
+    } else {
+        unlink(temporary);
+        failed = 1;
+    }
+    close(dir);
+    return failed ? -1 : 0;
+}
+
 // Применить write_files и runcmd один раз на отпечаток user-data
-// Возвращает 0 при применении, 1 при пропуске и -1 при ошибке
-static int apply_provisioning_actions(const char *output, const char *fingerprint) {
+static enum action_result apply_actions_locked(const char *output, const char *fingerprint) {
     char state_path[512];
-    snprintf(state_path, sizeof(state_path), "%s/instance.state", output);
+    if (snprintf(state_path, sizeof(state_path), "%s/instance.state", output) >= (int)sizeof(state_path)) {
+        return STATE_CLEAR_FAILED;
+    }
+    errno = 0;
     char *state = read_file(state_path);
+    if (!state && errno != ENOENT) {
+        return STATE_CLEAR_FAILED;
+    }
     int skip = 0;
     if (state) {
         char saved_instance[256] = "", saved_fp[32] = "", saved_status[32] = "";
@@ -1004,41 +1054,71 @@ static int apply_provisioning_actions(const char *output, const char *fingerprin
                 snprintf(saved_status, sizeof(saved_status), "%s", eq + 1);
             }
         }
-        skip = !strcmp(saved_instance, instance) && !strcmp(saved_fp, fingerprint) &&
-               !strcmp(saved_status, "done");
+        if (!strcmp(saved_instance, instance) && !strcmp(saved_fp, fingerprint)) {
+            if (strcmp(saved_status, "done") != 0) {
+                free(state);
+                fprintf(stderr, "[cloud-init] incomplete runcmd, inspect instance.state before retrying\n");
+                return ACTIONS_INTERRUPTED;
+            }
+            skip = 1;
+        }
     }
     free(state);
 
     if (skip) {
         printf("[cloud-init] provisioning actions already applied for this user-data\n");
-        return 1;
+        return ACTIONS_SKIPPED;
+    }
+
+    // После частичной записи новой конфигурации прежняя отметка успеха уже недействительна
+    if (unlink(state_path) != 0 && errno != ENOENT) {
+        perror("[cloud-init] instance.state");
+        return STATE_CLEAR_FAILED;
     }
 
     for (int i = 0; i < wf_count; i++) {
         if (apply_write_file(&wf_entries[i]) < 0) {
             fprintf(stderr, "[cloud-init] write_files entry %d failed\n", i);
-            return -1;
+            return FILES_FAILED;
         }
     }
 
+    // Команда может изменить внешнее состояние даже при аварийном завершении
+    if (runcmd_count && save_action_state(output, state_path, fingerprint, "running")) {
+        perror("[cloud-init] instance.state");
+        return STATE_CLEAR_FAILED;
+    }
     for (int i = 0; i < runcmd_count; i++) {
         int code = run_one_command(runcmd[i]);
         if (code != 0) {
             fprintf(stderr, "[cloud-init] runcmd entry %d exited with %d\n", i, code);
-            return -2;
+            return COMMAND_FAILED;
         }
     }
 
     // Зафиксировать успешное применение, чтобы повторная загрузка не повторяла действия
-    char body[640];
-    snprintf(body, sizeof(body), "instance=%s\nfingerprint=%s\nactions=done\n",
-             instance, fingerprint);
-    char path[512];
-    snprintf(path, sizeof(path), "%s/instance.state", output);
-    if (write_file(path, body, 0600)) {
-        return -1;
+    if (save_action_state(output, state_path, fingerprint, "done")) {
+        perror("[cloud-init] instance.state");
+        return STATE_SAVE_FAILED;
     }
-    return 0;
+    return ACTIONS_DONE;
+}
+
+static enum action_result apply_provisioning_actions(const char *output, const char *fingerprint) {
+    char path[512];
+    if (snprintf(path, sizeof(path), "%s/actions.lock", output) >= (int)sizeof(path)) {
+        return STATE_CLEAR_FAILED;
+    }
+    int fd = open(path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (fd < 0) {
+        return STATE_CLEAR_FAILED;
+    }
+    enum action_result result = STATE_CLEAR_FAILED;
+    if (flock(fd, LOCK_EX | LOCK_NB) == 0) {
+        result = apply_actions_locked(output, fingerprint);
+    }
+    close(fd);
+    return result;
 }
 
 // Сохранить разобранный элемент write_files в список
@@ -1751,23 +1831,20 @@ int main(int argc, char **argv) {
     // Разовое применение write_files и runcmd, в config-only режиме пропускается
     const char *wf_state = "none";
     const char *rc_state = "none";
+    int action_error = 0;
     if (!config_only && (wf_count > 0 || runcmd_count > 0)) {
-        int applied = apply_provisioning_actions(output, fingerprint);
-        if (applied == 1) {
-            wf_state = wf_count > 0 ? "skipped" : "none";
-            rc_state = runcmd_count > 0 ? "skipped" : "none";
-        } else if (applied == 0) {
-            wf_state = wf_count > 0 ? "done" : "none";
-            rc_state = runcmd_count > 0 ? "done" : "none";
-        } else {
-            if (applied == -1) {
-                wf_state = wf_count > 0 ? "error" : "none";
-            }
-            if (applied == -2) {
-                rc_state = runcmd_count > 0 ? "error" : "none";
-            }
-            fprintf(stderr, "[cloud-init] provisioning actions failed\n");
+        enum action_result applied = apply_provisioning_actions(output, fingerprint);
+        const char *completed = applied == ACTIONS_SKIPPED ? "skipped" :
+            applied == ACTIONS_INTERRUPTED ? "interrupted" :
+            applied == STATE_SAVE_FAILED ? "error" : "done";
+        if (wf_count > 0) {
+            wf_state = applied == STATE_CLEAR_FAILED ? "blocked" : applied == FILES_FAILED ? "error" : completed;
         }
+        if (runcmd_count > 0) {
+            int blocked = applied == STATE_CLEAR_FAILED || applied == FILES_FAILED;
+            rc_state = blocked ? "blocked" : applied == COMMAND_FAILED ? "error" : completed;
+        }
+        action_error = applied != ACTIONS_DONE && applied != ACTIONS_SKIPPED;
     }
 
     char status[768];
@@ -1777,6 +1854,11 @@ int main(int argc, char **argv) {
     snprintf(path, sizeof(path), "%s/status", output);
     if (write_file(path, status, 0600)) {
         return 1;
+    }
+    // init повторяет запуск при ненулевом коде, уже выполненные команды повторять нельзя
+    if (action_error) {
+        fprintf(stderr, "[cloud-init] base configuration saved, provisioning actions failed\n");
+        return 0;
     }
     printf("[cloud-init] %s configuration ready for instance %s\n", method, instance);
     return 0;

@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <limits.h>
 #include <stdint.h>
 #include <time.h>
 #include <math.h>
@@ -50,7 +51,6 @@ typedef struct {
 typedef struct {
 	// token embedding table
 	QuantizedTensor *q_tokens; // (vocab_size, dim)
-	float *token_embedding_table; // same, but dequantized
 	// weights for rmsnorms
 	float *rms_att_weight; // (layer, dim) rmsnorm weights
 	float *rms_ffn_weight; // (layer, dim)
@@ -98,6 +98,75 @@ typedef struct {
 	ssize_t file_size; // size of the checkpoint file in bytes
 } Transformer;
 
+static void *checked_alloc(size_t bytes) {
+	void *ptr = malloc(bytes);
+	if (!ptr) {
+		fprintf(stderr, "Qwen: not enough memory for %zu bytes\n", bytes);
+		exit(EXIT_FAILURE);
+	}
+	return ptr;
+}
+
+// Число элементов помещается в int, каждая строка содержит полные группы квантования
+static int checkpoint_fits(const Config *p, size_t size) {
+	if (p->dim <= 0 || p->hidden_dim <= 0 || p->n_layers <= 0 || p->n_heads <= 0 ||
+	    p->n_kv_heads <= 0 || p->n_heads % p->n_kv_heads != 0 || p->seq_len <= 0 ||
+	    p->head_dim <= 0 || p->head_dim % 2 || p->vocab_size <= 0 || p->group_size <= 0 ||
+	    p->dim % p->group_size || p->hidden_dim % p->group_size ||
+	    p->n_heads > INT_MAX / p->head_dim || p->vocab_size > INT_MAX / p->dim ||
+	    p->n_layers > INT_MAX / p->dim || p->n_layers > INT_MAX / p->head_dim ||
+	    p->hidden_dim > INT_MAX / p->dim) {
+		return 0;
+	}
+	int width = p->n_heads * p->head_dim;
+	int kv = p->n_kv_heads * p->head_dim;
+	if (width < p->dim || width % p->group_size || width > INT_MAX / p->dim) {
+		return 0;
+	}
+	uint64_t rows = (uint64_t)p->n_layers * (2ULL * width + 2ULL * kv + 3ULL * p->hidden_dim)
+		+ (p->shared_classifier ? 1ULL : 2ULL) * p->vocab_size;
+	uint64_t stride = p->dim + sizeof(float) * (p->dim / p->group_size);
+	uint64_t norms = (uint64_t)p->n_layers * (2ULL * p->dim + 2ULL * p->head_dim) + p->dim;
+	uint64_t offset = 256 + norms * sizeof(float);
+	return offset <= size && rows <= (size - offset) / stride &&
+	       (uint64_t)p->seq_len * kv <= INT_MAX &&
+	       (uint64_t)p->seq_len * p->n_heads <= INT_MAX;
+}
+
+// SynapseOS учитывает частные страницы файла отдельно от вытесняемого кеша
+static void check_working_set(const Config *p, size_t size) {
+#if !defined(_WIN32) && !defined(QWEN_ORBIT)
+	FILE *f = fopen("/proc/meminfo", "r");
+	if (!f) {
+		return;
+	}
+	char text[2048];
+	size_t n = fread(text, 1, sizeof(text)-1, f);
+	fclose(f);
+	text[n] = 0;
+	char *available = strstr(text, "MemAvailable:");
+	if (!available || !strstr(text, "UserFile:") || !strstr(text, "PmmLockAcq:")) {
+		return;
+	}
+	uint64_t free_kib = strtoull(available + strlen("MemAvailable:"), NULL, 10);
+	uint64_t kv = (uint64_t)p->n_layers * p->seq_len * p->n_kv_heads * p->head_dim;
+	uint64_t floats = 2 * kv + (uint64_t)p->n_heads * p->seq_len + p->vocab_size;
+	// x, xb, q, hb, hb2, а также квантованные xq и hq с масштабами
+	uint64_t width = (uint64_t)p->n_heads * p->head_dim;
+	uint64_t quantized = width + p->hidden_dim;
+	floats += p->dim + 2 * quantized + quantized / p->group_size;
+	uint64_t kib = (size + quantized + floats * sizeof(float) + 1023) / 1024;
+	if (kib > free_kib) {
+		fprintf(stderr, "Qwen: not enough memory, weights and state need at least %llu KiB, available %llu KiB\n",
+		        (unsigned long long)kib, (unsigned long long)free_kib);
+		exit(EXIT_FAILURE);
+	}
+#else
+	(void)p;
+	(void)size;
+#endif
+}
+
 void malloc_run_state(RunState *s, Config *p) {
 	// we calloc instead of malloc to keep valgrind happy
 	int all_heads_dim = p->n_heads * p->head_dim;
@@ -112,15 +181,15 @@ void malloc_run_state(RunState *s, Config *p) {
 	s->hq = (QuantizedTensor){ .q = calloc(p->hidden_dim, sizeof(int8_t)),
 		                       .s = calloc(p->hidden_dim / GS, sizeof(float)) };
 	s->q = calloc(all_heads_dim, sizeof(float));
-	s->att = calloc(p->n_heads * p->seq_len, sizeof(float));
+	s->att = calloc((size_t)p->n_heads * p->seq_len, sizeof(float));
 	s->logits = calloc(p->vocab_size, sizeof(float));
 	s->key_cache = calloc(p->n_layers * (uint64_t)p->seq_len * kv_dim, sizeof(float));
 	s->value_cache = calloc(p->n_layers * (uint64_t)p->seq_len * kv_dim, sizeof(float));
 
 	// ensure all mallocs went fine
 	if (!s->x || !s->xb || !s->hb || !s->hb2 || !s->q || !s->att || !s->logits || !s->key_cache ||
-	    !s->value_cache) {
-		fprintf(stderr, "malloc failed!\n");
+	    !s->value_cache || !s->xq.q || !s->xq.s || !s->hq.q || !s->hq.s) {
+		fprintf(stderr, "Qwen: not enough memory for runtime state\n");
 		exit(EXIT_FAILURE);
 	}
 }
@@ -176,7 +245,7 @@ void quantize(QuantizedTensor *qx, float *x, int n) {
 
 /* initialize `n` x quantized tensor (with `size_each` elements), starting from memory pointed at *ptr */
 QuantizedTensor *init_quantized_tensors(void **ptr, int n, int size_each) {
-	QuantizedTensor *res = malloc(n * sizeof(QuantizedTensor));
+	QuantizedTensor *res = checked_alloc(n * sizeof(QuantizedTensor));
 
 	for (int i = 0; i < n; i++) {
 		// map quantized int8 values
@@ -208,10 +277,6 @@ void memory_map_weights(TransformerWeights *w, Config *p, void *ptr) {
 	// now read all the quantized weights
 	ptr = (void *)fptr; // now cast the pointer back to void*
 	w->q_tokens = init_quantized_tensors(&ptr, 1, p->vocab_size * p->dim);
-	// dequantize token embedding table
-	w->token_embedding_table = malloc(p->vocab_size * p->dim * sizeof(float));
-	dequantize(w->q_tokens, w->token_embedding_table, p->vocab_size * p->dim);
-
 	w->wq = init_quantized_tensors(&ptr, p->n_layers, p->dim * (p->n_heads * p->head_dim));
 	w->wk = init_quantized_tensors(&ptr, p->n_layers, p->dim * (p->n_kv_heads * p->head_dim));
 	w->wv = init_quantized_tensors(&ptr, p->n_layers, p->dim * (p->n_kv_heads * p->head_dim));
@@ -234,41 +299,52 @@ void read_checkpoint(char *checkpoint, Config *config, TransformerWeights *weigh
 		exit(EXIT_FAILURE);
 	}
 
+	// Прочитать конфигурацию до отображения весов, не меняя позицию через stdio в Orbit.
+	if (fread(config, sizeof(*config), 1, file) != 1) {
+		fclose(file);
+		fprintf(stderr, "Cannot read checkpoint header\n");
+		exit(EXIT_FAILURE);
+	}
 #if defined _WIN32
-	_fseeki64(file, 0, SEEK_END); // move file pointer to end of file
-	*file_size = _ftelli64(file); // get the file size, in bytes
+	*file_size = _fseeki64(file, 0, SEEK_END) == 0 ? _ftelli64(file) : -1;
 #else
-	fseek(file, 0, SEEK_END); // move file pointer to end of file
-	*file_size = ftell(file); // get the file size, in bytes
+	*file_size = fseek(file, 0, SEEK_END) == 0 ? ftell(file) : -1;
 #endif
-
-	*data = mmap(NULL, *file_size, PROT_READ, MAP_PRIVATE, fileno(file), 0);
-
-	if (*data == MAP_FAILED) {
-		fprintf(stderr, "mmap failed!\n");
+	if (*file_size < 256) {
+		fclose(file);
+		fprintf(stderr, "Truncated checkpoint header\n");
 		exit(EXIT_FAILURE);
 	}
 
-	fclose(file);
-
-	// checkpoint format is 256-byte header, and then the model weights
-
-	memcpy(config, *data, sizeof(Config));
-
 	if (config->magic_number != 0x616a6331) {
+		fclose(file);
 		fprintf(stderr, "File %s is not a qwen3.c checkpoint\n", checkpoint);
 		exit(EXIT_FAILURE);
 	}
 
 	if (config->version != 1) {
+		fclose(file);
 		fprintf(stderr, "Checkpoint %s is version %d, need version 1\n", checkpoint,
 		        config->version);
 		exit(EXIT_FAILURE);
 	}
 
-	if (ctx_length != 0 && ctx_length <= config->seq_len)
+	if (ctx_length > 0 && ctx_length <= config->seq_len) {
 		config->seq_len = ctx_length;
+	}
 
+	if (ctx_length < 0 || !checkpoint_fits(config, (size_t)*file_size)) {
+		fclose(file);
+		fprintf(stderr, "Invalid checkpoint dimensions or truncated weights\n");
+		exit(EXIT_FAILURE);
+	}
+	check_working_set(config, (size_t)*file_size);
+	*data = mmap(NULL, *file_size, PROT_READ, MAP_PRIVATE, fileno(file), 0);
+	fclose(file);
+	if (*data == MAP_FAILED) {
+		fprintf(stderr, "Cannot map checkpoint weights\n");
+		exit(EXIT_FAILURE);
+	}
 	GS = config->group_size; // set as global, as it will be used in many places
 
 	void *weights_ptr = ((char *)*data) + 256; // skip the header (256 bytes)
@@ -285,7 +361,6 @@ void build_transformer(Transformer *t, char *checkpoint_path, int ctx_length) {
 void free_transformer(Transformer *t) {
 	// free QuantizedTensors
 	free(t->weights.q_tokens);
-	free(t->weights.token_embedding_table);
 	free(t->weights.wq);
 	free(t->weights.wk);
 	free(t->weights.wv);
@@ -395,8 +470,14 @@ float *forward(Transformer *transformer, int token, int pos) {
 	}
 #endif
 
-	// copy the token embedding into s->x
-	memcpy(s->x, w->token_embedding_table + token * p->dim, p->dim * sizeof(float));
+	// Декодируем одну строку токена, общий классификатор остаётся в Q8
+	if ((unsigned)token >= (unsigned)p->vocab_size || (unsigned)pos >= (unsigned)p->seq_len) {
+		fprintf(stderr, "Token or position outside model range\n");
+		exit(EXIT_FAILURE);
+	}
+	size_t first = (size_t)token * p->dim;
+	QuantizedTensor row = {w->q_tokens->q + first, w->q_tokens->s + first / GS};
+	dequantize(&row, s->x, p->dim);
 
 	// forward all the layers
 	for (int l = 0; l < p->n_layers; l++) {
@@ -582,8 +663,8 @@ void build_tokenizer(Tokenizer *t, char *checkpoint_path, int vocab_size, int en
 
 	t->vocab_size = vocab_size;
 	// malloc space to hold the scores and the strings
-	t->vocab = (char **)malloc(vocab_size * sizeof(char *));
-	t->merge_scores = (float *)malloc(vocab_size * sizeof(float));
+	t->vocab = (char **)checked_alloc(vocab_size * sizeof(char *));
+	t->merge_scores = (float *)checked_alloc(vocab_size * sizeof(float));
 
 	// read in the file
 	FILE *file = fopen(tokenizer_path, "rb");
@@ -601,11 +682,11 @@ void build_tokenizer(Tokenizer *t, char *checkpoint_path, int vocab_size, int en
 
 	for (int i = 0; i < vocab_size; i++) {
 		if (fread(t->merge_scores + i, sizeof(float), 1, file) != 1) {
-			t->vocab[i] = (char *)malloc(1);
+			t->vocab[i] = (char *)checked_alloc(1);
 			t->vocab[i][0] = 0; // add the string terminating token
 		} else {
 			fread(&len, sizeof(int), 1, file);
-			t->vocab[i] = (char *)malloc(len + 1);
+			t->vocab[i] = (char *)checked_alloc(len + 1);
 			fread(t->vocab[i], 1, len, file);
 			t->vocab[i][len] = 0; // add the string terminating token
 		}
@@ -644,7 +725,7 @@ void encode(Tokenizer *t, char *text, int *tokens, int *n_tokens) {
 
 	// create a temporary buffer that will store merge candidates of always two consecutive tokens
 	// *2 for concat, +1 for null terminator +2 for UTF8 (in case max_token_length is 1)
-	char *str_buffer = malloc((t->max_token_length * 2 + 1 + 2) * sizeof(char));
+	char *str_buffer = checked_alloc((t->max_token_length * 2 + 1 + 2) * sizeof(char));
 	char special_token[64 + 1];
 
 	// start at 0 tokens
@@ -846,7 +927,7 @@ void build_sampler(Sampler *sampler, int vocab_size, float temperature, float to
 	sampler->topp = topp;
 	sampler->rng_state = rng_seed;
 	// buffer only used with nucleus sampling; may not need but it's ~small
-	sampler->probindex = malloc(sampler->vocab_size * sizeof(ProbIndex));
+	sampler->probindex = checked_alloc(sampler->vocab_size * sizeof(ProbIndex));
 }
 
 void free_sampler(Sampler *sampler) {
@@ -904,7 +985,7 @@ void generate(Transformer *transformer, Tokenizer *tokenizer, Sampler *sampler, 
 	// encode the (string) prompt into tokens sequence
 	int num_prompt_tokens = 0;
 	int *prompt_tokens =
-	    (int *)malloc((strlen(prompt) + 3) * sizeof(int)); // +3 for '\0', ?BOS, ?EOS
+	    (int *)checked_alloc((strlen(prompt) + 3) * sizeof(int)); // +3 for '\0', ?BOS, ?EOS
 	encode(tokenizer, prompt, prompt_tokens, &num_prompt_tokens);
 
 	if (num_prompt_tokens < 1) {
@@ -968,7 +1049,7 @@ void chat(Transformer *transformer, Tokenizer *tokenizer, Sampler *sampler, char
 	char user_prompt[PROMPT_BUFFER_SIZE];
 	char rendered_prompt[PROMPT_BUFFER_SIZE];
 	int num_prompt_tokens = 0;
-	int *prompt_tokens = (int *)malloc(PROMPT_BUFFER_SIZE * sizeof(int));
+	int *prompt_tokens = (int *)checked_alloc(PROMPT_BUFFER_SIZE * sizeof(int));
 
 	// start the main loop
 	int user_turn = 1; // user starts
