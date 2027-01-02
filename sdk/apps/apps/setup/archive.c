@@ -41,7 +41,7 @@ static int zeros(const unsigned char *p, size_t n) {
 }
 
 // Прочитать ограниченный диапазон без буфера размером со весь пакет
-static int archive_read_at(int fd, uint64_t offset, void *buffer, size_t size) {
+static int archive_pread(int fd, uint64_t offset, void *buffer, size_t size) {
     size_t done = 0;
     while (done < size) {
         ssize_t count = pread(fd, (unsigned char *)buffer + done, size - done, (off_t)(offset + done));
@@ -58,12 +58,53 @@ static int archive_read_at(int fd, uint64_t offset, void *buffer, size_t size) {
     return 0;
 }
 
+enum { ARCHIVE_BUFFER_SIZE = 16 * 1024 };
+
+struct archive_reader {
+    int fd;
+    uint64_t length;
+    uint64_t buffered_offset;
+    size_t buffered_size;
+    unsigned char buffer[ARCHIVE_BUFFER_SIZE];
+};
+
+// Кэшировать последовательные чтения заголовков, данных и дополнений архива
+static int archive_read_at(struct archive_reader *reader, uint64_t offset, void *buffer, size_t size) {
+    if (offset > reader->length || size > reader->length - offset) {
+        return -1;
+    }
+
+    unsigned char *output = buffer;
+    while (size != 0) {
+        if (offset < reader->buffered_offset || offset - reader->buffered_offset >= reader->buffered_size) {
+            uint64_t start = offset - offset % ARCHIVE_BUFFER_SIZE;
+            uint64_t remaining = reader->length - start;
+            size_t fill = remaining < ARCHIVE_BUFFER_SIZE ? (size_t)remaining : ARCHIVE_BUFFER_SIZE;
+            if (archive_pread(reader->fd, start, reader->buffer, fill) != 0) {
+                return -1;
+            }
+            reader->buffered_offset = start;
+            reader->buffered_size = fill;
+        }
+
+        size_t position = (size_t)(offset - reader->buffered_offset);
+        size_t available = reader->buffered_size - position;
+        size_t take = available < size ? available : size;
+        memcpy(output, reader->buffer + position, take);
+        output += take;
+        offset += take;
+        size -= take;
+    }
+
+    return 0;
+}
+
 // Проверить нулевое дополнение, включая весь остаток после двух конечных блоков
-static int archive_zeros(int fd, uint64_t offset, uint64_t size) {
+static int archive_zeros(struct archive_reader *reader, uint64_t offset, uint64_t size) {
     unsigned char buffer[4096];
     while (size != 0) {
         size_t count = size < sizeof(buffer) ? (size_t)size : sizeof(buffer);
-        if (archive_read_at(fd, offset, buffer, count) != 0 || !zeros(buffer, count)) {
+        if (archive_read_at(reader, offset, buffer, count) != 0 || !zeros(buffer, count)) {
             return 0;
         }
 
@@ -81,7 +122,8 @@ static void archive_reject(int fd, const char *message) {
 }
 
 // Записать проверяемые блоки только в закрытый каталог незавершённой транзакции
-static const char *archive_payload(int fd, uint64_t offset, const struct file *file, const char *target) {
+static const char *archive_payload(struct archive_reader *reader, uint64_t offset, const struct file *file,
+                                   const char *target) {
     unsigned char buffer[16384], hash[32], expected[32];
     const char *error = NULL;
     int output = -1;
@@ -103,7 +145,7 @@ static const char *archive_payload(int fd, uint64_t offset, const struct file *f
     uint64_t remaining = file->size;
     while (remaining != 0) {
         size_t count = remaining < sizeof(buffer) ? (size_t)remaining : sizeof(buffer);
-        if (archive_read_at(fd, offset, buffer, count) != 0 ||
+        if (archive_read_at(reader, offset, buffer, count) != 0 ||
             mbedtls_sha256_update(&context, buffer, count) != 0) {
             error = "truncated or unreadable payload";
             goto done;
@@ -206,6 +248,7 @@ void extract(struct package *p, const char *archive, const char *stage) {
     }
 
     size_t len = (size_t)info.st_size;
+    struct archive_reader reader = {.fd = fd, .length = len};
 
     int seen[MAXFILES] = {0}, manifest = 0, ended = 0;
     size_t offset = 0;
@@ -214,11 +257,11 @@ void extract(struct package *p, const char *archive, const char *stage) {
     mkdirs(stage);
     while (offset + 512 <= len) {
         unsigned char h[512];
-        if (archive_read_at(fd, offset, h, sizeof(h)) != 0) {
+        if (archive_read_at(&reader, offset, h, sizeof(h)) != 0) {
             archive_reject(fd, "truncated tar header");
         }
         if (zeros(h, 512)) {
-            if (extension || offset + 1024 > len || !archive_zeros(fd, offset, len - offset)) {
+            if (extension || offset + 1024 > len || !archive_zeros(&reader, offset, len - offset)) {
                 archive_reject(fd, "invalid tar end marker");
             }
             ended = 1;
@@ -245,14 +288,14 @@ void extract(struct package *p, const char *archive, const char *stage) {
         if (padded > len - offset - 512) {
             archive_reject(fd, "truncated tar padding");
         }
-        if (!archive_zeros(fd, offset + 512 + size, padded - size)) {
+        if (!archive_zeros(&reader, offset + 512 + size, padded - size)) {
             archive_reject(fd, "nonzero tar padding");
         }
 
         if (h[156] == 'L' || h[156] == 'x') {
             char body[4096];
             if (mode > 0777 || !manifest || extension || size == 0 || size > sizeof(body) ||
-                archive_read_at(fd, offset + 512, body, (size_t)size) != 0) {
+                archive_read_at(&reader, offset + 512, body, (size_t)size) != 0) {
                 archive_reject(fd, "invalid tar path extension");
             }
             extended[0] = 0;
@@ -305,7 +348,7 @@ void extract(struct package *p, const char *archive, const char *stage) {
             if (body == NULL) {
                 archive_reject(fd, "out of memory for package manifest");
             }
-            if (archive_read_at(fd, offset + 512, body, (size_t)size) != 0) {
+            if (archive_read_at(&reader, offset + 512, body, (size_t)size) != 0) {
                 free(body);
                 archive_reject(fd, "truncated package manifest");
             }
@@ -346,7 +389,7 @@ void extract(struct package *p, const char *archive, const char *stage) {
                 snprintf(target, sizeof(target), "%s/f%d", stage, found);
             }
 
-            const char *error = archive_payload(fd, offset + 512, f, type ? NULL : target);
+            const char *error = archive_payload(&reader, offset + 512, f, type ? NULL : target);
             if (error != NULL) {
                 archive_reject(fd, error);
             }
