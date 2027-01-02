@@ -560,7 +560,73 @@ static int route_cidr(const char *network, const char *netmask, char *out, size_
     return 0;
 }
 
-static int parse_network(const char *data) {
+// Распознать простой NoCloud v2 с DHCP на всех перечисленных интерфейсах
+static int parse_nocloud_dhcp(char *data) {
+    int version = 0, ethernets = 0, in_group = 0, have_iface = 0, dhcp = 0;
+    size_t iface_indent = 0;
+    char *save = NULL;
+    for (char *line = strtok_r(data, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
+        size_t indent = strspn(line, " ");
+        char *key = line + indent;
+        if (*key == '#') {
+            continue;
+        }
+        char *comment = strstr(key, " #");
+        if (comment) {
+            *comment = 0;
+        }
+        if (!*trim(key)) {
+            continue;
+        }
+        char *colon = strchr(key, ':');
+        if (!colon || *key == '\t') {
+            return -1;
+        }
+        *colon = 0;
+        key = trim(key);
+        char *value = trim(colon + 1);
+        if (!indent) {
+            in_group = 0;
+            if (!version && !strcmp(key, "version") && !strcmp(value, "2")) {
+                version = 1;
+            } else if (!ethernets && !strcmp(key, "ethernets") && !*value) {
+                ethernets = 1;
+                in_group = 1;
+            } else {
+                return -1;
+            }
+        } else if (!in_group) {
+            return -1;
+        } else if (!have_iface || indent == iface_indent) {
+            if ((have_iface && !dhcp) || !*key || *value ||
+                strspn(key, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_.-") != strlen(key)) {
+                return -1;
+            }
+            iface_indent = indent;
+            have_iface = 1;
+            dhcp = 0;
+        } else if (indent > iface_indent && !dhcp && !strcmp(key, "dhcp4") &&
+                   (!strcasecmp(value, "true") || !strcasecmp(value, "yes"))) {
+            dhcp = 1;
+        } else {
+            return -1;
+        }
+    }
+
+    if (!version && !ethernets) {
+        return 0;
+    }
+    if (!version || !dhcp) {
+        return -1;
+    }
+    return append(network, sizeof(network), "[Network]\nMode = DHCP\n");
+}
+
+// Прочитать сетевые параметры OpenStack или простой профиль DHCP NoCloud
+static int parse_network(char *data) {
+    if (nocloud && data[strspn(data, " \t\r\n")] != '{') {
+        return parse_nocloud_dhcp(data);
+    }
     struct json *j = calloc(1, sizeof(*j));
     if (!j) {
         return -1;
@@ -1711,9 +1777,9 @@ int main(int argc, char **argv) {
     char fingerprint[17];
     fingerprint_userdata(vendor, user, fingerprint);
     if (net && parse_network(net)) {
-        if (!nocloud || *net != 0) {
-            failed = 1;
-        }
+        fprintf(stderr, "[cloud-init] invalid or unsupported %s\n",
+                nocloud ? "network-config" : "network_data.json");
+        failed = 1;
     }
     parse_userdata(vendor);
     parse_userdata(user);
