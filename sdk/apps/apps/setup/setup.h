@@ -119,6 +119,8 @@ void invalidate_public_catalog(void);
 void publish_public_catalog(struct package **state, int count);
 void load_repos(int update);
 void plus_command(int argc, char **argv);
+int analytics_command(int argc, char **argv);
+void analytics_completed(void);
 void auth_command(int argc, char **argv);
 void private_fetch(const char *url, const char *dest, size_t limit,
                    const char *token_file);

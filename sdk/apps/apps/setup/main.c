@@ -29,6 +29,7 @@ static int lock_setup(int fd) {
 }
 
 static void help(void) {
+    puts("setup analytics [status|basic|extended|off]  (optional, disabled by default)");
     char notice[4096];
     path(notice, "var/lib/setup/updates.txt");
     FILE *pending = fopen(notice, "r");
@@ -223,6 +224,7 @@ int main(int argc, char **argv) {
         help();
         return 0;
     }
+    if (!strcmp(cmd, "analytics")) return analytics_command(count - 1, args + 1);
     if (!strcmp(cmd, "auth")) {
         auth_command(count - 1, args + 1);
         return 0;

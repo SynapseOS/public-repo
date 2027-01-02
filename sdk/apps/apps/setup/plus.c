@@ -12,8 +12,116 @@
 #include "../common/tls/tls.h"
 #include <ctype.h>
 #define PLUS_PUBLIC_KEY                                                                \
-    "e7eadc21bac517e223f098e0206a7277a9fb93a1648861471becb9db089dc00f"
+    "c75b71dfe0a30feb893bb99a2285cb216b3b721898b91ff20dd9a79e4d87d5e0"
 #include <strings.h>
+#include <psa/crypto.h>
+#include <mbedtls/platform_util.h>
+
+struct device_state {
+    unsigned char secret[32];
+    uint64_t counter;
+    char token_hash[65];
+};
+
+static struct device_state pending;
+
+static void save_device(const struct device_state *state) {
+    char file[4096], next[4096];
+    path(file, "etc/setup/auth/plus.device");
+    path(next, "etc/setup/auth/plus.device.next");
+    if (!state) {
+        if (unlink(file) && errno != ENOENT) fail("remove device key");
+        if (unlink(next) && errno != ENOENT) fail("remove pending device key");
+        return;
+    }
+    write_bytes(next, state, sizeof *state, 0600);
+    if (rename(next, file)) fail("save Plus device state");
+}
+
+static void encode_hex(char *out, const unsigned char *data, size_t n) {
+    static const char digits[] = "0123456789abcdef";
+    for (size_t i = 0; i < n; ++i) {
+        *out++ = digits[data[i] >> 4];
+        *out++ = digits[data[i] & 15];
+    }
+    *out = 0;
+}
+
+// Called after TLS initialization. Reserve the sequence before transmission.
+// A lost request leaves a gap, never a reused sequence.
+static void device_headers(char out[512], const char *token, int enroll,
+                           const char *method, const char *target) {
+    struct device_state state = {0};
+    char digest[65], file[4096];
+    sha_bytes(token, strlen(token), digest);
+    if (!enroll) {
+        path(file, "etc/setup/auth/plus.device");
+        // Listing packages also checks entitlement and does not take the
+        // transaction lock. Serialize all signed reads for the process lifetime.
+        static int device_lock = -1;
+        if (device_lock < 0 && !access(file, F_OK)) {
+            char lock_file[4096];
+            path(lock_file, "etc/setup/auth/plus.device.lock");
+            int candidate = open(lock_file, O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
+            if (candidate < 0 || flock(candidate, LOCK_EX | LOCK_NB)) {
+                if (candidate >= 0) close(candidate);
+                fail("another Plus client is active");
+            }
+            device_lock = candidate;
+        }
+        int fd = open(file, O_RDONLY | O_NOFOLLOW);
+        if (fd < 0 && errno == ENOENT) return; // Pre-binding client.
+        struct stat st;
+        if (fd < 0 || fstat(fd, &st) || !S_ISREG(st.st_mode) ||
+            st.st_uid != geteuid() || (st.st_mode & 066) || st.st_size != sizeof state ||
+            read(fd, &state, sizeof state) != sizeof state || close(fd) ||
+            memcmp(digest, state.token_hash, sizeof digest) ||
+            !state.counter || state.counter >= 999999999999999999ULL)
+            fail("invalid Plus device state; reconnect using setup auth");
+    }
+    psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
+    psa_key_id_t id = 0;
+    psa_set_key_type(&attr, PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1));
+    psa_set_key_bits(&attr, 256);
+    psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_SIGN_HASH | (enroll ? PSA_KEY_USAGE_EXPORT : 0));
+    psa_set_key_algorithm(&attr, PSA_ALG_ECDSA(PSA_ALG_SHA_256));
+    size_t len;
+    char first[160] = "";
+    if (enroll) {
+        unsigned char pub[65];
+        char hex[131];
+        if (psa_generate_key(&attr, &id) ||
+            psa_export_key(id, state.secret, sizeof state.secret, &len) || len != 32 ||
+            psa_export_public_key(id, pub, sizeof pub, &len) || len != 65)
+            fail("cannot create Plus device key");
+        encode_hex(hex, pub, sizeof pub);
+        snprintf(first, sizeof first, "X-Plus-Key: %s\r\n", hex);
+    } else if (psa_import_key(&attr, state.secret, sizeof state.secret, &id)) {
+        fail("cannot load Plus device key");
+    }
+    psa_reset_key_attributes(&attr);
+    unsigned char random[16], hash[32], signature[64];
+    char nonce[33], sig[129], message[4608], hex[65];
+    if (psa_generate_random(random, sizeof random)) fail("Plus random source unavailable");
+    encode_hex(nonce, random, sizeof random);
+    unsigned long long seq = ++state.counter;
+    long long stamp = time(NULL);
+    int n = snprintf(message, sizeof message, "plus-v1\n%s\n%s\n%s\n%llu\n%lld\n%s",
+                     method, target, digest, seq, stamp, nonce);
+    if (n < 0 || (size_t)n >= sizeof message) fail("Plus target too long");
+    sha_bytes(message, n, hex);
+    if (unhex(hex, hash, sizeof hash) ||
+        psa_sign_hash(id, PSA_ALG_ECDSA(PSA_ALG_SHA_256), hash, sizeof hash,
+                      signature, sizeof signature, &len) || len != sizeof signature)
+        fail("cannot sign Plus request");
+    psa_destroy_key(id);
+    encode_hex(sig, signature, sizeof signature);
+    snprintf(out, 512, "%sX-Plus-Proof: %llu.%lld.%s.%s\r\n", first, seq, stamp, nonce, sig);
+    if (enroll) pending = state;
+    else save_device(&state);
+    mbedtls_platform_zeroize(&state, sizeof state);
+}
+
 
 // Читаем токен в этом процессе и не передаём его через argv, URL или журнал
 static void account_fetch(const char *url, const char *dest, size_t limit,
@@ -93,11 +201,14 @@ static void account_fetch(const char *url, const char *dest, size_t limit,
         tls_free(&t);
         fail("Plus TLS verification/connection failed");
     }
+    char proof[512] = "", receipt[33] = "";
+    if (code || !strcmp(token_file, "etc/setup/auth/plus.token"))
+        device_headers(proof, token, !!code, post ? "POST" : "GET", slash);
     n = snprintf(
         request, sizeof request,
         "%s %s HTTP/1.0\r\nHost: %s\r\nAuthorization: %s %s\r\nContent-Length: "
-        "0\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n",
-        post ? "POST" : "GET", slash, authority, code ? "Code" : "Bearer", token);
+        "0\r\nAccept-Encoding: identity\r\nConnection: close\r\n%s\r\n",
+        post ? "POST" : "GET", slash, authority, code ? "Code" : "Bearer", token, proof);
     memset(token, 0, sizeof token);
     if (n >= sizeof request || tls_write_all(&t, request, n)) {
         tls_free(&t);
@@ -121,6 +232,8 @@ static void account_fetch(const char *url, const char *dest, size_t limit,
     }
     if (strncmp(header, "HTTP/1.0 200 ", 13) && strncmp(header, "HTTP/1.1 200 ", 13)) {
         tls_free(&t);
+        if (!strncmp(header + 9, "409 ", 4)) fail("Plus request conflict; check devices in the cabinet");
+        if (!strncmp(header + 9, "429 ", 4)) fail("Plus limit reached; check devices in the cabinet");
         fail("Account access denied or unavailable; check login code/account in the "
              "cabinet (or setup auth logout)");
     }
@@ -140,6 +253,8 @@ static void account_fetch(const char *url, const char *dest, size_t limit,
         while (*value == ' ' || *value == '\t') {
             value++;
         }
+        if (!strcasecmp(line, "X-Plus-Receipt") && strlen(value) == 32 &&
+            strspn(value, "0123456789abcdef") == 32) strcpy(receipt, value);
         if (!strcasecmp(line, "Content-Length")) {
             char *end;
             errno = 0;
@@ -204,6 +319,15 @@ static void account_fetch(const char *url, const char *dest, size_t limit,
     tls_free(&t);
     if (fsync(fd) || close(fd)) {
         fail("Plus download sync failed");
+    }
+    if (*receipt) {
+        char dir[4096], entry[128], record[4096], digest[65];
+        sha_file(dest, digest);
+        path(dir, "var/lib/setup/plus-receipts");
+        mkdirs(dir);
+        snprintf(entry, sizeof entry, "var/lib/setup/plus-receipts/%s", digest);
+        path(record, entry);
+        write_bytes(record, receipt, 32, 0600);
     }
     progress_update(&progress, total, 1);
 }
@@ -274,6 +398,7 @@ void plus_command(int argc, char **argv) {
         if (unlink(config) && errno != ENOENT) {
             fail("cannot disable Plus repository");
         }
+        save_device(NULL);
         if (unlink(credential) && errno != ENOENT) {
             fail("cannot remove Plus credential");
         }
@@ -305,6 +430,7 @@ void plus_command(int argc, char **argv) {
             fail("invalid Plus key");
         }
     }
+    save_device(NULL);
     configure_plus(token);
     memset(token, 0, sizeof token);
     close(lock);
@@ -351,6 +477,7 @@ void auth_command(int argc, char **argv) {
         account_fetch("https://synapseos.ru/lk/auth/logout", response, 4096,
                       "etc/setup/auth/plus.token", NULL, 1);
         unlink(response);
+        save_device(NULL);
         if ((unlink(config) && errno != ENOENT) ||
             (unlink(userpath) && errno != ENOENT) ||
             (unlink(credential) && errno != ENOENT)) {
@@ -415,6 +542,15 @@ void auth_command(int argc, char **argv) {
             fail("invalid account credential");
         }
     }
+    int bound = 0;
+    if (json_boolean(j, json_get(j, 0, "bound"), &bound) || !bound)
+        fail("server did not confirm device registration");
+    path(dir, "etc/setup/auth");
+    mkdirs(dir);
+    if (chmod(dir, 0700)) fail("protect device key directory");
+    sha_bytes(token, strlen(token), pending.token_hash);
+    save_device(&pending);
+    mbedtls_platform_zeroize(&pending, sizeof pending);
     configure_plus(token);
     memset(token, 0, sizeof token);
     write_bytes(userpath, username, strlen(username), 0600);

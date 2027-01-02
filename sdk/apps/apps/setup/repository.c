@@ -668,6 +668,26 @@ static void repo_index(struct repo *r, int ri, const char *data, size_t len,
     }
     free(j);
 }
+// В Desktop и Extended источник есть в базе пакетов, но может отсутствовать в /etc
+// Явная настройка администратора, включая отключённый источник, имеет приоритет
+static int needs_linuxkpi(void) {
+    int stock = 0;
+    for (int i = 0; i < nrepo; i++) {
+        const struct repo *r = repos + i;
+        if (r->official && !strcmp(r->id, "official") && !strcmp(r->key, "aren-ssh") &&
+            !*r->token_file && !*r->prefix && !strcmp(r->mirrors[0], "https://repo.synapseos.ru") &&
+            r->nmirrors == 2 && !strcmp(r->mirrors[1], "https://repo2.synapseos.ru")) {
+            stock = 1;
+        }
+    }
+    if (!stock) return 0;
+    for (int i = 0; i < ninstalled; i++) {
+        if (!strcmp(installed[i]->name, "linuxkpi") && !strcmp(installed[i]->url, "linuxkpi"))
+            return 1;
+    }
+    return 0;
+}
+
 void load_repos(int update) {
     char dir[4096];
     path(dir, "etc/setup/repos");
@@ -679,21 +699,36 @@ void load_repos(int update) {
         fail("open repositories");
     }
 
-    struct dirent *ent;
-    while ((ent = readdir(d))) {
-        size_t n = strlen(ent->d_name);
-        if (n < 6 || strcmp(ent->d_name + n - 5, ".json")) {
-            continue;
-        }
-        if (nrepo == MAXREPO) {
-            fail("too many repositories");
-        }
-
-        char config[4096];
-        join_path(config, sizeof config, dir, ent->d_name);
+    static const char linuxkpi[] =
+        "{\"id\":\"linuxkpi\",\"url\":\"https://repo.synapseos.ru/packages/linuxkpi\","
+        "\"mirrors\":[\"https://repo2.synapseos.ru/packages/linuxkpi\"],"
+        "\"key\":\"aren-ssh\",\"prefix\":\"linuxkpi\",\"priority\":100,"
+        "\"official\":false,\"enabled\":true,\"min_generation\":1}";
+    int configured = 0;
+    for (;;) {
+        errno = 0;
+        struct dirent *ent = readdir(d);
         size_t len;
-        char *data = read_bytes(config, 65536, &len);
+        char *data;
+        if (ent) {
+            size_t n = strlen(ent->d_name);
+            if (n < 6 || strcmp(ent->d_name + n - 5, ".json")) continue;
+            char config[4096];
+            join_path(config, sizeof config, dir, ent->d_name);
+            data = read_bytes(config, 65536, &len);
+        } else {
+            if (errno) fail("read repositories");
+            if (configured || nrepo == MAXREPO || !needs_linuxkpi()) break;
+            configured = 1;
+            len = sizeof linuxkpi - 1;
+            data = strdup(linuxkpi);
+            if (!data) fail("out of memory");
+        }
+        if (nrepo == MAXREPO) fail("too many repositories");
         struct json *j = parse_json(data, len);
+        char config_id[64];
+        if (json_string(j, json_get(j, 0, "id"), config_id, sizeof config_id) >= 0 &&
+            !strcmp(config_id, "linuxkpi")) configured = 1;
         object_fields(j, 0,
                       "|id||url||mirrors||key||prefix||priority||official||enabled||min_"
                       "generation||token_file|");

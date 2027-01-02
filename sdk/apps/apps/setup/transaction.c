@@ -1642,6 +1642,41 @@ static int cloud961_stock_ca(const struct package *p, const char *relative,
            !strcmp(hash, "a41b5d356aea97a529fe27e0f7316d2f9d946d75927476cf9cf1b90637d00505");
 }
 
+// При смене зависимости ядра подписанный список модулей может остаться прежним
+// Повторно используем только полные наборы уже проверенных регулярных файлов
+static int reuse_modules(struct package *old, struct package *next) {
+    static const char prefix[] = "subsys/linuxkpi/mods/";
+    if (!old || next->reinstall || next->repo < 0 || next->repo >= nrepo ||
+        strcmp(old->url, "linuxkpi") || strcmp(repos[next->repo].id, old->url) ||
+        strcmp(repos[next->repo].key, "aren-ssh") || *repos[next->repo].token_file ||
+        strncmp(next->name, "linuxkpi-modules", sizeof("linuxkpi-modules") - 1) ||
+        strcmp(next->kind, "library") || strcmp(next->kind, old->kind) ||
+        strcmp(next->arch, old->arch) || strcmp(next->abi, old->abi) ||
+        next->nfile == 0 || old->nfile != next->nfile)
+        return 0;
+
+    for (int i = 0; i < next->nfile; i++) {
+        const struct file *f = next->files + i, *g = old->files + i;
+        if (f->type || g->type || f->config || g->config || *f->migrate || *g->migrate ||
+            strncmp(f->path, prefix, sizeof prefix - 1) || strcmp(f->path, g->path) ||
+            f->mode != 0644 || f->mode != g->mode || f->size != g->size || strcmp(f->hash, g->hash))
+            return 0;
+    }
+    for (int i = 0; i < next->nfile; i++) {
+        const struct file *f = next->files + i;
+        char full[4096], hash[65];
+        path(full, f->path);
+        check_parent(full);
+        struct stat st;
+        if (lstat(full, &st) || !S_ISREG(st.st_mode) || (st.st_mode & 07777) != f->mode ||
+            st.st_uid || st.st_gid || st.st_nlink != 1 || (uint64_t)st.st_size != f->size)
+            return 0;
+        sha_file(full, hash);
+        if (strcmp(hash, f->hash)) return 0;
+    }
+    return 1;
+}
+
 void transact(void) {
     path(txn, "var/lib/setup/txn");
     ops_capacity = 1024;
@@ -1672,7 +1707,12 @@ void transact(void) {
                 : previous   ? "Upgrade"
                              : "Install",
                 p->name, p->version, repos[p->repo].id);
-        downloads += p->size;
+        int reuse = reuse_modules(previous, p);
+        if (reuse) {
+            fprintf(stderr, "Verified existing files: %s (%d)\n", p->name, p->nfile);
+        } else {
+            downloads += p->size;
+        }
         changes++;
         if (!strcmp(p->kind, "kernel")) {
             plan_kernel(p, i);
@@ -1680,7 +1720,6 @@ void transact(void) {
 
         for (int k = 0; k < p->nfile; k++) {
             struct file *f = p->files + k;
-            required += f->size;
             int owner = old_owner(f->path);
             struct package *file_previous = previous;
             if (owner >= 0 && strcmp(installed[owner]->name, p->name)) {
@@ -1701,6 +1740,12 @@ void transact(void) {
                 }
             }
 
+            if (reuse) {
+                if (owner < 0 || installed[owner] != previous)
+                    fail("unexpected owner of %s", f->path);
+                continue;
+            }
+            required += f->size;
             char relative[512];
             strcpy(relative, f->path);
             char full[4096];
@@ -2081,6 +2126,7 @@ void transact(void) {
     transaction_started = 0;
     publish_public_catalog(chosen, nchosen);
     puts("Transaction complete");
+    analytics_completed();
     if (kernel_pending) {
         puts(
             "New kernel prepared. Reboot to apply; previous kernels remain in Limine.");
